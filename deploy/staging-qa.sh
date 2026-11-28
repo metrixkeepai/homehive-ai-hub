@@ -2,6 +2,8 @@
 set -euo pipefail
 [[ $APP_ENV == staging && $GCP_PROJECT_ID == matrixkeep-staging && $REGION == europe-west2 ]]
 image="$REGION-docker.pkg.dev/$GCP_PROJECT_ID/matrixkeep/staging-qa:$GITHUB_SHA"
+preview_only=false
+if [[ $(git log -1 --format=%s) == *"[connector-execution]"* ]]; then preview_only=true; fi
 target=staging-qa
 entry=()
 if [[ $(git log -1 --format=%s) == *"[capture-qa]"* ]]; then
@@ -32,4 +34,4 @@ if [[ $(git log -1 --format=%s) == *"[voucher-qa]"* ]]; then
 fi
 gcloud run jobs deploy matrixkeep-staging-certification "${common[@]}" --image="$image" \
  --service-account="matrixkeep-web@$GCP_PROJECT_ID.iam.gserviceaccount.com" --set-secrets="$bindings" \
- "${entry[@]}" --set-env-vars="APP_ENV=staging,QA_RUN=$GITHUB_RUN_ID,QA_ATTEMPT=${GITHUB_RUN_ATTEMPT:?},QA_REVISION=$revision,QA_REPEAT_HOME_PLUS=true" --cpu=2 --memory=2Gi --max-retries=0 --task-timeout=24m --tasks=1 --execute-now --wait
+ "${entry[@]}" --set-env-vars="APP_ENV=staging,QA_PREVIEW_ONLY=$preview_only,QA_RUN=$GITHUB_RUN_ID,QA_ATTEMPT=${GITHUB_RUN_ATTEMPT:?},QA_REVISION=$revision,QA_REPEAT_HOME_PLUS=true" --cpu=2 --memory=2Gi --max-retries=0 --task-timeout=24m --tasks=1 --execute-now --wait

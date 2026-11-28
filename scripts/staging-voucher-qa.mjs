@@ -113,6 +113,12 @@ try {
     ["individual", "family", "Family", "plan", 1, 1499, 0],
     ["business", "business", "Business", "plan", 1, 2900, 0],
   ]) {
+    if (
+      e.QA_PREVIEW_ONLY === "true" &&
+      !(audience === "individual" && benefit === "discount_percent") &&
+      !(audience === "business" && benefit === "discount_fixed")
+    )
+      continue;
     const scenario = audience + " " + benefit;
     let page;
     try {
@@ -170,7 +176,7 @@ try {
       await page.locator("input[type=password]").fill(password);
       await page.locator("form").getByRole("button", { name: "Sign in", exact: true }).click();
       await page.waitForURL(/\/app(?:\/|$)/);
-      if (audience === "business" && benefit === "discount_fixed") {
+      if (e.QA_PREVIEW_ONLY !== "true" && audience === "business" && benefit === "discount_fixed") {
         await page.goto(base + "/app/billing");
         await page.getByText("Business Free", { exact: true }).first().waitFor();
         step = "Business Free location save and reopen";
@@ -294,7 +300,18 @@ try {
       if (benefit !== "free_period")
         assert.equal(session.total_details.amount_discount, original - total);
       assert.equal(session.amount_total, total);
-      if (
+      if (e.QA_PREVIEW_ONLY === "true") {
+        await stripe.checkout.sessions.expire(session.id);
+        const voucher = await db.from("vouchers").select("uses").eq("code", code).single();
+        assert.equal(voucher.data?.uses, 0);
+        const selection = await db
+          .from("checkout_voucher_selection")
+          .select("code")
+          .eq("user_id", data.user.id)
+          .eq("plan", plan)
+          .single();
+        assert.equal(selection.data?.code, code);
+      } else if (
         benefit === "free_period" ||
         (benefit === "discount_percent" && audience === "individual")
       ) {
