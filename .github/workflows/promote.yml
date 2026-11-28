@@ -402,5 +402,28 @@ jobs:
           workload_identity_provider: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
           service_account: ${{ vars.GCP_DEPLOY_SERVICE_ACCOUNT }}
       - uses: google-github-actions/setup-gcloud@v3
+      - name: Check production connector secret inventory and serving bindings
+        if: inputs.acceptance == 'connector-parity'
+        run: bash deploy/connector-bindings.sh
       - name: Read production serving identity and mail status
+        if: inputs.acceptance != 'connector-parity'
         run: bash deploy/recovery/read-serving.sh
+
+  connector-browser:
+    needs: [promote, audit-serving-release, recover-production, website-production, mail]
+    if: always() && github.ref == 'refs/heads/main' && (needs.promote.result == 'success' || needs.recover-production.result == 'success' || needs.website-production.result == 'success' || needs.mail.result == 'success' || (inputs.audit_only && inputs.acceptance == 'connector-parity'))
+    runs-on: ubuntu-latest
+    environment: production
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24.19.0'
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: '1.4.3'
+      - run: bun install --frozen-lockfile --ignore-scripts && bun x playwright install --with-deps chromium
+      - name: Require all five entitled connector pages to offer a connection
+        env:
+          INDIVIDUAL_PASSWORD: ${{ secrets.CAPTURE_QA_INDIVIDUAL_PASSWORD }}
+        run: node scripts/connector-readiness.mjs
