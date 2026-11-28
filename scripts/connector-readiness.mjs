@@ -19,7 +19,12 @@ try {
     const state = page.getByText(
       /^(Connect|Connected|Reconnect needed|Setup required|Temporarily unavailable|Status unavailable)$/,
     );
-    await state.first().waitFor();
+    const locked = page.getByText(/isn't included in your current plan$/);
+    await state.or(locked).first().waitFor();
+    if (await locked.isVisible()) {
+      console.log(slug, "excluded by the published plan");
+      continue;
+    }
     const connect = page.getByRole("button", { name: "Connect", exact: true });
     const ready =
       (await connect.isEnabled({ timeout: 1500 }).catch(() => false)) ||
