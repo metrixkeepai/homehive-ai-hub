@@ -13,8 +13,19 @@ other_settings() {
 state=$(service_state)
 old=$(serving <<<"$state")
 baseline=$(revision_state "$old" | other_settings)
-latest=$(jq -er '.status.latestReadyRevisionName as $r | select(.status.latestCreatedRevisionName==$r)|$r' <<<"$state")
-[[ $(revision_state "$latest" | other_settings) == "$baseline" ]]
+jq -c '{serving:[.status.traffic[]|select(.percent==100)|.revisionName],latestReady:.status.latestReadyRevisionName,latestCreated:.status.latestCreatedRevisionName}' <<<"$state"
+latest=$(jq -er '.status.latestCreatedRevisionName' <<<"$state")
+latest_meta=$(revision_state "$latest")
+jq -r '.status.conditions[]|select(.type=="Ready")|[.status,.reason // ""]|@tsv' <<<"$latest_meta"
+# A failed, unserved revision can lack a resolved digest. Compare the exact image
+# reference as part of spec; verify the resolved digest on the new ready candidate.
+old_meta=$(revision_state "$old")
+same_spec=$(jq -n --argjson a "$(other_settings <<<"$old_meta")" --argjson b "$(other_settings <<<"$latest_meta")" '$a.spec==$b.spec')
+if [[ $same_spec != true ]]; then
+  echo "Latest template differs from serving revision outside connector bindings"
+  jq -n --argjson a "$(other_settings <<<"$old_meta")" --argjson b "$(other_settings <<<"$latest_meta")" '[(($a.spec|paths(scalars)),($b.spec|paths(scalars))) as $p|select(($a.spec|getpath($p))!=($b.spec|getpath($p)))|$p]|unique' 
+  exit 1
+fi
 bindings=()
 for key in GOOGLE_CONNECTOR_CLIENT_ID GOOGLE_CONNECTOR_CLIENT_SECRET MICROSOFT_CONNECTOR_CLIENT_ID MICROSOFT_CONNECTOR_CLIENT_SECRET; do
   v=$(gcloud secrets versions list "$key" --project="$project" --filter='state=ENABLED' --format='value(name)'|sed 's|.*/||'|sort -nr|sed -n '1p')
