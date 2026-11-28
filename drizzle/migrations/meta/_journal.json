@@ -421,6 +421,13 @@
       "when": 1795785232234,
       "tag": "0059_voucher_reconciliation",
       "breakpoints": true
+    },
+    {
+      "idx": 60,
+      "version": "7",
+      "when": 1795785232235,
+      "tag": "0060_resume_voucher_upgrade",
+      "breakpoints": true
     }
   ]
 }

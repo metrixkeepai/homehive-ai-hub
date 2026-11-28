@@ -858,6 +858,23 @@ test("voucher reservations enforce eligibility, release abandonment and finalise
           ]);
         const abandoned = await reserve();
         assert.equal(abandoned.type, type);
+        if (type === "discount_percent") {
+          await db.query(
+            "UPDATE checkout_voucher_holds SET target_subscription='sub_test', coupon_id=$2 WHERE id=$1",
+            [abandoned.id, "coupon_" + abandoned.id],
+          );
+          const reopen = () =>
+            db.query("SELECT reserve_upgrade_voucher($1,$2,'monthly','sandbox','sub_test') AS h", [
+              user,
+              plan,
+            ]);
+          assert.equal((await reopen()).rows[0].h.id, abandoned.id);
+          assert.equal((await reopen()).rows[0].h.coupon, "coupon_" + abandoned.id);
+          await db.query("UPDATE vouchers SET active=false WHERE code=$1", [code]);
+          await assert.rejects(reopen(), /unavailable/);
+          await db.query("UPDATE vouchers SET active=true WHERE code=$1", [code]);
+          assert.equal(await uses(), 0);
+        }
         await settle(abandoned.id, "expired");
         assert.equal(await uses(), 0);
         const h = await reserve();

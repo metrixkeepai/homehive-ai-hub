@@ -27,6 +27,10 @@ subject=$(git log -1 --format=%s)
 if [[ $subject == *"[public-copy]"* || $subject == *"[connector-execution]"* ]]; then
   # This release inherits the serving template and only replaces its image.
   env_flags=""
+  if [[ $subject == *"[voucher-resume]"* ]]; then
+    gcloud run jobs update "matrixkeep-$APP_ENV-migrate" "${common[@]}" --image="$MIGRATOR_IMAGE" \
+      --update-env-vars=ONLY_VOUCHER_RESUME=true --execute-now --wait
+  fi
 else
 # Pin each secret version to make an existing revision safe to roll back to.
 secret_list=$(gcloud secrets list --project="$GCP_PROJECT_ID" --format='value(name)' | sed 's|.*/||')

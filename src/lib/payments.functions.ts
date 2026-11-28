@@ -201,6 +201,7 @@ export const createCheckoutSession = createServerFn({ method: "POST" })
                   plan,
                   lookup.endsWith("_yearly") ? "yearly" : "monthly",
                   environment,
+                  subscription.id,
                 );
                 if (!upgradeHold) throw new Error("Voucher unavailable at checkout");
                 try {
@@ -211,26 +212,34 @@ export const createCheckoutSession = createServerFn({ method: "POST" })
                       expectedPence !== voucherPrice(price.unit_amount!, upgradeHold))
                   )
                     throw new Error("Voucher unavailable for this subscription change");
-                  const terms = await checkoutBenefit(
-                    stripe,
-                    upgradeHold,
-                    typeof price.product === "string" ? price.product : price.product.id,
-                    environment,
-                  );
-                  coupon = terms.coupon;
-                  if (!coupon) throw new Error("Voucher unavailable at checkout");
-                  const { bindUpgrade } = await import("./checkout-voucher.server");
-                  await bindUpgrade(upgradeHold, coupon, subscription.id);
+                  if (upgradeHold.coupon) {
+                    const existing = await stripe.coupons.retrieve(upgradeHold.coupon);
+                    if (!existing.valid || existing.metadata?.["reservation"] !== upgradeHold.id)
+                      throw new Error("Voucher unavailable at checkout");
+                    coupon = existing.id;
+                  } else {
+                    const terms = await checkoutBenefit(
+                      stripe,
+                      upgradeHold,
+                      typeof price.product === "string" ? price.product : price.product.id,
+                      environment,
+                    );
+                    coupon = terms.coupon;
+                    if (!coupon) throw new Error("Voucher unavailable at checkout");
+                    const { bindUpgrade } = await import("./checkout-voucher.server");
+                    await bindUpgrade(upgradeHold, coupon, subscription.id);
+                  }
                 } catch (error) {
-                  await settle(
-                    upgradeHold.id,
-                    environment,
-                    context.userId,
-                    null,
-                    null,
-                    null,
-                    "expired",
-                  );
+                  if (!upgradeHold.coupon)
+                    await settle(
+                      upgradeHold.id,
+                      environment,
+                      context.userId,
+                      null,
+                      null,
+                      null,
+                      "expired",
+                    );
                   throw error;
                 }
               }
@@ -254,7 +263,7 @@ export const createCheckoutSession = createServerFn({ method: "POST" })
                     }
                   : {}),
               });
-              if (upgradeHold)
+              if (upgradeHold && !upgradeHold.boundSession)
                 await settle(
                   upgradeHold.id,
                   environment,

@@ -2,20 +2,29 @@ import type Stripe from "stripe";
 import type { StripeEnv } from "./stripe.server";
 import { supabaseAdmin as db } from "../integrations/supabase/client.server";
 import { discountMonths, type VoucherOffer } from "./voucher-terms";
-export type Hold = VoucherOffer & { id: string; expires: number };
+export type Hold = VoucherOffer & {
+  id: string;
+  expires: number;
+  coupon?: string;
+  boundSession?: string | null;
+};
 
 export async function reserve(
   user: string,
   plan: string,
   interval: string,
   environment: StripeEnv,
+  subscription?: string,
 ) {
-  const result = await db.rpc("reserve_checkout_voucher", {
+  const args = {
     _user: user,
     _plan: plan,
     _interval: interval,
     _environment: environment,
-  });
+  };
+  const result = subscription
+    ? await db.rpc("reserve_upgrade_voucher", { ...args, _subscription: subscription })
+    : await db.rpc("reserve_checkout_voucher", args);
   if (result.error) throw new Error("Voucher unavailable at checkout");
   return result.data as Hold | null;
 }

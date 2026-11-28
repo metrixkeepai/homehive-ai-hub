@@ -433,6 +433,16 @@ jobs:
           INDIVIDUAL_PASSWORD: ${{ secrets.CAPTURE_QA_INDIVIDUAL_PASSWORD }}
           CHECK_CONSENT_START: ${{ inputs.audit_only && inputs.acceptance == 'connector-parity' }}
         run: node scripts/connector-readiness.mjs
+      - name: Verify customer and Stripe voucher prices on the promoted application
+        if: inputs.voucher_acceptance && contains(github.event.inputs.acceptance, 'Voucher')
+        env:
+          INDIVIDUAL_PASSWORD: ${{ secrets.CAPTURE_QA_INDIVIDUAL_PASSWORD }}
+          BUSINESS_PASSWORD: ${{ secrets.CAPTURE_QA_BUSINESS_PASSWORD }}
+          RELEASE_SHA: ${{ github.sha }}
+        run: |
+          if [[ $(git log -1 --format=%s) == *"[voucher-resume]"* ]]; then
+            QA_OFFER_PREFIX=VQA99CA3063B0 node scripts/production-voucher-qa.mjs
+          fi
 
   bind-providers:
     if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.audit_only && inputs.acceptance == 'bind-provider-credentials'

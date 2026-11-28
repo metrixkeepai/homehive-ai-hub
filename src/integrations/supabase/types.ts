@@ -1498,6 +1498,16 @@ export type Database = {
         Args: { _user: string; _plan: string; _interval: string; _environment: string };
         Returns: Json;
       };
+      reserve_upgrade_voucher: {
+        Args: {
+          _user: string;
+          _plan: string;
+          _interval: string;
+          _environment: string;
+          _subscription: string;
+        };
+        Returns: Json;
+      };
       settle_checkout_voucher: {
         Args: {
           _hold: string;
