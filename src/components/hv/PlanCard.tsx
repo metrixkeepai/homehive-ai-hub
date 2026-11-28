@@ -74,8 +74,11 @@ export function PlanCard({
       <p className="mt-5 font-display text-4xl">
         {voucher ? (
           <>
-            <del className="mr-2 text-lg">{priceLabel(p, yearly)}</del>
-            {gbp(voucher.price)}
+            <del className="mr-2 text-lg">
+              {priceLabel(p, yearly)}/{yearly ? "year" : "month"}
+            </del>
+            {" → "}
+            <span data-effective-price>{gbp(voucher.price)}</span>
           </>
         ) : (
           priceLabel(p, yearly)
@@ -86,17 +89,19 @@ export function PlanCard({
       </p>
       {voucher && (
         <p role="status">
-          {voucher.code} applied · {voucher.detail} · {voucher.duration}
+          {voucher.code} applied · {voucher.detail}
         </p>
       )}
       <p className={`mt-1 h-4 text-xs ${sub}`}>
-        {p.monthly && p.yearly
-          ? yearly
-            ? `${gbp(Math.round((p.yearly! / 12) * 100) / 100)}/month · save ${gbp(save)}`
-            : `or ${gbp(p.yearly!)}/year`
-          : p.monthly === 0
-            ? "Free forever"
-            : "Tailored contract"}
+        {voucher
+          ? voucher.duration
+          : p.monthly && p.yearly
+            ? yearly
+              ? `${gbp(Math.round((p.yearly! / 12) * 100) / 100)}/month · save ${gbp(save)}`
+              : `or ${gbp(p.yearly!)}/year`
+            : p.monthly === 0
+              ? "Free forever"
+              : "Tailored contract"}
       </p>
       <div
         className={`mt-5 grid grid-cols-2 gap-2 rounded-2xl p-3 text-xs ${dark ? "bg-midnight-foreground/10" : "bg-secondary/60"}`}

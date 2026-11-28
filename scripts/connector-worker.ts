@@ -3,11 +3,8 @@ import { db, requireConnectorPlan } from "../src/lib/connector-review.server";
 import { scanGmail, scanDrive } from "../src/lib/google-scan.server";
 import { scanOutlook, scanOneDrive } from "../src/lib/ms-connector.server";
 import { markConnection } from "../src/server/appUserConnections.server";
-if (
-  process.env.APP_ENV !== "staging" ||
-  process.env.SUPABASE_URL?.replace(/\/$/, "") !== "https://cdfpupivjjamhvmfcvry.supabase.co"
-)
-  throw Error("Unexpected staging configuration");
+import { connectorProject } from "../src/lib/connector-environment.server";
+connectorProject();
 const end = Date.now() + 15 * 60000;
 const budget = { remaining: 8, bytes: 24 * 1024 * 1024 };
 for (let batch = 0; batch < 8 && budget.remaining > 0 && Date.now() < end; batch++) {

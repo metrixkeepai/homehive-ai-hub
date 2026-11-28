@@ -222,7 +222,9 @@ jobs:
           [[ $GCP_PROJECT_ID == matrixkeep-* ]]
           host="$REGION-docker.pkg.dev"
           gcloud auth configure-docker "$host" --quiet
-          for target in runtime migrator; do
+          targets=(runtime migrator)
+          if [[ $(git log -1 --format=%s) == *"[connector-execution]"* ]]; then targets+=(connector-worker); fi
+          for target in "${targets[@]}"; do
             name=$target
             if [[ $target == runtime ]]; then name=web; fi
             repo="$host/$GCP_PROJECT_ID/matrixkeep/$name"
@@ -233,6 +235,7 @@ jobs:
             [[ $digest =~ ^sha256:[0-9a-f]{64}$ ]]
             field=IMAGE
             if [[ $target == migrator ]]; then field=MIGRATOR_IMAGE; fi
+            if [[ $target == connector-worker ]]; then field=WORKER_IMAGE; fi
             echo "$field=$repo@$digest" >> "$GITHUB_ENV"
           done
       - name: Migrate staging, deploy and verify HTTPS health

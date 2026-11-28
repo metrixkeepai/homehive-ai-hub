@@ -24,7 +24,7 @@ else
 fi
 
 subject=$(git log -1 --format=%s)
-if [[ $subject == *"[public-copy]"* ]]; then
+if [[ $subject == *"[public-copy]"* || $subject == *"[connector-execution]"* ]]; then
   # This release inherits the serving template and only replaces its image.
   env_flags=""
 else
@@ -240,6 +240,7 @@ if [[ $APP_ENV == staging && $(git log -1 --format=%s) == *"[tag-only]"* ]]; the
   exit 0
 fi
 if [[ $APP_ENV == production ]]; then bash deploy/connector-bindings.sh "$revision"; fi
+if [[ $subject == *"[connector-execution]"* ]]; then bash deploy/release-connector-worker.sh "$revision"; fi
 trap rollback_traffic ERR
 gcloud run services update-traffic "$service" "${common[@]}" --to-revisions="$revision=100"
 check "$origin"
@@ -249,3 +250,5 @@ trap - ERR
 jq -n --arg sha "$GITHUB_SHA" --arg image "$IMAGE" --arg migrator "$MIGRATOR_IMAGE" \
   --arg project "$GCP_PROJECT_ID" --arg region "$REGION" --arg service "$service" --arg revision "$revision" \
   --arg origin "$origin" '{sha:$sha,image:$image,migrator:$migrator,project:$project,region:$region,service:$service,revision:$revision,origin:$origin}' > release.json
+
+if [[ -n ${WORKER_IMAGE:-} ]]; then jq --arg w "$WORKER_IMAGE" '. + {worker:$w}' release.json > release-worker.json && mv release-worker.json release.json; fi

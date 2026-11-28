@@ -86,13 +86,18 @@ function Plans() {
     if (!c.trim()) return;
     setBusy(true);
     const data = await applyPlanVoucher({ data: c.trim() }).catch(() => null);
-    setBusy(false);
     if (!data) {
+      setBusy(false);
       toast.error("That voucher code isn't valid or has been used up.");
       return;
     }
     localStorage.removeItem("hv-voucher");
-    const applied = await offers.refetch();
+    const [applied] = await Promise.all([offers.refetch(), catalogue.refetch()]);
+    setBusy(false);
+    if (applied.isError) {
+      toast.error("Could not refresh the voucher price. Please retry.");
+      return;
+    }
     const offer = applied.data?.find((v) => v.plan === data && v.code === c.trim().toUpperCase());
     toast.success(
       offer

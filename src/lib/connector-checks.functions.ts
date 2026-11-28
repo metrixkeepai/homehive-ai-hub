@@ -18,6 +18,7 @@ export const checkStatus = createServerFn({ method: "GET" })
     if (r.error) throw Error("Could not load scan status.");
     return {
       enabled: r.data?.auto_check === true,
+      running: Date.parse(r.data?.leased_until) > Date.now(),
       pending: !!(r.data?.requested || Date.parse(r.data?.leased_until) > Date.now()),
       found: Number(r.data?.last_found ?? 0),
       last: r.data?.last_checked as string | null,
@@ -51,7 +52,7 @@ export const setCheck = createServerFn({ method: "POST" })
       if (r.error) throw Error("Connect first, then try again.");
       return;
     }
-    if (process.env["APP_ENV"] !== "staging") throw Error("Connector worker is unavailable.");
+    (await import("./connector-environment.server")).connectorProject();
     const claimed = await db.rpc("enqueue_connector_check", {
       _user: context.userId,
       _workspace: data.workspaceId,

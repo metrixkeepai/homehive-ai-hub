@@ -225,6 +225,12 @@ try {
         .getByText(code + " applied ·", { exact: false })
         .first()
         .waitFor();
+      const displayed = await page
+        .getByRole("heading", { name, exact: true })
+        .locator("..")
+        .locator("[data-effective-price]")
+        .innerText();
+      assert.equal(Math.round(Number(displayed.replace(/[£,]/g, "")) * 100), total);
       await page.getByRole("button", { name: "Choose " + name, exact: true }).click();
       step = audience + " embedded Stripe amount";
       const displayedAmount = new RegExp(

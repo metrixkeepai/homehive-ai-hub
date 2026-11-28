@@ -32,7 +32,11 @@ export function ConnectorChecks({
           disabled={change.isPending || status.data?.pending}
           onClick={() => change.mutate("scan")}
         >
-          {status.data?.pending ? "Check queued or running" : "Sync now"}
+          {status.data?.pending
+            ? status.data.running
+              ? "Check running"
+              : "Check queued"
+            : "Sync now"}
         </Button>
         <label className="flex items-center gap-2">
           <input
@@ -46,8 +50,9 @@ export function ConnectorChecks({
       </div>
       {status.data?.last && (
         <p>
-          {status.data.problem ??
-            "Last check found " + status.data.found + " new items for review."}{" "}
+          {status.data.problem
+            ? "Check failed: " + status.data.problem
+            : "Last check found " + status.data.found + " new items for review."}{" "}
           · {new Date(status.data.last).toLocaleString()}
         </p>
       )}

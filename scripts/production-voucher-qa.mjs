@@ -25,7 +25,7 @@ try {
     await page.locator("input[type=password]").fill(password);
     await page.locator("form").getByRole("button", { name: "Sign in", exact: true }).click();
     await page.waitForURL(/\/app(?:\/|$)/);
-    if (role === "B") {
+    if (role === "B" && !e.QA_OFFER_PREFIX) {
       step = "Business Free billing";
       await page.goto(base + "/app/billing");
       await page.getByText("Business Free", { exact: true }).first().waitFor();
@@ -51,13 +51,25 @@ try {
     }
     step = role + " Plans quote";
     await page.goto(base + "/app/plans");
-    const code = "VQA" + e.RELEASE_SHA.slice(0, 10).toUpperCase() + role;
+    const code = (e.QA_OFFER_PREFIX || "VQA" + e.RELEASE_SHA.slice(0, 10).toUpperCase()) + role;
     await page.getByPlaceholder("Voucher code").fill(code);
     await page.getByRole("button", { name: "Redeem", exact: true }).click();
     await page
       .getByText(code + " applied ·")
       .first()
       .waitFor();
+    const card = page.getByRole("heading", { name: plan, exact: true }).locator("..");
+    assert.equal(await card.locator("[data-effective-price]").innerText(), "£" + total);
+    assert.equal(
+      await card.locator("del").innerText(),
+      role === "I" ? "£14.99/month" : "£29/month",
+    );
+    await page.getByRole("button", { name: /Yearly · save/ }).click();
+    assert.equal(
+      await card.locator("[data-effective-price]").innerText(),
+      role === "I" ? "£14.90" : "£280",
+    );
+    await page.getByRole("button", { name: "Monthly", exact: true }).click();
     await page.getByRole("button", { name: "Choose " + plan, exact: true }).click();
     step = role + " Stripe hosted amount";
     if (role === "I") {

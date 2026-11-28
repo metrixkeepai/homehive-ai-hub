@@ -67,5 +67,6 @@ jobs:
         env:
           INDIVIDUAL_PASSWORD: ${{ secrets.CAPTURE_QA_INDIVIDUAL_PASSWORD }}
           BUSINESS_PASSWORD: ${{ secrets.CAPTURE_QA_BUSINESS_PASSWORD }}
+          QA_OFFER_PREFIX: ${{ contains(github.event.workflow_run.head_commit.message, '[connector-execution]') && 'VQA99CA3063B0' || '' }}
           RELEASE_SHA: ${{ steps.release.outputs.sha }}
         run: node scripts/production-voucher-qa.mjs
