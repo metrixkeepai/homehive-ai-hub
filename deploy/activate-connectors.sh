@@ -32,7 +32,7 @@ for key in GOOGLE_CONNECTOR_CLIENT_ID GOOGLE_CONNECTOR_CLIENT_SECRET MICROSOFT_C
   [[ $v =~ ^[1-9][0-9]*$ ]]
   bindings+=("$key=$key:$v")
 done
-tag=connectors-${GITHUB_RUN_ID:?}-${GITHUB_RUN_ATTEMPT:?}
+tag=oc-${GITHUB_RUN_ID:?}-${GITHUB_RUN_ATTEMPT:?}
 gcloud run services update "$service" "${args[@]}" --no-traffic --tag="$tag" --update-secrets="$(IFS=,; echo "${bindings[*]}")"
 state=$(service_state)
 [[ $(serving <<<"$state") == "$old" ]]
