@@ -48,7 +48,7 @@ jobs:
           if [[ $(git log -1 --format=%s) == *"[voucher-production-qa]"* ]] && git diff --name-only "$BEFORE" "$GITHUB_SHA" | awk 'NF && $0 !~ /^(scripts\/production-voucher-qa\.mjs|\.github\/workflows\/(promote|verify|voucher-release)\.yml)$/ { other=1 } END { exit other }'; then
             echo 'only=true' >> "$GITHUB_OUTPUT"
           fi
-          if [[ $(git log -1 --format=%s) == *"[connector-parity-check]"* ]] && git diff --name-only "$BEFORE" "$GITHUB_SHA" | awk 'NF && $0 !~ /^(deploy\/(connector-bindings|cloud-run)\.sh|scripts\/connector-readiness\.mjs|\.github\/workflows\/(verify|promote)\.yml)$/ { other=1 } END { exit other }'; then
+          if [[ $(git log -1 --format=%s) == *"[connector-parity-check]"* ]] && git diff --name-only "$BEFORE" "$GITHUB_SHA" | awk 'NF && $0 !~ /^(deploy\/(activate-connectors|connector-bindings|cloud-run)\.sh|scripts\/connector-readiness\.mjs|\.github\/workflows\/(verify|promote)\.yml)$/ { other=1 } END { exit other }'; then
             echo 'only=true' >> "$GITHUB_OUTPUT"
           fi
           if [[ $BEFORE == 3537ef8a033978d5195677b7993b72811c68436d ]]; then
@@ -408,7 +408,7 @@ jobs:
           gcloud run jobs deploy matrixkeep-staging-voucher-check "${args[@]}" --image="$repo@$digest" --service-account="matrixkeep-web@$project.iam.gserviceaccount.com" --set-env-vars="APP_ENV=staging,QA_RUN=$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" --set-secrets="$bindings" --command=node --args="^@@^--input-type=module@@-e@@$code" --max-retries=0 --cpu=2 --memory=2Gi --task-timeout=5m --tasks=1 --execute-now --wait
 
   request-connector-parity:
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && contains(github.event.head_commit.message, '[connector-parity-check]')
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && contains(github.event.head_commit.message, '[connector-parity-check]') && !contains(github.event.head_commit.message, '[bind-providers]')
     runs-on: ubuntu-latest
     permissions:
       actions: write

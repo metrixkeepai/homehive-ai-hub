@@ -1,5 +1,8 @@
 name: Promote verified MatrixKeep release
 on:
+  push:
+    branches: [main]
+    paths: ['deploy/activate-connectors.sh', '.github/workflows/promote.yml']
   workflow_dispatch:
     inputs:
       public_copy:
@@ -427,3 +430,20 @@ jobs:
         env:
           INDIVIDUAL_PASSWORD: ${{ secrets.CAPTURE_QA_INDIVIDUAL_PASSWORD }}
         run: node scripts/connector-readiness.mjs
+
+  bind-providers:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && contains(github.event.head_commit.message, '[bind-providers]')
+    environment: production
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: google-github-actions/auth@v3
+        with:
+          workload_identity_provider: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
+          service_account: ${{ vars.GCP_DEPLOY_SERVICE_ACCOUNT }}
+      - uses: google-github-actions/setup-gcloud@v3
+      - name: Bind environment-specific OAuth clients to the current production image
+        run: bash deploy/activate-connectors.sh
