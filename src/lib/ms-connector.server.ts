@@ -158,6 +158,11 @@ export async function finish(user: string, p: MS, state: string, code: string) {
   });
   await saveConnectionKeyForUser(user, p, JSON.stringify(grant));
 }
+class MicrosoftGraphError extends Error {
+  constructor(readonly status: number) {
+    super("Microsoft request failed (" + status + ").");
+  }
+}
 async function graph(user: string, p: MS, path: string) {
   await requireConnectorPlan(user, p);
   const encrypted = await getConnectionKeyForUser(user, p);
@@ -193,7 +198,7 @@ async function graph(user: string, p: MS, path: string) {
   if (!r.ok) {
     await r.body?.cancel();
     if (r.status === 401) await markConnection(user, p, { reconnect_required: true });
-    throw Error("Microsoft request failed (" + r.status + ").");
+    throw new MicrosoftGraphError(r.status);
   }
   return r;
 }
@@ -225,6 +230,28 @@ export async function msBytes(user: string, p: MS, file: Attachment) {
   return Buffer.concat(parts);
 }
 export async function browse(user: string, query: string) {
+  // A newly uploaded root file can be addressed before it is indexed for search.
+  const fields = "?$select=id,name,size,file,lastModifiedDateTime";
+  if (/^[^/\\:]+\.(pdf|jpe?g|png|webp)$/i.test(query)) {
+    try {
+      const file = await (
+        await graph(user, "onedrive", "me/drive/root:/" + enc(query) + fields)
+      ).json();
+      if (eligible({ name: file.name, mime: file.file?.mimeType ?? "", size: file.size })) {
+        return [
+          {
+            id: String(file.id),
+            name: String(file.name),
+            size: Number(file.size),
+            mimeType: String(file.file.mimeType),
+            modifiedTime: String(file.lastModifiedDateTime),
+          },
+        ];
+      }
+    } catch (error) {
+      if (!(error instanceof MicrosoftGraphError && error.status === 404)) throw error;
+    }
+  }
   const segment = query
     ? "root/search(q='" + enc(query.replaceAll("'", "''")) + "')"
     : "root/children";
