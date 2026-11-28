@@ -426,6 +426,7 @@ jobs:
       - name: Require all five entitled connector pages to offer a connection
         env:
           INDIVIDUAL_PASSWORD: ${{ secrets.CAPTURE_QA_INDIVIDUAL_PASSWORD }}
+          CHECK_CONSENT_START: ${{ inputs.audit_only && inputs.acceptance == 'connector-parity' }}
         run: node scripts/connector-readiness.mjs
 
   bind-providers:
