@@ -416,4 +416,4 @@ jobs:
       - name: Check the serving production connectors without deploying
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh workflow run promote.yml -R "$GITHUB_REPOSITORY" --ref main -f audit_only=true -f staging_run=46149873533 -f acceptance=connector-parity
+        run: gh workflow run promote.yml -R "$GITHUB_REPOSITORY" --ref main -f audit_only=true -f staging_run="$GITHUB_RUN_ID" -f acceptance=connector-parity
