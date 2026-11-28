@@ -1,8 +1,5 @@
 name: Promote verified MatrixKeep release
 on:
-  push:
-    branches: [main]
-    paths: ['deploy/activate-connectors.sh', '.github/workflows/promote.yml']
   workflow_dispatch:
     inputs:
       public_copy:
@@ -392,7 +389,7 @@ jobs:
       target: production
 
   audit-serving-release:
-    if: github.ref == 'refs/heads/main' && inputs.audit_only
+    if: github.ref == 'refs/heads/main' && inputs.audit_only && inputs.acceptance != 'bind-provider-credentials'
     environment: production
     runs-on: ubuntu-latest
     permissions:
@@ -432,7 +429,7 @@ jobs:
         run: node scripts/connector-readiness.mjs
 
   bind-providers:
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && contains(github.event.head_commit.message, '[bind-providers]')
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.audit_only && inputs.acceptance == 'bind-provider-credentials'
     environment: production
     runs-on: ubuntu-latest
     permissions:

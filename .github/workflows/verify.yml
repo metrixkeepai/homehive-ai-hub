@@ -408,7 +408,7 @@ jobs:
           gcloud run jobs deploy matrixkeep-staging-voucher-check "${args[@]}" --image="$repo@$digest" --service-account="matrixkeep-web@$project.iam.gserviceaccount.com" --set-env-vars="APP_ENV=staging,QA_RUN=$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" --set-secrets="$bindings" --command=node --args="^@@^--input-type=module@@-e@@$code" --max-retries=0 --cpu=2 --memory=2Gi --task-timeout=5m --tasks=1 --execute-now --wait
 
   request-connector-parity:
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && contains(github.event.head_commit.message, '[connector-parity-check]') && !contains(github.event.head_commit.message, '[bind-providers]')
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && contains(github.event.head_commit.message, '[connector-parity-check]')
     runs-on: ubuntu-latest
     permissions:
       actions: write
@@ -416,4 +416,5 @@ jobs:
       - name: Check the serving production connectors without deploying
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh workflow run promote.yml -R "$GITHUB_REPOSITORY" --ref main -f audit_only=true -f staging_run="$GITHUB_RUN_ID" -f acceptance=connector-parity
+          MODE: ${{ contains(github.event.head_commit.message, '[bind-providers]') && 'bind-provider-credentials' || 'connector-parity' }}
+        run: gh workflow run promote.yml -R "$GITHUB_REPOSITORY" --ref main -f audit_only=true -f staging_run="$GITHUB_RUN_ID" -f acceptance="$MODE"
