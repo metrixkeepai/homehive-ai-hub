@@ -1,3 +1,6 @@
+import { SpendHub } from "@/components/hv/SpendHub";
+import { useFeature } from "@/components/hv/Feature";
+import { SpendPage, spendSections } from "@/components/hv/Spend";
 import { useQuery } from "@tanstack/react-query";
 import { getGoogleStatus } from "@/lib/google.functions";
 import { msStatus } from "@/lib/ms.functions";
@@ -53,6 +56,7 @@ export function Missing() {
 function SectionPage() {
   const { section } = Route.useParams();
   const search = Route.useSearch();
+  const spend = useFeature("subscription_intelligence");
   const s = getSection(section);
   const { added, remove } = useStore();
   const [open, setOpen] = useState(!!search.add);
@@ -70,6 +74,7 @@ function SectionPage() {
     queryFn: () => msStatus(),
     enabled: section === "integrations",
   });
+  if (spendSections.includes(section)) return <SpendPage key={section} section={section} />;
   if (!s) return <Missing />;
   if (section === "notifications") return <ConnectorNotifications />;
   if (section === "billing") return <BillingPage />;
@@ -117,6 +122,7 @@ function SectionPage() {
           };
         })
       : own;
+  if (section === "integrations" && spend) return <SpendHub native={source} />;
   const items = source
     .filter((i) =>
       (i.title + i.subtitle + " " + i.fields.map(([, v]) => v).join(" "))

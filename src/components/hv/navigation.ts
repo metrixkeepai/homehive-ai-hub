@@ -13,7 +13,7 @@ export const STUB_NAV_SLUGS = new Set([
 ]);
 
 export type NavGroup = { label: string; items: { section: Section; label: string }[] };
-export function accountNavigation(business: boolean): NavGroup[] {
+export function accountNavigation(business: boolean, spend = false): NavGroup[] {
   const groups: [string, string[]][] = [
     [
       business ? "Organisation & inventory" : "Home & belongings",
@@ -32,7 +32,16 @@ export function accountNavigation(business: boolean): NavGroup[] {
         .map((s) => s.slug),
     ],
   ];
+  if (spend)
+    groups.splice(
+      3,
+      0,
+      business
+        ? ["Spend & software", ["subscriptions", "licences", "vendors", "spend-insights"]]
+        : ["Spend & commitments", ["subscriptions", "bills", "spend-insights"]],
+    );
   const businessLabels: Record<string, string> = {
+    subscriptions: "Subscriptions & SaaS",
     "my-home": "Organisation profile",
     rooms: "Rooms & spaces",
     assets: "Assets & equipment",

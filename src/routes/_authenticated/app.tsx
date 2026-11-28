@@ -1,3 +1,4 @@
+import { useFeature } from "@/components/hv/Feature";
 import { createFileRoute, Link, Outlet, useNavigate } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 import {
@@ -48,6 +49,7 @@ const activeCls = { className: "bg-secondary font-semibold text-foreground" };
 
 function SideNav({ onPick, collapsed = false }: { onPick?: () => void; collapsed?: boolean }) {
   const { current } = useStore();
+  const spend = useFeature("subscription_intelligence");
   const biz = current.type !== "individual";
   const pathname = useRouterState({ select: (state) => state.location.pathname });
   const [closed, setClosed] = useState<string[]>([]);
@@ -66,7 +68,7 @@ function SideNav({ onPick, collapsed = false }: { onPick?: () => void; collapsed
       >
         <homeNav.icon className="h-4 w-4 shrink-0" /> {!collapsed && homeNav.title}
       </Link>
-      {accountNavigation(biz).map((group) => {
+      {accountNavigation(biz, spend).map((group) => {
         const active = group.items.some(
           ({ section }) =>
             pathname === `/app/${section.slug}` || pathname.startsWith(`/app/${section.slug}/`),

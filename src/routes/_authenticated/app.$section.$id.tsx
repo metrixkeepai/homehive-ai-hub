@@ -1,3 +1,5 @@
+import { ProviderDetail } from "@/components/hv/SpendHub";
+import { SpendPassport, RelatedSpend } from "@/components/hv/Spend";
 import { RecordEmailReminder } from "@/components/hv/RecordEmailReminder";
 import { RecordInsight } from "@/components/hv/RecordInsight";
 import {
@@ -97,6 +99,9 @@ function Detail() {
   const saved = useRecordLinks(
     own && section !== "integrations" ? id : "00000000-0000-0000-0000-000000000000",
   );
+  if (section === "integrations" && id.startsWith("app-"))
+    return <ProviderDetail provider={id.slice(4)} />;
+  if (section === "subscriptions") return <SpendPassport key={id} id={id} />;
   if (!item && loadingRecord) return <p className="p-8">Loading record…</p>;
   if (!s || !item) {
     return (
@@ -274,6 +279,7 @@ function Detail() {
           </>
         )}
       </section>
+      {["my-home", "locations", "assets", "vehicles"].includes(section) && <RelatedSpend id={id} />}
       {passport && (
         <PassportModal
           open

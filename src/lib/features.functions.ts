@@ -18,5 +18,8 @@ export const myFeatures = createServerFn({ method: "GET" })
     const out: Record<string, boolean> = {};
     for (const f of flags ?? [])
       out[f.key] = flagOn(f, (p?.account_type as string) ?? "individual", context.userId);
+    out["subscription_intelligence"] = await (
+      await import("./spend.server")
+    ).spendRollout(context.userId);
     return out;
   });

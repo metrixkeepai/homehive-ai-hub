@@ -1,3 +1,4 @@
+import { SpendOverview } from "@/components/hv/Spend";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useState } from "react";
 import { FileText, Wrench, ShieldCheck, Package, Sparkles, Check, Send } from "lucide-react";
@@ -120,6 +121,7 @@ function Dashboard() {
           </div>
         </section>
 
+        <SpendOverview />
         {/* AI team */}
         <section>
           <h2 className="mb-4 flex items-center gap-2 text-sm font-semibold uppercase tracking-wider text-muted-foreground">

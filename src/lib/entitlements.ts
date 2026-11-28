@@ -30,6 +30,14 @@ const slug = (s: string) =>
 type Row = [string, number, (number | null)[]?, Unit?];
 const U = null;
 const ind: Record<string, Row[]> = {
+  "Spend & commitments": [
+    ["Subscriptions", 0, [10, 50, 250, 500]],
+    ["Connected apps", 0, [1, 3, 10, 20]],
+    ["Subscription email discovery", 1],
+    ["Subscription spend insights", 1],
+    ["Subscription cancellation", 1],
+    ["Subscription optimization", 1],
+  ],
   Capacity: [
     ["Users", 0, [1, 2, 5, 10]],
     ["Properties", 0, [1, 1, 2, 5]],
@@ -121,6 +129,15 @@ const ind: Record<string, Row[]> = {
   ],
 };
 const biz: Record<string, Row[]> = {
+  "Spend & commitments": [
+    ["Subscriptions", 0, [100, 500, 2500, 10000]],
+    ["Connected apps", 0, [5, 20, 50, 150]],
+    ["Subscription email discovery", 0],
+    ["Subscription spend insights", 0],
+    ["Subscription cancellation", 0],
+    ["Subscription optimization", 0],
+    ["SaaS usage intelligence", 0],
+  ],
   Capacity: [
     ["Users", 0, [3, 10, 30, 100]],
     ["Locations", 0, [2, 5, 25, 100]],
@@ -249,6 +266,8 @@ export function defaultEntitlements(planKey: string, audience?: Audience): Entit
     delete base["properties"];
     return {
       ...base,
+      subscriptions: { on: true, limit: 20, unit: "count" },
+      connected_apps: { on: true, limit: 2, unit: "count" },
       locations: { on: true, limit: 1, unit: "count" },
       users: { on: true, limit: 1, unit: "count" },
     };

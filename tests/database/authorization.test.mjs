@@ -886,3 +886,85 @@ test("voucher reservations enforce eligibility, release abandonment and finalise
     }
   }
 });
+
+test("subscription confirmation, renewal links and audit are atomic and tenant scoped", async () => {
+  const id = await db.query(
+    "insert into spend_candidates(user_id,source,evidence_key,facts) values($1,'documents','qa-proof','{}') returning id",
+    [a],
+  );
+  const candidate = id.rows[0].id;
+  const args = [
+    a,
+    null,
+    null,
+    "Broadband",
+    "Provider",
+    '[["Currency","GBP"],["Amount","29"],["Frequency","monthly"]]',
+    candidate,
+    [],
+    "2027-01-31",
+  ];
+  const rpc = "select save_spend_passport($1,$2,$3,$4,$5,$6,$7,$8,$9) as id";
+  await assert.rejects(asUser(a, rpc, args), /permission denied/);
+  const saved = (await db.query(rpc, args)).rows[0].id;
+  assert.equal((await db.query(rpc, args)).rows[0].id, saved);
+  assert.equal(
+    (await asUser(b, "select * from spend_events where passport_id=$1", [saved])).rows.length,
+    0,
+  );
+  assert.equal(
+    (await asUser(a, "select * from spend_events where passport_id=$1", [saved])).rows.length,
+    1,
+  );
+  assert.equal(
+    (
+      await db.query(
+        "select count(*)::int as n from record_links where source_item_id=$1 and relationship_type='SUBSCRIPTION_RENEWAL'",
+        [saved],
+      )
+    ).rows[0].n,
+    1,
+  );
+  await assert.rejects(
+    db.query(rpc, [a, workspace, null, "Other", "Provider", "[]", null, [], null]),
+    /Workspace unavailable/,
+  );
+  await assert.rejects(
+    db.query(rpc, [a, null, saved, "Other", "Provider", "[]", null, [item], null]),
+    /Related record unavailable/,
+  );
+  assert.equal(
+    (await asUser(b, "select * from spend_candidates where id=$1", [candidate])).rows.length,
+    0,
+  );
+  await assert.rejects(
+    asUser(a, "insert into home_items(section,title) values ('subscriptions','Bypass')"),
+  );
+});
+test("passport and connected app allowances are independent and a consent lease expires", async () => {
+  const who = "77777777-7777-4777-8777-777777777777";
+  await db.query("insert into auth.users(id,email) values($1,'spend-cap@example.test')", [who]);
+  for (const key of ["test-one", "test-two"])
+    await db.query(
+      "insert into spend_providers(key,name,config_key,tier,visible,capabilities) values($1,$1,$1,'Beta',true,'{AUTH}')",
+      [key],
+    );
+  await db.query("select reserve_spend_connection($1,null,'test-one')", [who]);
+  await assert.rejects(
+    db.query("select reserve_spend_connection($1,null,'test-two')", [who]),
+    /allowance reached/,
+  );
+  await db.query(
+    "update spend_connections set expires_at=now()-interval '1 minute' where user_id=$1",
+    [who],
+  );
+  await db.query("select reserve_spend_connection($1,null,'test-two')", [who]);
+  for (let i = 0; i < 10; i++)
+    await db.query("select save_spend_passport($1,null,null,'Test','Vendor','[]',null,'{}',null)", [
+      who,
+    ]);
+  await assert.rejects(
+    db.query("select save_spend_passport($1,null,null,'Test','Vendor','[]',null,'{}',null)", [who]),
+    /capacity reached/,
+  );
+});

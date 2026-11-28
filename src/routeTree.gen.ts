@@ -27,6 +27,7 @@ import { Route as PrivacyRouteImport } from './routes/privacy'
 import { Route as ResetPasswordRouteImport } from './routes/reset-password'
 import { Route as SecurityRouteImport } from './routes/security'
 import { Route as SeraRouteImport } from './routes/sera'
+import { Route as SubscriptionsRouteImport } from './routes/subscriptions'
 import { Route as SuperAdminRouteImport } from './routes/super-admin'
 import { Route as TermsRouteImport } from './routes/terms'
 import { Route as AuthenticatedAppRouteImport } from './routes/_authenticated/app'
@@ -53,6 +54,7 @@ import { Route as AuthenticatedAppIndexRouteImport } from './routes/_authenticat
 import { Route as AuthenticatedAppCalendarRouteImport } from './routes/_authenticated/app.calendar'
 import { Route as AuthenticatedAppPlansRouteImport } from './routes/_authenticated/app.plans'
 import { Route as ApiInternalConnectorTickRouteImport } from './routes/api/internal/connector-tick'
+import { Route as ApiInternalSpendEventsRouteImport } from './routes/api/internal/spend-events'
 import { Route as SuperAdminBillingIndexRouteImport } from './routes/super-admin.billing.index'
 import { Route as SuperAdminBillingKindRouteImport } from './routes/super-admin.billing.$kind'
 import { Route as SuperAdminPlansIndexRouteImport } from './routes/super-admin.plans.index'
@@ -155,6 +157,11 @@ const SecurityRoute = SecurityRouteImport.update({
 const SeraRoute = SeraRouteImport.update({
   id: '/sera',
   path: '/sera',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const SubscriptionsRoute = SubscriptionsRouteImport.update({
+  id: '/subscriptions',
+  path: '/subscriptions',
   getParentRoute: () => rootRouteImport,
 } as any)
 const SuperAdminRoute = SuperAdminRouteImport.update({
@@ -290,6 +297,11 @@ const ApiInternalConnectorTickRoute =
     path: '/api/internal/connector-tick',
     getParentRoute: () => rootRouteImport,
   } as any)
+const ApiInternalSpendEventsRoute = ApiInternalSpendEventsRouteImport.update({
+  id: '/api/internal/spend-events',
+  path: '/api/internal/spend-events',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const SuperAdminBillingIndexRoute = SuperAdminBillingIndexRouteImport.update({
   id: '/',
   path: '/',
@@ -383,6 +395,7 @@ export interface FileRoutesByFullPath {
   '/reset-password': typeof ResetPasswordRoute
   '/security': typeof SecurityRoute
   '/sera': typeof SeraRoute
+  '/subscriptions': typeof SubscriptionsRoute
   '/super-admin': typeof SuperAdminRouteWithChildren
   '/terms': typeof TermsRoute
   '/app': typeof AuthenticatedAppRouteWithChildren
@@ -408,6 +421,7 @@ export interface FileRoutesByFullPath {
   '/app/calendar': typeof AuthenticatedAppCalendarRoute
   '/app/plans': typeof AuthenticatedAppPlansRoute
   '/api/internal/connector-tick': typeof ApiInternalConnectorTickRoute
+  '/api/internal/spend-events': typeof ApiInternalSpendEventsRoute
   '/super-admin/billing/$kind': typeof SuperAdminBillingKindRoute
   '/super-admin/plans/$key': typeof SuperAdminPlansKeyRoute
   '/super-admin/reports/$key': typeof SuperAdminReportsKeyRoute
@@ -442,6 +456,7 @@ export interface FileRoutesByTo {
   '/reset-password': typeof ResetPasswordRoute
   '/security': typeof SecurityRoute
   '/sera': typeof SeraRoute
+  '/subscriptions': typeof SubscriptionsRoute
   '/terms': typeof TermsRoute
   '/industries/$slug': typeof IndustriesSlugRoute
   '/p/$token': typeof PTokenRoute
@@ -464,6 +479,7 @@ export interface FileRoutesByTo {
   '/app/calendar': typeof AuthenticatedAppCalendarRoute
   '/app/plans': typeof AuthenticatedAppPlansRoute
   '/api/internal/connector-tick': typeof ApiInternalConnectorTickRoute
+  '/api/internal/spend-events': typeof ApiInternalSpendEventsRoute
   '/super-admin/billing/$kind': typeof SuperAdminBillingKindRoute
   '/super-admin/plans/$key': typeof SuperAdminPlansKeyRoute
   '/super-admin/reports/$key': typeof SuperAdminReportsKeyRoute
@@ -500,6 +516,7 @@ export interface FileRoutesById {
   '/reset-password': typeof ResetPasswordRoute
   '/security': typeof SecurityRoute
   '/sera': typeof SeraRoute
+  '/subscriptions': typeof SubscriptionsRoute
   '/super-admin': typeof SuperAdminRouteWithChildren
   '/terms': typeof TermsRoute
   '/_authenticated/app': typeof AuthenticatedAppRouteWithChildren
@@ -525,6 +542,7 @@ export interface FileRoutesById {
   '/_authenticated/app/calendar': typeof AuthenticatedAppCalendarRoute
   '/_authenticated/app/plans': typeof AuthenticatedAppPlansRoute
   '/api/internal/connector-tick': typeof ApiInternalConnectorTickRoute
+  '/api/internal/spend-events': typeof ApiInternalSpendEventsRoute
   '/super-admin/billing/$kind': typeof SuperAdminBillingKindRoute
   '/super-admin/plans/$key': typeof SuperAdminPlansKeyRoute
   '/super-admin/reports/$key': typeof SuperAdminReportsKeyRoute
@@ -561,6 +579,7 @@ export interface FileRouteTypes {
     | '/reset-password'
     | '/security'
     | '/sera'
+    | '/subscriptions'
     | '/super-admin'
     | '/terms'
     | '/app'
@@ -586,6 +605,7 @@ export interface FileRouteTypes {
     | '/app/calendar'
     | '/app/plans'
     | '/api/internal/connector-tick'
+    | '/api/internal/spend-events'
     | '/super-admin/billing/$kind'
     | '/super-admin/plans/$key'
     | '/super-admin/reports/$key'
@@ -620,6 +640,7 @@ export interface FileRouteTypes {
     | '/reset-password'
     | '/security'
     | '/sera'
+    | '/subscriptions'
     | '/terms'
     | '/industries/$slug'
     | '/p/$token'
@@ -642,6 +663,7 @@ export interface FileRouteTypes {
     | '/app/calendar'
     | '/app/plans'
     | '/api/internal/connector-tick'
+    | '/api/internal/spend-events'
     | '/super-admin/billing/$kind'
     | '/super-admin/plans/$key'
     | '/super-admin/reports/$key'
@@ -677,6 +699,7 @@ export interface FileRouteTypes {
     | '/reset-password'
     | '/security'
     | '/sera'
+    | '/subscriptions'
     | '/super-admin'
     | '/terms'
     | '/_authenticated/app'
@@ -702,6 +725,7 @@ export interface FileRouteTypes {
     | '/_authenticated/app/calendar'
     | '/_authenticated/app/plans'
     | '/api/internal/connector-tick'
+    | '/api/internal/spend-events'
     | '/super-admin/billing/$kind'
     | '/super-admin/plans/$key'
     | '/super-admin/reports/$key'
@@ -738,6 +762,7 @@ export interface RootRouteChildren {
   ResetPasswordRoute: typeof ResetPasswordRoute
   SecurityRoute: typeof SecurityRoute
   SeraRoute: typeof SeraRoute
+  SubscriptionsRoute: typeof SubscriptionsRoute
   SuperAdminRoute: typeof SuperAdminRouteWithChildren
   TermsRoute: typeof TermsRoute
   IndustriesSlugRoute: typeof IndustriesSlugRoute
@@ -747,6 +772,7 @@ export interface RootRouteChildren {
   IndustriesIndexRoute: typeof IndustriesIndexRoute
   UseCasesIndexRoute: typeof UseCasesIndexRoute
   ApiInternalConnectorTickRoute: typeof ApiInternalConnectorTickRoute
+  ApiInternalSpendEventsRoute: typeof ApiInternalSpendEventsRoute
   ApiOauthGoogleReturnRoute: typeof ApiOauthGoogleReturnRoute
   ApiOauthMicrosoftReturnRoute: typeof ApiOauthMicrosoftReturnRoute
   ApiPublicPaymentsWebhookRoute: typeof ApiPublicPaymentsWebhookRoute
@@ -878,6 +904,13 @@ declare module '@tanstack/react-router' {
       path: '/sera'
       fullPath: '/sera'
       preLoaderRoute: typeof SeraRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/subscriptions': {
+      id: '/subscriptions'
+      path: '/subscriptions'
+      fullPath: '/subscriptions'
+      preLoaderRoute: typeof SubscriptionsRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/super-admin': {
@@ -1060,6 +1093,13 @@ declare module '@tanstack/react-router' {
       path: '/api/internal/connector-tick'
       fullPath: '/api/internal/connector-tick'
       preLoaderRoute: typeof ApiInternalConnectorTickRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/internal/spend-events': {
+      id: '/api/internal/spend-events'
+      path: '/api/internal/spend-events'
+      fullPath: '/api/internal/spend-events'
+      preLoaderRoute: typeof ApiInternalSpendEventsRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/super-admin/billing/': {
@@ -1275,6 +1315,7 @@ const rootRouteChildren: RootRouteChildren = {
   ResetPasswordRoute: ResetPasswordRoute,
   SecurityRoute: SecurityRoute,
   SeraRoute: SeraRoute,
+  SubscriptionsRoute: SubscriptionsRoute,
   SuperAdminRoute: SuperAdminRouteWithChildren,
   TermsRoute: TermsRoute,
   IndustriesSlugRoute: IndustriesSlugRoute,
@@ -1284,6 +1325,7 @@ const rootRouteChildren: RootRouteChildren = {
   IndustriesIndexRoute: IndustriesIndexRoute,
   UseCasesIndexRoute: UseCasesIndexRoute,
   ApiInternalConnectorTickRoute: ApiInternalConnectorTickRoute,
+  ApiInternalSpendEventsRoute: ApiInternalSpendEventsRoute,
   ApiOauthGoogleReturnRoute: ApiOauthGoogleReturnRoute,
   ApiOauthMicrosoftReturnRoute: ApiOauthMicrosoftReturnRoute,
   ApiPublicPaymentsWebhookRoute: ApiPublicPaymentsWebhookRoute,

@@ -1,0 +1,48 @@
+name: Spend and commitments staging
+on:
+  push:
+    branches: [feature/spend-commitments-subscriptions]
+permissions:
+  contents: read
+concurrency:
+  group: matrixkeep-spend-staging
+  cancel-in-progress: false
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: '1.4.3'
+      - run: bun install --frozen-lockfile --ignore-scripts
+      - run: npm run lint && npm run typecheck && npm test && npm run test:security && npm run test:database && npm run build
+  staging:
+    needs: verify
+    if: github.ref == 'refs/heads/feature/spend-commitments-subscriptions'
+    runs-on: ubuntu-latest
+    environment: staging
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v4
+      - name: Validate staging federation target
+        env:
+          PROJECT: ${{ vars.GCP_PROJECT_ID }}
+          ACCOUNT: ${{ vars.GCP_DEPLOY_SERVICE_ACCOUNT }}
+        run: '[[ "$PROJECT" == matrixkeep-staging && "$ACCOUNT" == *@matrixkeep-staging.iam.gserviceaccount.com ]]'
+      - uses: google-github-actions/auth@v3
+        with:
+          workload_identity_provider: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
+          service_account: ${{ vars.GCP_DEPLOY_SERVICE_ACCOUNT }}
+      - uses: google-github-actions/setup-gcloud@v3
+      - name: Deploy staged image and verify revision
+        run: bash deploy/spend-staging.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: spend-staging-release
+          path: spend-release.json

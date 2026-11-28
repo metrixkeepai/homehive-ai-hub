@@ -1,3 +1,4 @@
+import { SpendAdmin } from "@/components/hv/SpendHub";
 import { createFileRoute } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
@@ -31,6 +32,7 @@ function Integrations() {
         title="Integrations"
         sub="Every outside service MatrixKeep depends on, with a live connection test."
       />
+      <SpendAdmin />
       <section className="grid gap-3 sm:grid-cols-2">
         {stats.isError && <p>Connector metrics unavailable.</p>}
         {stats.data?.map((p) => (

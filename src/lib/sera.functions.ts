@@ -20,6 +20,13 @@ export const askSera = createServerFn({ method: "POST" })
     const { responseText, AIProviderError } = await import("./openai.server");
     try {
       const question = data.messages.filter((m) => m.role === "user").at(-1)?.content ?? "";
+      const spend = await (
+        await import("./spend-sera.server")
+      ).spendAnswer(question, context.userId, data.workspaceId ?? null, data.propertyId ?? null);
+      if (spend) {
+        await reserveOperation(context.userId, data.workspaceId ?? null, "sera", 1, 0);
+        return spend;
+      }
       const intent = seraIntent(question);
       const { data: found, error } = await context.supabase.rpc("sera_retrieve", {
         // Null means no workspace/property filter in Postgres; generated RPC args omit that nullable-input detail.

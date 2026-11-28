@@ -61,6 +61,43 @@ const tl = (...e: [string, string][]) => e;
 
 export const sections: Section[] = [
   {
+    slug: "subscriptions",
+    title: "Subscriptions",
+    group: "main",
+    icon: CalendarClock,
+    intro: "",
+    items: [],
+    kpis: [],
+  },
+  {
+    slug: "bills",
+    title: "Bills & recurring payments",
+    group: "main",
+    icon: CreditCard,
+    intro: "",
+    items: [],
+    kpis: [],
+  },
+  {
+    slug: "spend-insights",
+    title: "Spend insights",
+    group: "main",
+    icon: History,
+    intro: "",
+    items: [],
+    kpis: [],
+  },
+  {
+    slug: "licences",
+    title: "Licences",
+    group: "main",
+    icon: KeyRound,
+    intro: "",
+    items: [],
+    kpis: [],
+  },
+  { slug: "vendors", title: "Vendors", group: "main", icon: Store, intro: "", items: [], kpis: [] },
+  {
     slug: "my-home",
     title: "Property Profile",
     group: "main",
