@@ -32,6 +32,19 @@ const verify = async (label, fn) => {
   checks.push(label);
   console.log("PASS", label);
 };
+const independently = async (label, fn) => {
+  try {
+    await verify(label, fn);
+  } catch (error) {
+    process.exitCode = 1;
+    const operation = String(error?.message).match(/^(?:locator|page)\.[a-zA-Z]+/)?.[0];
+    assert.ifError((await db.from("release_qa_checks").upsert(
+      { run_id: "spend-" + env.QA_RUN, check_name: label,
+        outcome: ["FAIL", checkpoint, operation].filter(Boolean).join(" · ") },
+      { onConflict: "run_id,check_name" }
+    )).error);
+  }
+};
 try {
   for (const audience of ["individual", "business"]) {
     const qaEmail = "metrixkeepai+spend-" + randomUUID() + "@gmail.com",
@@ -97,7 +110,7 @@ try {
         await page.reload();
         await page.getByRole("heading", { name, exact: true }).waitFor();
       });
-      await verify(audience + " payment history", async () => {
+      await independently(audience + " payment history", async () => {
         await page.getByRole("button", { name: "Payments", exact: true }).click();
         await page.getByLabel("date", { exact: true }).fill("2026-11-01");
         await page.getByLabel("amount", { exact: true }).fill("12.50");
@@ -106,14 +119,22 @@ try {
         checkpoint = "check payment total";
         await page.getByText("Recorded spend · £12.50", { exact: true }).waitFor();
       });
-      await verify(audience + " mobile passport", async () => {
+      await independently(audience + " mobile passport", async () => {
         await page.setViewportSize({ width: 390, height: 844 });
         await page.goto(passport);
         await page.getByRole("heading", { name, exact: true }).waitFor();
-        assert.ok(
-          await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1),
-        );
+        const geometry = await page.evaluate(() => {
+          const width = document.documentElement.clientWidth;
+          const outside = [...document.querySelectorAll("main *")].filter(el =>
+            el.getBoundingClientRect().right > width + 1 && el.clientWidth > 0
+          ).slice(0,4).map(el => el.tagName + "." + [...el.classList].slice(0,2).join("."));
+          return { width, scroll: document.documentElement.scrollWidth, outside };
+        });
+        checkpoint = "viewport " + geometry.width + "/" + geometry.scroll + " " + geometry.outside.join(" ");
+        assert.ok(geometry.scroll <= geometry.width + 1);
+        checkpoint = "screenshot";
         const bytes = await page.screenshot({ animations: "disabled", timeout: 60000 });
+        checkpoint = "private screenshot storage";
         const path = "spend-staging-qa/" + env.QA_RUN + "/" + audience + "-mobile.png";
         assert.equal(
           (
@@ -124,13 +145,16 @@ try {
           null,
         );
       });
-      await verify(audience + " dashboard and linked renewal", async () => {
+      await independently(audience + " dashboard and linked renewal", async () => {
+        await page.setViewportSize({ width: 1280, height: 850 });
+        checkpoint = "dashboard total";
         await page.goto(base + "/app");
         await page.getByText("£12.50", { exact: true }).first().waitFor();
+        checkpoint = "renewal list";
         await page.goto(base + "/app/renewals");
         await page.getByText(name, { exact: true }).first().waitFor();
       });
-      await verify(
+      await independently(
         audience + " document discovery, review, deduplication and relationship",
         async () => {
           const saved = await db
@@ -212,7 +236,7 @@ try {
           assert.ok(candidates.data[0].passport_id);
         },
       );
-      await verify(audience + " native integration detail", async () => {
+      await independently(audience + " native integration detail", async () => {
         for (const key of ["gmail", "outlook", "drive", "onedrive"]) {
           await page.goto(base + "/app/integrations/" + key);
           await page.locator("h1").first().waitFor();
@@ -301,14 +325,17 @@ try {
       else assert.equal(qaAccess.error.code, "23505");
       checkpoint = "catalogue and metrics";
       await page.goto(base + "/super-admin/integrations");
+      checkpoint = "catalogue search control";
       await page.getByLabel("Search provider catalogue").fill("GitHub");
-      await page.getByRole("combobox", { name: "Status for GitHub", exact: true }).waitFor();
+      checkpoint = "GitHub search result";
+      await page.getByRole("combobox", { name: /^Status for GitHub$/i }).waitFor();
       for (const [tab, metric] of [
         ["Connected", "Active application connections"],
         ["Health", "Connections needing attention"],
         ["Usage", "Successful application syncs this month"],
       ]) {
         await page.getByRole("button", { name: tab, exact: true }).click();
+        checkpoint = tab + " count";
         await page.getByText(new RegExp(metric + " · [0-9]+")).waitFor();
       }
       checkpoint = "published plan controls";
@@ -324,6 +351,7 @@ try {
         const card = group
           .locator("div.rounded-md")
           .filter({ has: page.getByText(label, { exact: true }) });
+        checkpoint = "Business Free " + label;
         assert.equal(await card.getByRole("spinbutton").inputValue(), limit);
       }
     } finally {
