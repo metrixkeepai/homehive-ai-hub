@@ -38,11 +38,18 @@ const independently = async (label, fn) => {
   } catch (error) {
     process.exitCode = 1;
     const operation = String(error?.message).match(/^(?:locator|page)\.[a-zA-Z]+/)?.[0];
-    assert.ifError((await db.from("release_qa_checks").upsert(
-      { run_id: "spend-" + env.QA_RUN, check_name: label,
-        outcome: ["FAIL", checkpoint, operation].filter(Boolean).join(" · ") },
-      { onConflict: "run_id,check_name" }
-    )).error);
+    assert.ifError(
+      (
+        await db.from("release_qa_checks").upsert(
+          {
+            run_id: "spend-" + env.QA_RUN,
+            check_name: label,
+            outcome: ["FAIL", checkpoint, operation].filter(Boolean).join(" · "),
+          },
+          { onConflict: "run_id,check_name" },
+        )
+      ).error,
+    );
   }
 };
 try {
@@ -125,12 +132,14 @@ try {
         await page.getByRole("heading", { name, exact: true }).waitFor();
         const geometry = await page.evaluate(() => {
           const width = document.documentElement.clientWidth;
-          const outside = [...document.querySelectorAll("main *")].filter(el =>
-            el.getBoundingClientRect().right > width + 1 && el.clientWidth > 0
-          ).slice(0,4).map(el => el.tagName + "." + [...el.classList].slice(0,2).join("."));
+          const outside = [...document.querySelectorAll("main *")]
+            .filter((el) => el.getBoundingClientRect().right > width + 1 && el.clientWidth > 0)
+            .slice(0, 4)
+            .map((el) => el.tagName + "." + [...el.classList].slice(0, 2).join("."));
           return { width, scroll: document.documentElement.scrollWidth, outside };
         });
-        checkpoint = "viewport " + geometry.width + "/" + geometry.scroll + " " + geometry.outside.join(" ");
+        checkpoint =
+          "viewport " + geometry.width + "/" + geometry.scroll + " " + geometry.outside.join(" ");
         assert.ok(geometry.scroll <= geometry.width + 1);
         checkpoint = "screenshot";
         const bytes = await page.screenshot({ animations: "disabled", timeout: 60000 });
@@ -328,7 +337,9 @@ try {
       checkpoint = "catalogue search control";
       await page.getByLabel("Search provider catalogue").fill("GitHub");
       checkpoint = "GitHub search result";
-      await page.getByRole("combobox", { name: /^Status for GitHub$/i }).waitFor();
+      await page
+        .getByRole("combobox", { name: "Status for GitHub (User OAuth)", exact: true })
+        .waitFor();
       for (const [tab, metric] of [
         ["Connected", "Active application connections"],
         ["Health", "Connections needing attention"],
