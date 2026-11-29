@@ -15,13 +15,11 @@ if (env.BULK_NANGO === "true") {
     const counts = await (await import("./nango/provision-staging.mjs")).provisionStaging();
     assert.ifError(
       (
-        await db
-          .from("release_qa_checks")
-          .upsert({
-            run_id: "spend-" + env.QA_RUN,
-            check_name: "Bulk Nango definitions",
-            outcome: "PASS " + JSON.stringify(counts),
-          })
+        await db.from("release_qa_checks").upsert({
+          run_id: "spend-" + env.QA_RUN,
+          check_name: "Bulk Nango definitions",
+          outcome: "PASS " + JSON.stringify(counts),
+        })
       ).error,
     );
   } catch (error) {
@@ -160,7 +158,9 @@ try {
         checkpoint = "select status";
         await dialog.getByRole("combobox", { name: /^Status/i }).selectOption("active");
         checkpoint = "enter renewal";
-        await dialog.getByLabel("Renewal date", { exact: true }).fill("2027-12-15");
+        await dialog
+          .getByLabel("Renewal date", { exact: true })
+          .fill(new Date(Date.now() + 5 * 86400000).toISOString().slice(0, 10));
         checkpoint = "submit subscription";
         await dialog.getByRole("button", { name: "Save subscription" }).click();
         checkpoint = "open saved passport";
@@ -238,6 +238,40 @@ try {
         checkpoint = "dashboard total";
         await page.goto(base + "/app");
         await page.getByText("£12.50", { exact: true }).first().waitFor();
+        await page
+          .getByText("Track recurring spend, renewals and connected services.", { exact: true })
+          .waitFor();
+        await page
+          .getByRole("heading", {
+            name: audience === "individual" ? "Recurring commitments" : "SaaS & recurring spend",
+            exact: true,
+          })
+          .waitFor();
+        await page.getByText("Annualised spend", { exact: true }).waitFor();
+        await page
+          .locator('a[href="' + new URL(passport).pathname + '"]')
+          .filter({ hasText: "View record" })
+          .first()
+          .waitFor();
+        checkpoint = "published usage";
+        await page.goto(base + "/app/billing");
+        const usage = page.getByRole("heading", { name: /^Usage in / }).locator("..");
+        const limits = await db.rpc("account_entitlements", { _user: user });
+        assert.ifError(limits.error);
+        for (const [label, used, limit] of [
+          [
+            audience === "business" ? "Subscriptions / SaaS records" : "Subscriptions",
+            1,
+            limits.data.subscriptions.limit,
+          ],
+          ["Connected apps", 0, limits.data.connected_apps.limit],
+        ]) {
+          await usage
+            .getByText(label, { exact: true })
+            .locator("..")
+            .getByText(used + " / " + limit, { exact: true })
+            .waitFor();
+        }
         checkpoint = "renewal list";
         await page.goto(base + "/app/renewals");
         await page.getByText(name, { exact: true }).first().waitFor();
@@ -513,6 +547,33 @@ try {
               await page.keyboard.press("Escape");
               await modal.waitFor({ state: "hidden" });
             }
+            await page.getByRole("button", { name: "Share passport", exact: true }).click();
+            const share = page.getByRole("dialog");
+            await share.getByRole("checkbox", { name: /^Subscriptions &/ }).check();
+            const create = share.getByRole("button", { name: "Create secure link" });
+            if (await create.isVisible()) {
+              await create.click();
+              await share.getByRole("heading", { name: "Your secure link is ready" }).waitFor();
+              const snapshot = await db
+                .from("passport_shares")
+                .select("id,html")
+                .eq("item_id", linked.data.id)
+                .eq("revoked", false)
+                .single();
+              assert.ifError(snapshot.error);
+              assert.ok(snapshot.data.html.includes(name));
+              assert.ok(!snapshot.data.html.includes("Payment method hint"));
+              assert.ifError(
+                (
+                  await db
+                    .from("passport_shares")
+                    .update({ revoked: true })
+                    .eq("id", snapshot.data.id)
+                ).error,
+              );
+            }
+            await page.keyboard.press("Escape");
+            await share.waitFor({ state: "hidden" });
           }
           await page.getByRole("link").filter({ hasText: name }).first().click();
           await page.getByRole("heading", { name, exact: true }).waitFor();
