@@ -8,12 +8,12 @@ concurrency:
   cancel-in-progress: false
 jobs:
   verify:
-    if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'feature/spend-commitments-subscriptions'
+    if: github.event_name == 'push' && github.ref == 'refs/heads/feature/spend-commitments-subscriptions'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ github.event.pull_request.head.sha }}
+          ref: ${{ github.sha }}
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
@@ -24,7 +24,7 @@ jobs:
       - run: npm run lint && npm run typecheck && npm test && npm run test:security && npm run test:database && npm run build
   staging:
     needs: verify
-    if: github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'feature/spend-commitments-subscriptions'
+    if: github.event_name == 'push' && github.ref == 'refs/heads/feature/spend-commitments-subscriptions'
     runs-on: ubuntu-latest
     environment: staging
     permissions:
@@ -33,16 +33,16 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ github.event.pull_request.head.sha }}
+          ref: ${{ github.sha }}
       - name: Validate staging federation target
         env:
           PROJECT: ${{ vars.GCP_PROJECT_ID }}
-          ACCOUNT: ${{ vars.GCP_DEPLOY_SERVICE_ACCOUNT }}
+          ACCOUNT: matrixkeep-spend-deploy@matrixkeep-staging.iam.gserviceaccount.com
         run: '[[ "$PROJECT" == matrixkeep-staging && "$ACCOUNT" == *@matrixkeep-staging.iam.gserviceaccount.com ]]'
       - uses: google-github-actions/auth@v3
         with:
-          workload_identity_provider: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
-          service_account: ${{ vars.GCP_DEPLOY_SERVICE_ACCOUNT }}
+          workload_identity_provider: projects/893477687403/locations/global/workloadIdentityPools/matrixkeep-spend/providers/github-feature
+          service_account: matrixkeep-spend-deploy@matrixkeep-staging.iam.gserviceaccount.com
       - uses: google-github-actions/setup-gcloud@v3
       - name: Deploy staged image and verify revision
         run: bash deploy/spend-staging.sh

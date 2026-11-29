@@ -1,13 +1,13 @@
 #!/usr/bin/env bash
 set -euo pipefail
-[[ $GITHUB_EVENT_NAME == pull_request && $GITHUB_HEAD_REF == feature/spend-commitments-subscriptions ]]
-head_sha=$(jq -er '.pull_request.head.sha' "$GITHUB_EVENT_PATH")
+[[ $GITHUB_EVENT_NAME == push && $GITHUB_REF == refs/heads/feature/spend-commitments-subscriptions ]]
+head_sha=$GITHUB_SHA
 [[ $(git rev-parse HEAD) == "$head_sha" ]]
 project=matrixkeep-staging
 service=matrixkeep-staging-web
 region=europe-west2
 args=(--project="$project" --region="$region" --quiet)
-repo="$region-docker.pkg.dev/$project/matrixkeep"
+repo="$region-docker.pkg.dev/$project/spend-stream"
 origin=https://matrixkeep-staging-web-893477687403.europe-west2.run.app
 before=$(gcloud run services describe "$service" "${args[@]}" --format=json)
 previous=$(jq -er '[.status.traffic[]|select(.percent==100)][0].revisionName' <<<"$before")

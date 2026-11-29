@@ -109,7 +109,9 @@ function Editor({ draft, close }: { draft: Draft; close: () => void }) {
   const dupes = q.data?.rows.filter((r) => r.id !== draft.id && similar(v, r.value)) ?? [];
   const save = useMutation({
     mutationFn: async () => {
-      const p = commitment.safeParse(v);
+      const existing =
+        merge && merge !== "separate" ? q.data?.rows.find((r) => r.id === merge)?.value : undefined;
+      const p = commitment.safeParse(existing ? { ...existing, ...v } : v);
       if (!p.success)
         throw Error(p.error.issues[0]?.path.join(" ") + " · " + p.error.issues[0]?.message);
       if (!draft.id && dupes.length && !merge)
