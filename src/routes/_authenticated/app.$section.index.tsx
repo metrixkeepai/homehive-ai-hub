@@ -115,6 +115,12 @@ function SectionPage() {
           else if (ms ? !!grant : g?.connected) label = "Connected";
           return {
             ...item,
+            connectorInfo: {
+              connected: !!grant || g?.connected === true,
+              account: g?.account ?? null,
+              lastSync: grant?.last_sync_at ?? g?.lastSyncAt ?? null,
+              records: grant?.last_sync_count ?? g?.lastSyncCount ?? 0,
+            },
             status: [
               label,
               label === "Open to connect" ? "primary" : label === "Connected" ? "success" : "muted",

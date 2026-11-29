@@ -1,4 +1,5 @@
-import { useState } from "react";
+import { DetailHero, DetailTabs } from "./IntegrationDetailShell";
+import { useState, useRef } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { Plug } from "lucide-react";
@@ -19,46 +20,142 @@ const box = "rounded-2xl border bg-card p-4 shadow-soft";
 const field = "rounded-xl border bg-background px-3 py-2 text-sm";
 const tabs = ["All", "Connected", "Recommended"];
 function Badge({ label }: { label: string }) {
-  return <span className="rounded-full bg-secondary px-2 py-1 text-xs">{label}</span>;
+  return (
+    <span className="rounded-full bg-secondary text-secondary-foreground px-2 py-1 text-xs">
+      {label}
+    </span>
+  );
 }
-const localMarks = new Set([
-  "github",
-  "notion",
-  "stripe",
-  "hubspot",
-  "xero",
-  "quickbooks",
-  "gmail",
-  "drive",
-  "calendar",
-]);
-function ProviderLogo({ name }: { name: string }) {
-  const key = name === "gcal" ? "calendar" : name.toLowerCase();
-  return localMarks.has(key) ? (
-    <img src={"/images/providers/" + key + ".svg"} alt="" className="size-8 object-contain" />
-  ) : (
-    <Plug className="size-6 text-primary" />
+const localMarks = new Set(
+  "aws github notion stripe hubspot xero quickbooks gmail drive gcal google microsoft onedrive slack salesforce openai zoom dropbox jira linear shopify zendesk intercom".split(
+    " ",
+  ),
+);
+const aliases: Record<string, string> = {
+  "google-workspace-admin": "google",
+  outlook: "microsoft",
+};
+function ProviderLogo({ name, path }: { name: string; path?: string | null }) {
+  const [failed, setFailed] = useState("");
+  const key = aliases[name] ?? name;
+  const src = path?.match(/^\/images\/providers\/[a-z0-9-]+\.svg$/)
+    ? path
+    : localMarks.has(key)
+      ? "/images/providers/" + key + ".svg"
+      : "";
+  return (
+    <span className="inline-flex size-11 shrink-0 items-center justify-center rounded-xl bg-white p-2 ring-1 ring-black/5">
+      {src && src !== failed ? (
+        <img
+          loading="lazy"
+          decoding="async"
+          src={src}
+          alt=""
+          onError={() => setFailed(src)}
+          className="size-full object-contain"
+        />
+      ) : (
+        <Plug aria-hidden="true" className="size-5 text-primary" />
+      )}
+    </span>
   );
 }
 function Logo({ p }: { p: Provider }) {
-  return p.logo_path?.startsWith("/images/providers/") ? (
-    <img src={p.logo_path} alt="" className="size-8 object-contain" />
-  ) : (
-    <ProviderLogo name={p.key} />
+  return <ProviderLogo name={p.key} path={p.logo_path} />;
+}
+function categoryLabel(key: string) {
+  const labels: Record<string, string> = {
+    ai: "AI",
+    crm: "CRM",
+    erp: "ERP",
+    hr: "HR",
+    iam: "IAM",
+    "dev-tools": "Developer tools",
+  };
+  return labels[key] ?? key.replaceAll("-", " ").replace(/^./, (c) => c.toUpperCase());
+}
+const nativeCategory: Record<string, string> = {
+  gmail: "communication",
+  outlook: "communication",
+  drive: "storage",
+  onedrive: "storage",
+  gcal: "productivity",
+};
+function connectionLabel(status: string | undefined) {
+  return (
+    (
+      {
+        connected: "Connected",
+        pending: "Awaiting consent",
+        attention: "Reconnect required",
+        disconnecting: "Disconnecting",
+      } as Record<string, string>
+    )[status ?? ""] ?? "Not connected"
   );
 }
-export function SpendHub({ native }: { native: Item[] }) {
+export function SpendHub({
+  native,
+}: {
+  native: (Item & {
+    connectorInfo?: {
+      connected: boolean;
+      account: string | null;
+      lastSync: string | null;
+      records: number;
+    };
+  })[];
+}) {
   const { current, email } = useStore(),
     [search, setSearch] = useState(""),
     [category, setCategory] = useState(""),
     [page, setPage] = useState(0),
     [tab, setTab] = useState("All");
-  const data = { workspaceId: current.id, search, category, page, featured: tab === "Recommended" };
+  const data = {
+    workspaceId: current.id,
+    search,
+    category,
+    page,
+    featured: tab === "Recommended",
+    connectedOnly: tab === "Connected",
+  };
   const q = useQuery({ queryKey: ["spend-hub", email, data], queryFn: () => hub({ data }) });
   const connected = q.data?.connections ?? [];
+  const actualNative = native.filter((n) => n.id in nativeCategory);
+  const nativeConnected = (n: (typeof native)[number]) =>
+    n.connectorInfo?.connected ?? ["Connected", "Reconnect needed"].includes(n.status?.[0] ?? "");
+  const count =
+    connected.filter((c) => ["connected", "attention"].includes(c.status)).length +
+    actualNative.filter(nativeConnected).length;
+  const categories = [
+    ...new Set([...Object.values(nativeCategory), ...(q.data?.categories ?? [])]),
+  ].sort();
   return (
     <main className="mx-auto max-w-6xl space-y-5 px-4 py-8">
       <h1 className="font-display text-4xl">Integrations</h1>
+      <p className="text-muted-foreground">Connect MatrixKeep to the services you already use.</p>
+      <div className="grid grid-cols-2 gap-3">
+        {[
+          [
+            "Available connectors",
+            q.data
+              ? String(
+                  q.data.available +
+                    actualNative.filter((n) =>
+                      ["Open to connect", "Connected", "Reconnect needed"].includes(
+                        n.status?.[0] ?? "",
+                      ),
+                    ).length,
+                )
+              : "—",
+          ],
+          ["Connected apps", q.data ? String(count) : "—"],
+        ].map(([label, value]) => (
+          <div className={box} key={label}>
+            <p className="text-sm text-muted-foreground">{label}</p>
+            <strong className="font-display text-2xl">{value}</strong>
+          </div>
+        ))}
+      </div>
       <div className="flex flex-wrap gap-2">
         {tabs.map((t) => (
           <Button
@@ -84,24 +181,35 @@ export function SpendHub({ native }: { native: Item[] }) {
             setPage(0);
           }}
         />
-        <input
-          className={field}
-          aria-label="Category"
-          placeholder="Filter by category"
-          value={category}
-          onChange={(e) => {
-            setCategory(e.target.value.toLowerCase());
-            setPage(0);
-          }}
-        />
+      </div>
+      <div
+        aria-label="Integration categories"
+        className="flex max-w-full gap-2 overflow-x-auto pb-2"
+      >
+        {["", ...categories].map((k) => (
+          <Button
+            key={k}
+            size="sm"
+            aria-pressed={category === k}
+            variant={category === k ? "secondary" : "outline"}
+            onClick={() => {
+              setCategory(k);
+              setPage(0);
+            }}
+          >
+            {k ? categoryLabel(k) : "All categories"}
+          </Button>
+        ))}
       </div>
       <section className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-        {native
+        {actualNative
           .filter(
             (n) =>
-              n.title.toLowerCase().includes(search.toLowerCase()) &&
-              (!category || (n.subtitle + " productivity").toLowerCase().includes(category)) &&
-              (tab !== "Connected" || n.status?.[0] === "Connected"),
+              page === 0 &&
+              (n.title + " " + nativeCategory[n.id]).toLowerCase().includes(search.toLowerCase()) &&
+              (!category || nativeCategory[n.id] === category) &&
+              (tab !== "Connected" || nativeConnected(n)) &&
+              (tab !== "Recommended" || current.type !== "individual" || n.id !== "outlook"),
           )
           .map((n) => (
             <Link
@@ -114,24 +222,17 @@ export function SpendHub({ native }: { native: Item[] }) {
               <h2>{n.title}</h2>
               <p>{n.subtitle}</p>
               <Badge label={n.status?.[0] ?? "Manage"} />
+              {tab === "Connected" && (
+                <div className="mt-2 text-sm">
+                  <p>{n.connectorInfo?.account}</p>
+                  <p>Last sync · {n.connectorInfo?.lastSync ?? "No completed sync"}</p>
+                  <p>{n.connectorInfo?.records ?? 0} records found</p>
+                  <strong>Manage</strong>
+                </div>
+              )}
             </Link>
           ))}
-        {(tab === "Connected"
-          ? connected
-              .filter((c) => c.status !== "pending" && c.provider.includes(search.toLowerCase()))
-              .map(
-                (c) =>
-                  ({
-                    key: String(c.provider),
-                    name: String(c.provider),
-                    categories: [],
-                    logo_path: null,
-                    summary: null,
-                    tier: c.status,
-                  }) as unknown as Provider,
-              )
-          : (q.data?.providers ?? [])
-        ).map((p) => (
+        {(q.data?.providers ?? []).map((p) => (
           <Link
             className={box}
             key={p.key}
@@ -141,14 +242,37 @@ export function SpendHub({ native }: { native: Item[] }) {
             <Logo p={p} />
             <h2>{p.name}</h2>
             <p className="text-sm text-muted-foreground">{p.summary || p.categories.join(" · ")}</p>
-            <Badge label={connected.find((c) => c.provider === p.key)?.status ?? p.tier} />
+            <Badge label={p.tier} />
+            {connected
+              .filter((c) => c.provider === p.key)
+              .map((c) => (
+                <div key={c.id}>
+                  <p>{connectionLabel(c.status)}</p>
+                  <p>Last sync · {c.synced_at ?? "No completed sync"}</p>
+                  <p>{c.records_found} records found</p>
+                </div>
+              ))}
+            <p className="mt-3 text-sm font-semibold text-primary">
+              {tab === "Connected"
+                ? "Manage"
+                : p.config_key && p.tier !== "Coming soon"
+                  ? p.tier === "Beta"
+                    ? "Connect beta"
+                    : "Connect"
+                  : "View details"}
+            </p>
           </Link>
         ))}
       </section>
+      {q.data && (
+        <p className="text-sm text-muted-foreground">
+          {q.data.total.toLocaleString("en-GB")} catalogue results
+        </p>
+      )}
       {q.isError && <p>{q.error.message}</p>}
       <div className="flex gap-2">
         {page > 0 && <Button onClick={() => setPage(page - 1)}>Previous</Button>}
-        {tab !== "Connected" && (q.data?.total ?? 0) > (page + 1) * 24 && (
+        {(q.data?.total ?? 0) > (page + 1) * 24 && (
           <Button onClick={() => setPage(page + 1)}>Next</Button>
         )}
       </div>
@@ -157,6 +281,7 @@ export function SpendHub({ native }: { native: Item[] }) {
 }
 export function ProviderDetail({ provider }: { provider: string }) {
   const { current, email } = useStore();
+  const consentWindow = useRef<Window | null>(null);
   const [confirm, setConfirm] = useState(false);
   const [tab, setTab] = useState("Overview");
   const q = useQuery({
@@ -171,108 +296,233 @@ export function ProviderDetail({ provider }: { provider: string }) {
     mutationFn: async (a: "connect" | "sync" | "disconnect" | "reconnect") => {
       if (a === "connect") {
         const url = await connectApp({ data: { workspaceId: current.id, provider } });
-        window.location.assign(url);
+        if (!consentWindow.current || consentWindow.current.closed)
+          throw Error("Open the provider consent window again.");
+        consentWindow.current.location.replace(url);
         return;
       }
       if (!c) throw Error("Connection unavailable.");
       const dest = await manageApp({ data: { workspaceId: current.id, id: c.id, action: a } });
-      if (a === "reconnect" && typeof dest === "string") window.location.assign(dest);
+      if (a === "reconnect" && typeof dest === "string")
+        consentWindow.current?.location.replace(dest);
     },
     onSuccess: () => {
       setConfirm(false);
       void q.refetch();
       void cache.invalidateQueries({ queryKey: ["spend-hub"] });
     },
-    onError: (e) => toast.error(e.message),
+    onError: (e) => {
+      consentWindow.current?.close();
+      consentWindow.current = null;
+      toast.error(e.message);
+    },
   });
+  function consent(action: "connect" | "reconnect") {
+    const win = window.open("about:blank", "_blank");
+    if (!win) {
+      toast.error("Allow a provider consent window to connect.");
+      return;
+    }
+    win.opener = null;
+    consentWindow.current = win;
+    act.mutate(action);
+  }
   if (!p) return <p className="p-8">{q.error?.message ?? "Loading provider…"}</p>;
+  const evidence = q.data?.evidence ?? [],
+    history = q.data?.history ?? [];
+  const subscriptions = p.capabilities.includes("SUBSCRIPTIONS");
+  const canConnect =
+    p.visible && !!p.config_key && p.capabilities.includes("AUTH") && p.tier !== "Coming soon";
+  const access = p.capabilities
+    .filter((k) => k !== "AUTH")
+    .map((k) => categoryLabel(k.toLowerCase()))
+    .join(", ");
+  const status = connectionLabel(c?.status);
+  const details = [
+    ["Provider", p.name],
+    ["Category", p.categories.map(categoryLabel).join(" · ") || "Other"],
+    ["MatrixKeep status", p.tier],
+    ["Connection status", status],
+    [
+      "Access",
+      canConnect ? access || "Account authorisation only" : "No provider access configured",
+    ],
+    ["Data available for import", access || "No supported imports"],
+    ["MatrixKeep account", email],
+    ["Provider account", "Selected with the provider during consent"],
+    [
+      "Connected since",
+      c && c.status !== "pending" ? c.created_at.slice(0, 10) : "No confirmed connection",
+    ],
+    ["Last sync", c?.synced_at ?? "No completed sync"],
+    ["Records found", String(c?.records_found ?? 0)],
+    ["Subscription discovery", subscriptions ? "Supported" : "Unavailable"],
+  ];
   return (
-    <main className="mx-auto max-w-5xl space-y-5 p-6">
-      <Link to="/app/$section" params={{ section: "integrations" }}>
-        Integrations
-      </Link>
-      <header className="rounded-[2rem] bg-midnight-glow p-8 text-midnight-foreground">
-        <Logo p={p} />
-        <h1 className="font-display text-4xl">{p.name}</h1>
-        <p>{p.summary || p.categories.join(" · ")}</p>
-        <p>{c?.status ?? p.tier}</p>
-      </header>
-      <div className="flex flex-wrap gap-2">
-        {["Overview", "Subscriptions", "Activity", "Settings"]
-          .filter((t) => t !== "Subscriptions" || p.capabilities.includes("SUBSCRIPTIONS"))
-          .map((t) => (
-            <Button key={t} variant={t === tab ? "secondary" : "ghost"} onClick={() => setTab(t)}>
-              {t}
+    <main className="mx-auto max-w-5xl space-y-6 px-4 py-8 md:px-6">
+      <DetailHero
+        section="integrations"
+        category="Integrations"
+        title={p.name}
+        description={p.summary || p.categories.map(categoryLabel).join(" · ") + " integration"}
+        logo={<Logo p={p} />}
+      >
+        <div className="mt-5 flex flex-wrap gap-2">
+          <Badge label={p.tier} />
+          {c && <Badge label={status} />}
+        </div>
+        <div className="mt-4 flex flex-wrap gap-2">
+          {!c && canConnect && (
+            <Button disabled={act.isPending} onClick={() => consent("connect")}>
+              {p.tier === "Beta" ? "Connect beta" : "Connect"}
             </Button>
-          ))}
-      </div>
-      <section className={box}>
-        {tab === "Overview" && (
-          <>
-            <p>Capabilities · {p.capabilities.join(", ") || "Coming soon"}</p>
-            {!c && p.config_key && p.tier !== "Coming soon" && (
-              <Button disabled={act.isPending} onClick={() => act.mutate("connect")}>
-                Connect
-              </Button>
-            )}
-            {c?.status === "pending" && <p>Awaiting provider consent.</p>}
-            {c && c.status !== "pending" && <p>Connection created {c.created_at.slice(0, 10)}</p>}
-            {c &&
-              ["connected", "attention"].includes(c.status) &&
-              p.visible &&
-              p.tier !== "Coming soon" && (
-                <Button
-                  variant="outline"
-                  disabled={act.isPending}
-                  onClick={() => act.mutate("reconnect")}
-                >
-                  Reconnect
-                </Button>
-              )}
-          </>
-        )}
-        {tab === "Activity" && (
-          <p>
-            Last sync · {c?.synced_at ?? "No completed sync"} · {c?.records_found ?? 0} discoveries
-          </p>
-        )}
-        {tab === "Subscriptions" && (
-          <>
-            <Link to="/app/$section" params={{ section: "subscriptions" }}>
-              Review subscription discoveries
-            </Link>
-            {c?.status === "connected" && p.capabilities.includes("SUBSCRIPTIONS") && (
-              <Button disabled={act.isPending} onClick={() => act.mutate("sync")}>
-                Sync now
-              </Button>
-            )}
-          </>
-        )}
-        {tab === "Settings" &&
-          (c && c.status !== "pending" ? (
+          )}
+          {c?.status === "connected" && subscriptions && canConnect && (
+            <Button disabled={act.isPending} onClick={() => act.mutate("sync")}>
+              Sync now
+            </Button>
+          )}
+          {c && ["attention", "connected"].includes(c.status) && canConnect && (
+            <Button disabled={act.isPending} onClick={() => consent("reconnect")}>
+              Reconnect
+            </Button>
+          )}
+          {c && c.status !== "pending" && (
             <Button
-              variant="outline"
+              variant="ghost"
               disabled={act.isPending}
               onClick={() => (confirm ? act.mutate("disconnect") : setConfirm(true))}
             >
               {confirm ? "Confirm disconnect" : "Disconnect"}
             </Button>
+          )}
+        </div>
+      </DetailHero>
+      <DetailTabs
+        selected={tab}
+        onSelect={setTab}
+        values={[
+          "Overview",
+          "Evidence",
+          "Related",
+          "Activity",
+          "AI insight",
+          ...(subscriptions ? ["Subscriptions"] : []),
+        ]}
+      />
+      <section className="rounded-3xl border bg-card p-6 shadow-soft">
+        {tab === "Overview" && (
+          <dl className="grid gap-4 sm:grid-cols-2">
+            {details.map(([label, value]) => (
+              <div key={label}>
+                <dt className="text-xs uppercase tracking-wider text-muted-foreground">{label}</dt>
+                <dd className="mt-1 break-words">{value}</dd>
+              </div>
+            ))}
+          </dl>
+        )}
+        {tab === "Evidence" &&
+          (evidence.length ? (
+            evidence.map((e) => (
+              <p key={e.id}>
+                {e.title} · {e.state} · {e.date.slice(0, 10)}
+              </p>
+            ))
           ) : (
-            <p>{c?.status === "pending" ? "Awaiting provider consent." : "No connection."}</p>
+            <>
+              <h2>No evidence imported yet.</h2>
+              <p className="text-sm text-muted-foreground">
+                Evidence appears here after a supported import.
+              </p>
+            </>
           ))}
+        {tab === "Activity" &&
+          (history.length ? (
+            history.map((e) => (
+              <p key={e.id}>
+                {categoryLabel(e.action)} · {new Date(e.created_at).toLocaleString()}
+              </p>
+            ))
+          ) : (
+            <p>No connector activity recorded yet.</p>
+          ))}
+        {(tab === "Related" || tab === "Subscriptions") && (
+          <>
+            {evidence.some((e) => e.passport) ? (
+              evidence
+                .filter((e) => e.passport)
+                .map((e) => (
+                  <Link
+                    className="block text-primary"
+                    key={e.id}
+                    to="/app/$section/$id"
+                    params={{ section: "subscriptions", id: e.passport! }}
+                  >
+                    {e.title}
+                  </Link>
+                ))
+            ) : (
+              <p>No linked subscription passports yet.</p>
+            )}
+            {tab === "Related" &&
+              q.data?.related.map((r) => (
+                <Link
+                  key={r.id}
+                  className="block rounded-xl border p-3"
+                  to="/app/$section/$id"
+                  params={{ section: r.section, id: r.id }}
+                >
+                  {r.title} · {categoryLabel(r.section)}
+                </Link>
+              ))}
+            <p className="mt-3 text-sm text-muted-foreground">
+              Review a discovery to link its passport to your records.
+            </p>
+            <Link className="text-primary" to="/app/$section" params={{ section: "subscriptions" }}>
+              Review subscriptions
+            </Link>
+          </>
+        )}
+        {tab === "AI insight" && (
+          <p>
+            {evidence.length
+              ? "Recent subscription evidence from " +
+                p.name +
+                " · " +
+                evidence.length +
+                " records. Review each discovery to confirm it."
+              : "There is no imported provider evidence to analyse yet."}
+          </p>
+        )}
       </section>
     </main>
   );
 }
+type ProviderTier = "Beta" | "Available" | "MatrixKeep Certified" | "Coming soon";
 import { getProvider } from "@/lib/spend-integrations.functions";
 export function SpendAdmin() {
   const on = useFeature("subscription_intelligence");
+  const [adminFilters, setAdminFilters] = useState<Record<string, string>>({});
   const [page, setPage] = useState(0),
     [search, setSearch] = useState(""),
     [tab, setTab] = useState("Catalogue");
   const q = useQuery({
-    queryKey: ["spend-admin", page, search],
-    queryFn: () => adminCatalogue({ data: { page, search, category: "", featured: false } }),
+    queryKey: ["spend-admin", page, search, adminFilters],
+    queryFn: () =>
+      adminCatalogue({
+        data: {
+          page,
+          search,
+          category: adminFilters["category"] || "",
+          featured: false,
+          ...(adminFilters["tier"] ? { tier: adminFilters["tier"] as ProviderTier } : {}),
+          ...Object.fromEntries(
+            ["visibility", "configured", "featuredOnly"]
+              .filter((k) => adminFilters[k])
+              .map((k) => [k, adminFilters[k] === "Yes"]),
+          ),
+        },
+      }),
     enabled: on,
   });
   const ingest = useMutation({
@@ -304,6 +554,48 @@ export function SpendAdmin() {
               setPage(0);
             }}
           />{" "}
+          <div className="flex flex-wrap gap-2">
+            <input
+              aria-label="Filter catalogue category"
+              placeholder="Category key"
+              className={field}
+              value={adminFilters["category"] ?? ""}
+              onChange={(e) => {
+                setAdminFilters({ ...adminFilters, category: e.target.value });
+                setPage(0);
+              }}
+            />
+            {Object.entries({
+              tier: ["Available", "Beta", "Coming soon", "MatrixKeep Certified"],
+              visibility: ["Yes", "No"],
+              featuredOnly: ["Yes", "No"],
+              configured: ["Yes", "No"],
+            }).map(([key, options]) => (
+              <label key={key}>
+                {
+                  {
+                    tier: "Tier",
+                    visibility: "Visible",
+                    featuredOnly: "Featured",
+                    configured: "Configured",
+                  }[key as "tier"]
+                }{" "}
+                <select
+                  className={field}
+                  value={adminFilters[key] ?? ""}
+                  onChange={(e) => {
+                    setAdminFilters({ ...adminFilters, [key]: e.target.value });
+                    setPage(0);
+                  }}
+                >
+                  <option value="">All</option>
+                  {options.map((v) => (
+                    <option key={v}>{v}</option>
+                  ))}
+                </select>
+              </label>
+            ))}
+          </div>
           <Button disabled={ingest.isPending} onClick={() => ingest.mutate()}>
             Refresh catalogue
           </Button>
@@ -357,6 +649,7 @@ function AdminRow({ p, saved }: { p: Provider; saved: () => void }) {
   });
   return (
     <div className="my-3 flex flex-wrap items-center gap-3 border-t py-3">
+      <Logo p={p} />
       <strong>{p.name}</strong>
       <select
         aria-label={"Status for " + p.name}

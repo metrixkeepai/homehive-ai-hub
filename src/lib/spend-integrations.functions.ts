@@ -8,6 +8,11 @@ const filters = z.object({
   category: z.string().max(50),
   page: z.number().int().min(0).max(10000),
   featured: z.boolean(),
+  tier: z.enum(["Available", "Beta", "Coming soon", "MatrixKeep Certified"]).optional(),
+  visibility: z.boolean().optional(),
+  configured: z.boolean().optional(),
+  featuredOnly: z.boolean().optional(),
+  connectedOnly: z.boolean().optional(),
 });
 export type Provider = {
   key: string;
@@ -21,17 +26,32 @@ export type Provider = {
   visible: boolean;
   featured: boolean;
 };
-async function list(f: z.infer<typeof filters>, admin = false) {
+async function list(
+  f: z.infer<typeof filters>,
+  admin = false,
+  connectedKeys?: string[],
+  business = false,
+) {
   const { spendDb } = await import("./spend.server");
   let q = spendDb
-    .from("spend_providers")
+    .from("spend_catalogue")
     .select("key,name,categories,tier,capabilities,summary,logo_path,config_key,visible,featured", {
       count: "exact",
     });
   if (!admin) q = q.eq("visible", true);
-  if (f.search) q = q.ilike("name", "%" + f.search.replaceAll("_", "\\_") + "%");
-  if (f.category) q = q.contains("categories", [f.category]);
+  if (f.search) q = q.ilike("search_text", "%" + f.search.replaceAll("_", "\\_") + "%");
+  if (f.category === "other") q = q.or("categories.eq.{},categories.cs.{other}");
+  else if (f.category) q = q.contains("categories", [f.category]);
+  if (connectedKeys?.length === 0) return { providers: [] as Provider[], total: 0 };
+  if (connectedKeys) q = q.in("key", connectedKeys);
+  if (admin && f.tier) q = q.eq("tier", f.tier);
+  if (admin && f.visibility !== undefined) q = q.eq("visible", f.visibility);
+  if (admin && f.configured !== undefined)
+    q = f.configured ? q.not("config_key", "is", null) : q.is("config_key", null);
+  if (admin && f.featuredOnly !== undefined) q = q.eq("featured", f.featuredOnly);
   if (f.featured) q = q.eq("featured", true);
+  if (f.featured) q = q.order(business ? "business_rank" : "individual_rank");
+  if (!admin && !f.search && !f.featured) q = q.order("featured", { ascending: false });
   const r = await q
     .order("name")
     .order("key")
@@ -51,9 +71,40 @@ export const hub = createServerFn({ method: "GET" })
       .or("status.neq.pending,expires_at.gt." + new Date().toISOString())
       .eq("user_id", context.userId);
     q = data.workspaceId ? q.eq("workspace_id", data.workspaceId) : q.is("workspace_id", null);
-    const [catalog, connections] = await Promise.all([list(data), q]);
+    const connections = await q;
     if (connections.error) throw Error("Connections unavailable.");
-    return { ...catalog, connections: connections.data ?? [] };
+    const active = (connections.data ?? []).filter((c) => c.status !== "pending");
+    const profile = await spendDb
+      .from("profiles")
+      .select("account_type")
+      .eq("id", context.userId)
+      .single();
+    const [catalog, facets, available] = await Promise.all([
+      list(
+        data,
+        false,
+        data.connectedOnly ? active.map((c) => c.provider) : undefined,
+        profile.data?.account_type === "business",
+      ),
+      spendDb
+        .from("spend_catalogue_facets")
+        .select("category")
+        .eq("visible", true)
+        .order("category"),
+      spendDb
+        .from("spend_providers")
+        .select("key", { head: true, count: "exact" })
+        .eq("visible", true)
+        .neq("tier", "Coming soon")
+        .not("config_key", "is", null),
+    ]);
+    if (facets.error || available.error) throw Error("Catalogue details unavailable.");
+    return {
+      ...catalog,
+      categories: (facets.data ?? []).map((v) => String(v.category)),
+      available: available.count ?? 0,
+      connections: connections.data ?? [],
+    };
   });
 export const connectApp = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
@@ -203,5 +254,84 @@ export const getProvider = createServerFn({ method: "GET" })
     if (!conn.data) p = p.eq("visible", true);
     const r = await p.single();
     if (r.error || conn.error) throw Error("Provider unavailable.");
-    return { provider: r.data as Provider, connection: conn.data };
+    let events = spendDb
+      .from("spend_connection_events")
+      .select("id,action,created_at")
+      .eq("user_id", context.userId)
+      .eq("provider", data.provider)
+      .order("created_at", { ascending: false })
+      .limit(40);
+    let candidates = spendDb
+      .from("spend_candidates")
+      .select("id,state,passport_id,facts,created_at")
+      .eq("user_id", context.userId)
+      .eq("source", "provider")
+      .like("evidence_key", data.provider.replaceAll("_", "\\_") + ":%")
+      .order("created_at", { ascending: false })
+      .limit(50);
+    events = data.workspaceId
+      ? events.eq("workspace_id", data.workspaceId)
+      : events.is("workspace_id", null);
+    candidates = data.workspaceId
+      ? candidates.eq("workspace_id", data.workspaceId)
+      : candidates.is("workspace_id", null);
+    const [history, evidence] = await Promise.all([events, candidates]);
+    if (history.error || evidence.error) throw Error("Provider history unavailable.");
+    const passports = [
+      ...new Set(evidence.data.flatMap((e) => (e.passport_id ? [String(e.passport_id)] : []))),
+    ];
+    let related: { id: string; section: string; title: string }[] = [];
+    if (passports.length) {
+      let links = spendDb
+        .from("record_links")
+        .select("source_item_id,target_item_id")
+        .eq("user_id", context.userId)
+        .eq("confirmed", true)
+        .or(
+          "source_item_id.in.(" +
+            passports.join(",") +
+            "),target_item_id.in.(" +
+            passports.join(",") +
+            ")",
+        )
+        .limit(200);
+      links = data.workspaceId
+        ? links.eq("workspace_id", data.workspaceId)
+        : links.is("workspace_id", null);
+      const rows = await links;
+      if (rows.error) throw Error("Provider relationships unavailable.");
+      const targets = [
+        ...new Set(
+          rows.data
+            .flatMap((row) => [row.source_item_id, row.target_item_id])
+            .filter((id) => !passports.includes(id)),
+        ),
+      ];
+      if (targets.length) {
+        let records = spendDb
+          .from("home_items")
+          .select("id,section,title")
+          .eq("user_id", context.userId)
+          .in("id", targets);
+        records = data.workspaceId
+          ? records.eq("workspace_id", data.workspaceId)
+          : records.is("workspace_id", null);
+        const found = await records;
+        if (found.error) throw Error("Provider relationships unavailable.");
+        related = found.data;
+      }
+    }
+    return {
+      provider: r.data as Provider,
+      connection: conn.data,
+      related,
+      history: history.data ?? [],
+      evidence: (evidence.data ?? []).map((e) => ({
+        id: String(e.id),
+        state: String(e.state),
+        passport: e.passport_id as string | null,
+        title: String(e.facts?.product || r.data.name),
+        date: String(e.created_at),
+      })),
+    };
   });

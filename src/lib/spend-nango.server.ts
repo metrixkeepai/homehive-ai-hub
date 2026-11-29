@@ -73,7 +73,12 @@ export async function startConsent(user: string, ws: string | null, key: string)
     _workspace: ws,
     _provider: key,
   });
-  if (error) throw Error("Check your connected-app allowance or existing connection.");
+  if (error?.message.includes("Connected app allowance reached"))
+    throw Error(
+      "Your connected-app allowance is full. Disconnect an app or upgrade your plan to connect another.",
+    );
+  if (error)
+    throw Error("This connection could not be reserved. Check for an existing connection.");
   try {
     const result = await (
       await nango("/connect/sessions", {

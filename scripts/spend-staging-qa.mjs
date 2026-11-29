@@ -313,6 +313,66 @@ try {
           assert.ok(candidates.data[0].passport_id);
         },
       );
+      if (audience === "individual")
+        for (const width of [390, 768, 1440]) {
+          await independently(
+            "Integration catalogue and provider tabs at " + width + "px",
+            async () => {
+              await page.setViewportSize({ width, height: 900 });
+              await page.goto(base + "/app/integrations");
+              const button = (name) => page.getByRole("button", { name, exact: true });
+              checkpoint = "catalogue size";
+              const total = page.getByText(/^[0-9,]+ catalogue results$/);
+              await total.waitFor();
+              assert.ok(parseInt((await total.innerText()).replaceAll(",", ""), 10) > 1000);
+              checkpoint = "pagination";
+              await button("Next").click();
+              await button("Previous").click();
+              checkpoint = "category and substring";
+              await button("CRM").click();
+              const search = page.getByLabel("Search integrations");
+              await search.fill("hub");
+              const card = page
+                .getByRole("link")
+                .filter({ has: page.getByRole("heading", { name: "HubSpot", exact: true }) });
+              await card.waitFor();
+              assert.ok(
+                await card.locator("img").evaluate(async (img) => {
+                  await img.decode();
+                  return img.naturalWidth > 0;
+                }),
+              );
+              await card.click();
+              await page.getByRole("heading", { level: 1, name: "HubSpot" }).waitFor();
+              for (const label of ["Overview", "Evidence", "Related", "Activity", "AI insight"]) {
+                await button(label).click();
+              }
+              await button("Evidence").click();
+              await page.getByText("No evidence imported yet.").waitFor();
+              assert.equal(await button("Connect").count(), 0);
+              assert.ok(
+                await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1),
+              );
+              checkpoint = "recommendations and account connections";
+              await page.goto(base + "/app/integrations");
+              await button("Recommended").click();
+              await page
+                .getByRole("heading", { name: "GitHub (User OAuth)", exact: true })
+                .waitFor();
+              await button("Connected").click();
+              await page.getByText("0 catalogue results", { exact: true }).waitFor();
+              await button("All").click();
+              await search.fill("Amazon Web Services");
+              await page.getByRole("heading", { name: "AWS", exact: true }).waitFor();
+              await search.fill("accounting");
+              await page.getByText(/^[1-9][0-9,]* catalogue results$/).waitFor();
+              checkpoint = "native detail";
+              await page.goto(base + "/app/integrations/gmail");
+              for (const label of ["Overview", "Evidence", "Related", "Activity", "AI insight"])
+                await button(label).waitFor();
+            },
+          );
+        }
       await independently(audience + " native integration detail", async () => {
         for (const [key, title] of Object.entries({
           gmail: "Gmail",

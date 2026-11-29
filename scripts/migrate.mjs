@@ -71,15 +71,17 @@ try {
       await sql`select created_at,hash from drizzle.__drizzle_migrations order by created_at desc limit 1`;
     const parent = migrations.find((m) => m.folderMillis === 1795785232235);
     const feature = migrations.find((m) => m.folderMillis === 1795900000000);
+    const catalogue = migrations.find((m) => m.folderMillis === 1795901000000);
     if (
+      !catalogue ||
       !parent ||
       !feature ||
-      ![parent, feature].some(
+      ![parent, feature, catalogue].some(
         (m) => m.folderMillis === Number(last?.created_at) && m.hash === last.hash,
       )
     )
       throw Error("Unexpected staging schema baseline");
-    migrations = [feature];
+    migrations = [feature, catalogue];
   }
   const db = drizzle(sql);
   await db.dialect.migrate(migrations, db.session, config);
