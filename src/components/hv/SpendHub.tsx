@@ -255,11 +255,15 @@ export function SpendHub({
             <p className="mt-3 text-sm font-semibold text-primary">
               {tab === "Connected"
                 ? "Manage"
-                : p.config_key && p.tier !== "Coming soon"
-                  ? p.tier === "Beta"
-                    ? "Connect beta"
-                    : "Connect"
-                  : "View details"}
+                : p.config_key && p.capabilities.includes("AUTH") && p.tier !== "Coming soon"
+                  ? !q.data?.canAdd
+                    ? "Plan limit reached"
+                    : p.tier === "Beta"
+                      ? "Connect beta"
+                      : "Connect"
+                  : p.tier === "Available"
+                    ? "Setup required"
+                    : "View details"}
             </p>
           </Link>
         ))}
@@ -372,7 +376,11 @@ export function ProviderDetail({ provider }: { provider: string }) {
           {c && <Badge label={status} />}
         </div>
         <div className="mt-4 flex flex-wrap gap-2">
-          {!c && canConnect && (
+          {!c && canConnect && !q.data?.canAdd && (
+            <p>Your connected-app allowance is full or unavailable on this plan.</p>
+          )}
+          {!c && !canConnect && p.tier === "Available" && <p>Setup required</p>}
+          {!c && canConnect && q.data?.canAdd && (
             <Button disabled={act.isPending} onClick={() => consent("connect")}>
               {p.tier === "Beta" ? "Connect beta" : "Connect"}
             </Button>
@@ -517,13 +525,28 @@ export function SpendAdmin() {
           featured: false,
           ...(adminFilters["tier"] ? { tier: adminFilters["tier"] as ProviderTier } : {}),
           ...Object.fromEntries(
-            ["visibility", "configured", "featuredOnly"]
+            ["visibility", "configured", "featuredOnly", "managed"]
               .filter((k) => adminFilters[k])
               .map((k) => [k, adminFilters[k] === "Yes"]),
           ),
         },
       }),
     enabled: on,
+  });
+  const [change, setChange] = useState<
+    "Enable" | "Mark Available" | "Mark Coming soon" | "Feature" | "Hide"
+  >("Feature");
+  const [checked, setChecked] = useState<string[]>([]);
+  const selected = (q.data?.providers ?? [])
+    .filter((p) => checked.includes(p.key))
+    .map((p) => p.key);
+  const bulk = useMutation({
+    mutationFn: () => governApp({ data: { action: "bulk", keys: selected, change } }),
+    onSuccess: () => {
+      setChecked([]);
+      void q.refetch();
+    },
+    onError: (e) => toast.error(e.message),
   });
   const ingest = useMutation({
     mutationFn: () => governApp({ data: { action: "ingest" } }),
@@ -570,6 +593,7 @@ export function SpendAdmin() {
               visibility: ["Yes", "No"],
               featuredOnly: ["Yes", "No"],
               configured: ["Yes", "No"],
+              managed: ["Yes", "No"],
             }).map(([key, options]) => (
               <label key={key}>
                 {
@@ -578,6 +602,7 @@ export function SpendAdmin() {
                     visibility: "Visible",
                     featuredOnly: "Featured",
                     configured: "Configured",
+                    managed: "Managed auth",
                   }[key as "tier"]
                 }{" "}
                 <select
@@ -599,8 +624,43 @@ export function SpendAdmin() {
           <Button disabled={ingest.isPending} onClick={() => ingest.mutate()}>
             Refresh catalogue
           </Button>
+          <div className="flex flex-wrap gap-2 items-center">
+            <Button onClick={() => setChecked((q.data?.providers ?? []).map((p) => p.key))}>
+              Select this page
+            </Button>
+            <select
+              aria-label="Bulk catalogue action"
+              value={change}
+              onChange={(e) => setChange(e.target.value as typeof change)}
+            >
+              {["Enable", "Mark Available", "Mark Coming soon", "Feature", "Hide"].map((a) => (
+                <option key={a}>{a}</option>
+              ))}
+            </select>
+            <Button disabled={!selected.length || bulk.isPending} onClick={() => bulk.mutate()}>
+              Apply to {selected.length} selected
+            </Button>
+          </div>
           {q.data?.providers.map((p) => (
-            <AdminRow key={p.key} p={p} saved={() => void q.refetch()} />
+            <div key={p.key}>
+              <label>
+                <input
+                  type="checkbox"
+                  checked={checked.includes(p.key)}
+                  onChange={(e) =>
+                    setChecked(
+                      e.target.checked ? [...checked, p.key] : checked.filter((k) => k !== p.key),
+                    )
+                  }
+                />{" "}
+                Select {p.name}
+              </label>
+              <AdminRow
+                key={[p.key, p.tier, p.visible, p.featured, p.config_key].join("/")}
+                p={p}
+                saved={() => void q.refetch()}
+              />
+            </div>
           ))}
           <p>{q.data?.total ?? "—"} catalogue entries</p>
           {page > 0 && <Button onClick={() => setPage(page - 1)}>Previous</Button>}

@@ -92,7 +92,12 @@ fi
 configure_github=false
 if [[ $(git log -1 --format=%s) == *'[bind-nango-dev]'* ]]; then configure_github=true; fi
 qa_bindings=$(jq -er '[.spec.template.spec.containers[0].env[]|select(.name|IN("SUPABASE_URL","SUPABASE_SERVICE_ROLE_KEY","SUPER_ADMIN_EMAIL","SUPER_ADMIN_PASSWORD"))|"\(.name)=\(.valueFrom.secretKeyRef.name):\(.valueFrom.secretKeyRef.key)"]|if length==4 then join(",") else error("Staging QA bindings missing") end' <<<"$before")
+bulk=false
+if [[ $(git log -1 --format=%s) == *'[bulk-nango-dev]'* ]]; then
+  bulk=true
+  qa_bindings+=,NANGO_API_KEY=NANGO_API_KEY:latest
+fi
 gcloud run jobs deploy matrixkeep-staging-spend-qa "${args[@]}" --image="$qa_image" \
  --service-account="matrixkeep-web@$project.iam.gserviceaccount.com" --set-secrets="$qa_bindings" \
- --set-env-vars="APP_ENV=staging,QA_RUN=$GITHUB_RUN_ID,CONFIGURE_GITHUB_DEV=$configure_github" --command=node --args=scripts/spend-staging-qa.mjs \
+ --set-env-vars="APP_ENV=staging,QA_RUN=$GITHUB_RUN_ID,NANGO_ENVIRONMENT=dev,BULK_NANGO=$bulk,CONFIGURE_GITHUB_DEV=$configure_github" --command=node --args=scripts/spend-staging-qa.mjs \
  --cpu=2 --memory=2Gi --max-retries=0 --task-timeout=12m --tasks=1 --execute-now --wait

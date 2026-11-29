@@ -1,4 +1,5 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
+import wave from "../../scripts/nango/staging-wave.json";
 import { z } from "zod";
 import { spendDb, spendAccess } from "./spend.server";
 export const stagingNango = () =>
@@ -53,10 +54,11 @@ export async function verifyConfig(provider: string, config: string) {
   if (!data.success) throw Error("This staging integration belongs to a different provider.");
 }
 function consentDefaults(provider: string, config: string) {
-  if (provider !== "github") return {};
+  const scope = (wave.scopes as Record<string, string>)[provider];
+  if (!scope) return {};
   return {
     integrations_config_defaults: {
-      [config]: { connection_config: { oauth_scopes_override: "read:user" } },
+      [config]: { connection_config: { oauth_scopes_override: scope } },
     },
   };
 }

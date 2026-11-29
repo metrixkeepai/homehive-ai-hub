@@ -10,6 +10,24 @@ assert.match(env.QA_RUN, /^\d+$/);
 const db = createClient(env.SUPABASE_URL, env.SUPABASE_SERVICE_ROLE_KEY, {
   auth: { persistSession: false },
 });
+if (env.BULK_NANGO === "true") {
+  try {
+    await (await import("./nango/provision-staging.mjs")).provisionStaging();
+  } catch (error) {
+    const detail =
+      String(error.message).match(
+        /^(Provision|Verify|List definitions|Load providers) [a-zA-Z0-9 -]+HTTP [0-9]{3}$/,
+      )?.[0] ?? "Provisioning failed";
+    await db
+      .from("release_qa_checks")
+      .upsert({
+        run_id: "spend-" + env.QA_RUN,
+        check_name: "Bulk Nango definitions",
+        outcome: detail,
+      });
+    throw error;
+  }
+}
 const browser = await chromium.launch({ args: ["--disable-gpu", "--disable-dev-shm-usage"] });
 async function saveScreenshot(page, filename) {
   const bytes = await page.screenshot({ animations: "disabled", timeout: 60000 });

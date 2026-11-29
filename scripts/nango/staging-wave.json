@@ -1,0 +1,19 @@
+{
+  "providers": "github openai anthropic google-gemini perplexity slack notion microsoft-teams zoom airtable dropbox confluence linear gitlab jira circleci hubspot salesforce salesforce-sandbox intercom zendesk xero quickbooks quickbooks-sandbox stripe stripe-api-key stripe-app-sandbox sage netsuite shopify woocommerce workday bamboohr bamboohr-basic hibob-oauth deel deel-sandbox gusto-demo servicenow sharepoint-online google-workspace-admin asana trello clickup monday freshdesk freshsales pipedrive harvest toggl figma typeform calendly docusign-sandbox mailchimp sendgrid postmark algolia datadog sentry vercel bitbucket digitalocean cloudflare chargebee paddle brevo-api-key amplitude mixpanel segment front teamwork freshbooks ramp-sandbox expensify bill-sandbox personio",
+  "scopes": {
+    "github": "read:user",
+    "slack": "team:read",
+    "hubspot": "oauth",
+    "salesforce-sandbox": "openid",
+    "xero": "offline_access accounting.settings.read accounting.transactions.read",
+    "linear": "read",
+    "gitlab": "read_user",
+    "dropbox": "account_info.read",
+    "figma": "current_user:read",
+    "zoom": "user:read:user",
+    "gusto-demo": "companies:read",
+    "airtable": "schema.bases:read",
+    "microsoft-teams": "User.Read offline_access",
+    "sharepoint-online": "User.Read offline_access"
+  }
+}

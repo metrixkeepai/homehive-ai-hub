@@ -2,6 +2,18 @@ import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { adminClient, audit, type Ctx } from "./admin.functions";
+const native = [
+  "google-mail",
+  "google-drive",
+  "google-calendar",
+  "gmail",
+  "outlook",
+  "outlook-mail",
+  "one-drive",
+  "onedrive",
+  "microsoft-one-drive",
+];
+
 const scope = z.object({ workspaceId: z.uuid().nullable() });
 const filters = z.object({
   search: z.string().regex(/^[\p{L}\p{N} ._-]{0,80}$/u),
@@ -10,6 +22,7 @@ const filters = z.object({
   featured: z.boolean(),
   tier: z.enum(["Available", "Beta", "Coming soon", "MatrixKeep Certified"]).optional(),
   visibility: z.boolean().optional(),
+  managed: z.boolean().optional(),
   configured: z.boolean().optional(),
   featuredOnly: z.boolean().optional(),
   connectedOnly: z.boolean().optional(),
@@ -23,6 +36,7 @@ export type Provider = {
   summary: string | null;
   logo_path: string | null;
   config_key: string | null;
+  auth_setup?: string | null;
   visible: boolean;
   featured: boolean;
 };
@@ -35,9 +49,12 @@ async function list(
   const { spendDb } = await import("./spend.server");
   let q = spendDb
     .from("spend_catalogue")
-    .select("key,name,categories,tier,capabilities,summary,logo_path,config_key,visible,featured", {
-      count: "exact",
-    });
+    .select(
+      "key,name,categories,tier,capabilities,summary,logo_path,config_key,visible,featured,auth_setup",
+      {
+        count: "exact",
+      },
+    );
   if (!admin) q = q.eq("visible", true);
   if (f.search) q = q.ilike("search_text", "%" + f.search.replaceAll("_", "\\_") + "%");
   if (f.category === "other") q = q.or("categories.eq.{},categories.cs.{other}");
@@ -45,6 +62,10 @@ async function list(
   if (connectedKeys?.length === 0) return { providers: [] as Provider[], total: 0 };
   if (connectedKeys) q = q.in("key", connectedKeys);
   if (admin && f.tier) q = q.eq("tier", f.tier);
+  if (admin && f.managed !== undefined)
+    q = f.managed
+      ? q.eq("auth_setup", "managed")
+      : q.or("auth_setup.is.null,auth_setup.neq.managed");
   if (admin && f.visibility !== undefined) q = q.eq("visible", f.visibility);
   if (admin && f.configured !== undefined)
     q = f.configured ? q.not("config_key", "is", null) : q.is("config_key", null);
@@ -59,12 +80,32 @@ async function list(
   if (r.error) throw Error("Catalogue unavailable.");
   return { providers: (r.data ?? []) as Provider[], total: r.count ?? 0 };
 }
+async function connectionRoom(
+  user: string,
+  quota: { on: boolean; limit: number | null } | undefined,
+) {
+  if (!quota?.on) return false;
+  const { spendDb } = await import("./spend.server");
+  const [native, apps] = await Promise.all([
+    spendDb
+      .from("app_user_connections")
+      .select("id", { count: "exact", head: true })
+      .eq("user_id", user),
+    spendDb
+      .from("spend_connections")
+      .select("id", { count: "exact", head: true })
+      .eq("user_id", user)
+      .or("status.neq.pending,expires_at.gt." + new Date().toISOString()),
+  ]);
+  if (native.error || apps.error) throw Error("Could not verify connected-app allowance.");
+  return quota.limit === null || (native.count ?? 0) + (apps.count ?? 0) < quota.limit;
+}
 export const hub = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
   .inputValidator((d: unknown) => scope.extend(filters.shape).parse(d))
   .handler(async ({ data, context }) => {
     const { spendDb, spendAccess } = await import("./spend.server");
-    await spendAccess(context.userId, data.workspaceId);
+    const entitlements = await spendAccess(context.userId, data.workspaceId);
     let q = spendDb
       .from("spend_connections")
       .select("id,provider,status,created_at,synced_at,records_found")
@@ -100,6 +141,7 @@ export const hub = createServerFn({ method: "GET" })
     ]);
     if (facets.error || available.error) throw Error("Catalogue details unavailable.");
     return {
+      canAdd: await connectionRoom(context.userId, entitlements.connected_apps),
       ...catalog,
       categories: (facets.data ?? []).map((v) => String(v.category)),
       available: available.count ?? 0,
@@ -177,6 +219,11 @@ export const governApp = createServerFn({ method: "POST" })
       .discriminatedUnion("action", [
         z.object({ action: z.literal("ingest") }),
         z.object({
+          action: z.literal("bulk"),
+          keys: z.array(z.string().max(100)).min(1).max(24),
+          change: z.enum(["Enable", "Mark Available", "Mark Coming soon", "Feature", "Hide"]),
+        }),
+        z.object({
           action: z.literal("update"),
           key: z.string(),
           visible: z.boolean(),
@@ -196,17 +243,29 @@ export const governApp = createServerFn({ method: "POST" })
       await audit(db, context.userId, "sync_provider_catalogue", null, null, { count: n });
       return;
     }
-    const native = [
-      "google-mail",
-      "google-drive",
-      "google-calendar",
-      "gmail",
-      "outlook",
-      "outlook-mail",
-      "one-drive",
-      "onedrive",
-      "microsoft-one-drive",
-    ];
+    if (data.action === "bulk") {
+      if (data.keys.some((k) => native.includes(k)))
+        throw Error("Native providers are managed separately.");
+      const patch =
+        data.change === "Feature"
+          ? { featured: true }
+          : data.change === "Hide"
+            ? { visible: false }
+            : data.change === "Enable"
+              ? { visible: true }
+              : { tier: data.change === "Mark Available" ? "Available" : "Coming soon" };
+      const updated = await spendDb
+        .from("spend_providers")
+        .update(patch)
+        .in("key", data.keys)
+        .select("key");
+      if (updated.error) throw Error("Bulk update failed.");
+      await audit(db, context.userId, "bulk_govern_providers", null, null, {
+        change: data.change,
+        keys: updated.data.map((p) => p.key),
+      });
+      return;
+    }
     if (native.includes(data.key)) throw Error("Use the existing native connector.");
     if (data.tier !== "Coming soon" && !data.config.trim())
       throw Error("A configured staging integration is required.");
@@ -214,6 +273,12 @@ export const governApp = createServerFn({ method: "POST" })
       const { verifyConfig } = await import("./spend-nango.server");
       await verifyConfig(data.key, data.config.trim());
     }
+    const existing = await spendDb
+      .from("spend_providers")
+      .select("config_key,capabilities")
+      .eq("key", data.key)
+      .single();
+    if (existing.error) throw Error("Provider unavailable.");
     const r = await spendDb
       .from("spend_providers")
       .update({
@@ -222,9 +287,11 @@ export const governApp = createServerFn({ method: "POST" })
         visible: data.visible,
         featured: data.featured,
         capabilities: data.config
-          ? data.key === "github"
-            ? ["AUTH", "SUBSCRIPTIONS"]
-            : ["AUTH"]
+          ? existing.data.config_key === data.config.trim()
+            ? existing.data.capabilities
+            : data.key === "github"
+              ? ["AUTH", "SUBSCRIPTIONS"]
+              : []
           : [],
       })
       .eq("key", data.key)
@@ -238,7 +305,7 @@ export const getProvider = createServerFn({ method: "GET" })
   .inputValidator((d: unknown) => scope.extend({ provider: z.string().max(100) }).parse(d))
   .handler(async ({ data, context }) => {
     const { spendDb, spendAccess } = await import("./spend.server");
-    await spendAccess(context.userId, data.workspaceId);
+    const entitlements = await spendAccess(context.userId, data.workspaceId);
     let c = spendDb
       .from("spend_connections")
       .select("id,status,synced_at,created_at,records_found")
@@ -249,7 +316,9 @@ export const getProvider = createServerFn({ method: "GET" })
     const conn = await c.maybeSingle();
     let p = spendDb
       .from("spend_providers")
-      .select("key,name,categories,tier,summary,logo_path,capabilities,config_key,visible,featured")
+      .select(
+        "key,name,categories,tier,summary,logo_path,capabilities,config_key,visible,featured,auth_setup",
+      )
       .eq("key", data.provider);
     if (!conn.data) p = p.eq("visible", true);
     const r = await p.single();
@@ -322,6 +391,7 @@ export const getProvider = createServerFn({ method: "GET" })
       }
     }
     return {
+      canAdd: await connectionRoom(context.userId, entitlements.connected_apps),
       provider: r.data as Provider,
       connection: conn.data,
       related,
