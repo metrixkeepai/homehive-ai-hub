@@ -22,6 +22,18 @@ build(){
   [[ $digest =~ ^sha256:[a-f0-9]{64}$ ]]
   echo "$repo/$name@$digest"
 }
+if [[ $(git log -1 --format=%s) == *'[spend-browser-qa]'* ]]; then
+  # The QA change exercises the serving image. Verify its source and traffic before testing.
+  revision_json=$(gcloud run revisions describe "$previous" "${args[@]}" --format=json)
+  image=$(jq -er '.spec.containers[0].image' <<<"$revision_json")
+  [[ $image == "$repo/web@sha256:"* ]]
+  app_sha=$(jq -er '.metadata.labels["source-commit"]' <<<"$before")
+  [[ $app_sha =~ ^[a-f0-9]{40}$ ]]
+  docker pull "$image"
+  [[ $(docker image inspect "$image" --format='{{index .Config.Labels "org.opencontainers.image.revision"}}') == "$app_sha" ]]
+  curl --silent --show-error --fail "$origin/health/ready" >/dev/null
+  jq -n --arg revision "$previous" --arg sha "$app_sha" --arg image "$image" --arg origin "$origin" '{revision:$revision,sha:$sha,image:$image,origin:$origin}' > spend-release.json
+else
 image=$(build runtime web)
 migrator=$(build migrator migrator)
 gcloud run jobs deploy matrixkeep-staging-spend-migrate "${args[@]}" --image="$migrator" \
@@ -44,8 +56,9 @@ probe "$url"
 gcloud run services update-traffic "$service" "${args[@]}" --to-revisions="$revision=100"
 if ! probe "$origin"; then gcloud run services update-traffic "$service" "${args[@]}" --to-revisions="$previous=100"; exit 1; fi
 jq -n --arg revision "$revision" --arg sha "$head_sha" --arg image "$image" --arg origin "$origin" '{revision:$revision,sha:$sha,image:$image,origin:$origin}' > spend-release.json
+fi
 qa_image=$(build staging-qa staging-qa)
-qa_bindings=$(jq -er '[.spec.template.spec.containers[0].env[]|select(.name|IN("SUPABASE_URL","SUPABASE_SERVICE_ROLE_KEY"))|"\(.name)=\(.valueFrom.secretKeyRef.name):\(.valueFrom.secretKeyRef.key)"]|if length==2 then join(",") else error("Staging QA bindings missing") end' <<<"$before")
+qa_bindings=$(jq -er '[.spec.template.spec.containers[0].env[]|select(.name|IN("SUPABASE_URL","SUPABASE_SERVICE_ROLE_KEY","SUPER_ADMIN_EMAIL","SUPER_ADMIN_PASSWORD"))|"\(.name)=\(.valueFrom.secretKeyRef.name):\(.valueFrom.secretKeyRef.key)"]|if length==4 then join(",") else error("Staging QA bindings missing") end' <<<"$before")
 gcloud run jobs deploy matrixkeep-staging-spend-qa "${args[@]}" --image="$qa_image" \
  --service-account="matrixkeep-web@$project.iam.gserviceaccount.com" --set-secrets="$qa_bindings" \
  --set-env-vars="APP_ENV=staging,QA_RUN=$GITHUB_RUN_ID" --command=node --args=scripts/spend-staging-qa.mjs \

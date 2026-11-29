@@ -12,10 +12,23 @@ const db = createClient(env.SUPABASE_URL, env.SUPABASE_SERVICE_ROLE_KEY, {
 });
 const browser = await chromium.launch();
 let phase = "setup";
+let QApage,
+  checkpoint = "";
 const checks = [];
 const verify = async (label, fn) => {
   phase = label;
+  checkpoint = "";
   await fn();
+  assert.ifError(
+    (
+      await db
+        .from("release_qa_checks")
+        .upsert(
+          { run_id: "spend-" + env.QA_RUN, check_name: label, outcome: "PASS" },
+          { onConflict: "run_id,check_name" },
+        )
+    ).error,
+  );
   checks.push(label);
   console.log("PASS", label);
 };
@@ -33,6 +46,7 @@ try {
     const user = created.data.user.id;
     const page = await browser.newPage({ viewport: { width: 1280, height: 850 } });
     try {
+      QApage = page;
       assert.equal((await db.from("spend_qa_users").insert({ user_id: user })).error, null);
       const plan = audience === "individual" ? "home" : "business";
       assert.equal(
@@ -56,6 +70,7 @@ try {
       let passport;
       await verify(audience + " manual passport and reopen", async () => {
         await page.goto(base + "/app/subscriptions");
+        checkpoint = "open editor";
         await page.getByRole("button", { name: "Add manually" }).click();
         const dialog = page.getByRole("dialog");
         for (const [k, v] of [
@@ -68,7 +83,9 @@ try {
         await dialog.getByLabel("Frequency", { exact: true }).selectOption("monthly");
         await dialog.getByLabel("Status", { exact: true }).selectOption("active");
         await dialog.getByLabel("Renewal date", { exact: true }).fill("2027-12-15");
+        checkpoint = "submit subscription";
         await dialog.getByRole("button", { name: "Save subscription" }).click();
+        checkpoint = "open saved passport";
         await page.getByRole("link").filter({ hasText: name }).click();
         await page.getByRole("heading", { name, exact: true }).waitFor();
         passport = page.url();
@@ -79,7 +96,9 @@ try {
         await page.getByRole("button", { name: "Payments", exact: true }).click();
         await page.getByLabel("date", { exact: true }).fill("2026-11-01");
         await page.getByLabel("amount", { exact: true }).fill("12.50");
+        checkpoint = "record payment";
         await page.getByRole("button", { name: "Record payment" }).click();
+        checkpoint = "check payment total";
         await page.getByText("Recorded spend · £12.50", { exact: true }).waitFor();
       });
       await verify(audience + " mobile passport", async () => {
@@ -106,6 +125,87 @@ try {
         await page.goto(base + "/app/renewals");
         await page.getByText(name, { exact: true }).first().waitFor();
       });
+      await verify(
+        audience + " document discovery, review, deduplication and relationship",
+        async () => {
+          const saved = await db
+            .from("home_items")
+            .select("workspace_id")
+            .eq("id", new URL(passport).pathname.split("/").pop())
+            .eq("user_id", user)
+            .single();
+          assert.ifError(saved.error);
+          const product = "QA monthly storage",
+            docTitle = "QA recurring invoice",
+            workspace = saved.data.workspace_id;
+          const doc = await db
+            .from("home_items")
+            .insert({
+              user_id: user,
+              workspace_id: workspace,
+              section: "documents",
+              title: docTitle,
+              subtitle: "QA subscription evidence",
+              fields: [
+                ["Provider", "QA Storage"],
+                ["Product", product],
+                ["Billing interval", "monthly"],
+                ["Recurring amount", "GBP 3.50"],
+              ],
+            })
+            .select("id")
+            .single();
+          assert.ifError(doc.error);
+          await page.setViewportSize({ width: 1280, height: 850 });
+          await page.goto(base + "/app/subscriptions");
+          await page.getByRole("button", { name: "Find subscriptions", exact: true }).click();
+          const refresh = page.getByRole("button", { name: "Refresh discoveries", exact: true });
+          await refresh.click();
+          const card = page.locator("article").filter({ hasText: product });
+          await card.getByRole("button", { name: "Review details" }).waitFor();
+          const before = await db
+            .from("home_items")
+            .select("id", { head: true, count: "exact" })
+            .eq("user_id", user)
+            .eq("section", "subscriptions")
+            .eq("title", product);
+          assert.ifError(before.error);
+          assert.equal(before.count, 0);
+          await refresh.click();
+          await card.getByRole("button", { name: "Review details" }).click();
+          const dialog = page.getByRole("dialog");
+          await dialog.getByLabel("Status", { exact: true }).selectOption("active");
+          await dialog.getByLabel("Link to", { exact: true }).selectOption(doc.data.id);
+          if (audience === "business") {
+            for (const [label, val] of [
+              ["Owner", "QA account"],
+              ["Department", "QA Operations"],
+              ["Cost centre", "QA-01"],
+              ["Licences", "3"],
+              ["Active licences", "2"],
+            ]) {
+              await dialog.getByLabel(label, { exact: true }).fill(val);
+            }
+          }
+          checkpoint = "submit subscription";
+          await dialog.getByRole("button", { name: "Save subscription" }).click();
+          await page.getByRole("link").filter({ hasText: product }).click();
+          await page.getByRole("heading", { name: product, exact: true }).waitFor();
+          await page.reload();
+          await page.getByRole("button", { name: "Related", exact: true }).click();
+          await page.getByText(docTitle, { exact: true }).waitFor();
+          const candidates = await db
+            .from("spend_candidates")
+            .select("state,passport_id")
+            .eq("user_id", user)
+            .eq("source", "documents")
+            .eq("evidence_key", doc.data.id + ":0");
+          assert.ifError(candidates.error);
+          assert.equal(candidates.data.length, 1);
+          assert.equal(candidates.data[0].state, "confirmed");
+          assert.ok(candidates.data[0].passport_id);
+        },
+      );
       await verify(audience + " native integration detail", async () => {
         for (const key of ["gmail", "outlook", "drive", "onedrive"]) {
           await page.goto(base + "/app/integrations/" + key);
@@ -116,11 +216,111 @@ try {
         }
       });
     } finally {
+      if (QApage && !checks.includes(phase)) {
+        const safe = await page
+          .locator("h1,[role=alert],[data-sonner-toast]")
+          .allTextContents()
+          .catch(() => []);
+        const known = [
+          "Passport unavailable",
+          "Plan capacity or workspace access prevents saving",
+          "Subscription could not be saved",
+          "Workspace unavailable",
+          "Subscription intelligence is unavailable",
+          "Your plan does not include",
+          "Subscription saved",
+          "Subscriptions",
+          "Sign in",
+          "Subscription Intelligence",
+          "Amount unknown",
+          "QA recurring software",
+        ].filter((k) => safe.some((t) => t.toLowerCase().includes(k.toLowerCase())));
+        await db.from("release_qa_checks").upsert(
+          {
+            run_id: "spend-" + env.QA_RUN,
+            check_name: "Diagnostic " + phase,
+            outcome: [checkpoint, ...known].join(" · ") || "No recognised page status",
+          },
+          { onConflict: "run_id,check_name" },
+        );
+      }
+      QApage = undefined;
       await page.close();
       await db.auth.admin.deleteUser(user);
     }
   }
+  await verify("Super Admin catalogue, health, usage and plan controls", async () => {
+    const page = await browser.newPage();
+    let added;
+    try {
+      await page.goto(base + "/super-admin/login");
+      await page.locator("form[data-interactive=true]").waitFor();
+      await page.getByLabel("Email", { exact: true }).fill(env.SUPER_ADMIN_EMAIL);
+      await page.getByLabel("Password", { exact: true }).fill(env.SUPER_ADMIN_PASSWORD);
+      const tokenResponse = page.waitForResponse((r) => {
+        const url = new URL(r.url());
+        return (
+          url.hostname === new URL(env.SUPABASE_URL).hostname &&
+          url.pathname === "/auth/v1/token" &&
+          r.request().method() === "POST" &&
+          r.ok()
+        );
+      });
+      await page.locator("form button[type=submit]").click();
+      const id = (await (await tokenResponse).json()).user?.id;
+      assert.match(id, /^[a-f0-9-]{36}$/);
+      await page.waitForURL(/\/super-admin\/?$/);
+      const adminRole = await db
+        .from("user_roles")
+        .select("user_id")
+        .eq("user_id", id)
+        .eq("role", "super_admin")
+        .single();
+      assert.ifError(adminRole.error);
+      const qaAccess = await db.from("spend_qa_users").insert({ user_id: id });
+      if (!qaAccess.error) added = id;
+      else assert.equal(qaAccess.error.code, "23505");
+      await page.goto(base + "/super-admin/integrations");
+      await page.getByLabel("Search provider catalogue").fill("GitHub");
+      await page.getByRole("combobox", { name: "Status for GitHub", exact: true }).waitFor();
+      for (const [tab, metric] of [
+        ["Connected", "Active application connections"],
+        ["Health", "Connections needing attention"],
+        ["Usage", "Successful application syncs this month"],
+      ]) {
+        await page.getByRole("button", { name: tab, exact: true }).click();
+        await page.getByText(new RegExp(metric + " · [0-9]+")).waitFor();
+      }
+      await page.goto(base + "/super-admin/plans/business_free");
+      const group = page
+        .locator("details")
+        .filter({ has: page.locator("summary").filter({ hasText: "Spend & commitments" }) });
+      await group.locator("summary").click();
+      for (const [label, limit] of [
+        ["Subscriptions", "20"],
+        ["Connected apps", "2"],
+      ]) {
+        const card = group
+          .locator("div.rounded-md")
+          .filter({ has: page.getByText(label, { exact: true }) });
+        assert.equal(await card.getByRole("spinbutton").inputValue(), limit);
+      }
+    } finally {
+      try {
+        if (added)
+          assert.ifError((await db.from("spend_qa_users").delete().eq("user_id", added)).error);
+      } finally {
+        await page.close();
+      }
+    }
+  });
 } catch {
+  await db
+    .from("release_qa_checks")
+    .upsert(
+      { run_id: "spend-" + env.QA_RUN, check_name: phase, outcome: "FAIL" },
+      { onConflict: "run_id,check_name" },
+    );
   console.error("Staging Spend QA failed during", phase);
   process.exitCode = 1;
 } finally {
