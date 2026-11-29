@@ -122,6 +122,9 @@ describe("staging provider mappings", () => {
     expect(JSON.parse(init.body)).toEqual({
       connection_id: row.remote_id,
       integration_id: row.config_key,
+      integrations_config_defaults: {
+        [row.config_key]: { connection_config: { oauth_scopes_override: "read:user" } },
+      },
       tags: { end_user_id: user, organization_id: ws, matrixkeep_lease: id },
     });
   });
