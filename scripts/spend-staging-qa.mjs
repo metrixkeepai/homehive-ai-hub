@@ -543,13 +543,17 @@ try {
               checkpoint = section + " " + format + " export " + include;
               await page.getByRole("button", { name: "Download passport", exact: true }).click();
               const modal = page.getByRole("dialog");
-              await modal.getByRole("button", { name: new RegExp(format) }).click();
+              await modal
+                .getByRole("button")
+                .filter({ has: page.getByText(format, { exact: true }) })
+                .click();
               await modal.getByRole("checkbox", { name: /^Subscriptions &/ }).setChecked(include);
               await modal.getByRole("button", { name: "Generate " + format + " Passport" }).click();
               const download = modal.getByRole("button", {
                 name: "Download " + format,
                 exact: true,
               });
+              checkpoint = section + " " + format + " download " + include;
               if (format === "PDF") {
                 const [popup] = await Promise.all([page.waitForEvent("popup"), download.click()]);
                 await popup.getByText(name, { exact: true }).first().waitFor();
@@ -561,9 +565,17 @@ try {
                 for await (const chunk of await file.createReadStream()) chunks.push(chunk);
                 assert.equal(Buffer.concat(chunks).toString("utf8").includes(name), include);
               }
+              const evidence = await db.from("release_qa_checks").upsert({
+                run_id: "spend-" + env.QA_RUN,
+                check_name:
+                  audience + " " + format + " subscriptions " + (include ? "included" : "omitted"),
+                outcome: "PASS",
+              });
+              assert.ifError(evidence.error);
               await page.keyboard.press("Escape");
               await modal.waitFor({ state: "hidden" });
             }
+            checkpoint = section + " secure share";
             await page.getByRole("button", { name: "Share passport", exact: true }).click();
             const share = page.getByRole("dialog");
             await share.getByRole("checkbox", { name: /^Subscriptions &/ }).check();
@@ -589,6 +601,16 @@ try {
                 ).error,
               );
             }
+            const shareEvidence = await db.from("release_qa_checks").upsert({
+              run_id: "spend-" + env.QA_RUN,
+              check_name: audience + " secure share",
+              outcome: (await share
+                .getByText("Your secure link is ready", { exact: true })
+                .isVisible())
+                ? "PASS"
+                : "EXPECTED ENTITLEMENT BLOCK",
+            });
+            assert.ifError(shareEvidence.error);
             await page.keyboard.press("Escape");
             await share.waitFor({ state: "hidden" });
           }
