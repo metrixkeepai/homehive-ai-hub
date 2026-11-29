@@ -630,6 +630,51 @@ try {
       await page
         .getByRole("combobox", { name: "Status for GitHub (User OAuth)", exact: true })
         .waitFor();
+      if (env.CONFIGURE_GITHUB_DEV === "true") {
+        checkpoint = "verify Nango dev GitHub mapping via Super Admin";
+        const tier = page.getByRole("combobox", {
+          name: "Status for GitHub (User OAuth)",
+          exact: true,
+        });
+        const row = tier.locator("..");
+        await row.getByLabel("Provider config key").fill("matrixkeep-github-staging");
+        await tier.selectOption("Beta");
+        await row.getByLabel("Visible", { exact: true }).check();
+        await row.getByLabel("Featured", { exact: true }).check();
+        await row.getByRole("button", { name: "Save", exact: true }).click();
+        const verified = await page
+          .waitForFunction(
+            () => {
+              const alert = document.querySelector("[data-sonner-toast]")?.textContent ?? "";
+              return /Provider request failed|different provider|configuration required|Catalogue update failed/.test(
+                alert,
+              )
+                ? alert
+                : false;
+            },
+            undefined,
+            { timeout: 4000 },
+          )
+          .catch(() => null);
+        if (verified) {
+          const status = String(await verified.jsonValue()).match(
+            /Provider request failed \(\d+\)|different provider|configuration required|Catalogue update failed/,
+          )?.[0];
+          checkpoint += " " + (status ?? "failed");
+          throw Error("Provider verification failed");
+        }
+        const record = await db
+          .from("spend_providers")
+          .select("tier,config_key,capabilities,visible,featured")
+          .eq("key", "github")
+          .single();
+        assert.ifError(record.error);
+        assert.equal(record.data.config_key, "matrixkeep-github-staging");
+        assert.equal(record.data.tier, "Beta");
+        assert.ok(
+          record.data.visible && record.data.featured && record.data.capabilities.includes("AUTH"),
+        );
+      }
       for (const [tab, metric] of [
         ["Connected", "Active application connections"],
         ["Health", "Connections needing attention"],

@@ -32,6 +32,21 @@ if [[ $(git log -1 --format=%s) == *'[spend-browser-qa]'* ]]; then
   docker pull "$image"
   [[ $(docker image inspect "$image" --format='{{index .Config.Labels "org.opencontainers.image.revision"}}') == "$app_sha" ]]
   curl --silent --show-error --fail "$origin/health/ready" >/dev/null
+  if [[ $(git log -1 --format=%s) == *'[bind-nango-dev]'* ]]; then
+    gcloud run services update "$service" "${args[@]}" --image="$image" --no-traffic --tag=spend-preview \
+      --update-env-vars=NANGO_ENVIRONMENT=dev \
+      --update-secrets=NANGO_API_KEY=NANGO_API_KEY:latest,NANGO_WEBHOOK_SIGNING_KEY=NANGO_WEBHOOK_SIGNING_KEY:latest
+    state=$(gcloud run services describe "$service" "${args[@]}" --format=json)
+    revision=$(jq -er '.status.traffic[]|select(.tag=="spend-preview")|.revisionName' <<<"$state")
+    url=$(jq -er '.status.traffic[]|select(.tag=="spend-preview")|.url' <<<"$state")
+    curl --fail --silent --show-error "$url/health/ready" >/dev/null
+    [[ $(curl --silent --output /dev/null --write-out '%{http_code}' -X POST -H 'Content-Type: application/json' --data '{}' "$url/api/internal/spend-events") == 401 ]]
+    gcloud run services update-traffic "$service" "${args[@]}" --to-revisions="$revision=100"
+    if ! curl --fail --silent --show-error "$origin/health/ready" >/dev/null; then
+      gcloud run services update-traffic "$service" "${args[@]}" --to-revisions="$previous=100"; exit 1
+    fi
+    previous=$revision
+  fi
   jq -n --arg revision "$previous" --arg sha "$app_sha" --arg image "$image" --arg origin "$origin" '{revision:$revision,sha:$sha,image:$image,origin:$origin}' > spend-release.json
 else
 image=$(build runtime web)
@@ -74,8 +89,10 @@ if [[ $(git log -1 --format=%s) == *'[spend-browser-qa]'* ]]; then
 else
   qa_image=$(build staging-qa staging-qa)
 fi
+configure_github=false
+if [[ $(git log -1 --format=%s) == *'[bind-nango-dev]'* ]]; then configure_github=true; fi
 qa_bindings=$(jq -er '[.spec.template.spec.containers[0].env[]|select(.name|IN("SUPABASE_URL","SUPABASE_SERVICE_ROLE_KEY","SUPER_ADMIN_EMAIL","SUPER_ADMIN_PASSWORD"))|"\(.name)=\(.valueFrom.secretKeyRef.name):\(.valueFrom.secretKeyRef.key)"]|if length==4 then join(",") else error("Staging QA bindings missing") end' <<<"$before")
 gcloud run jobs deploy matrixkeep-staging-spend-qa "${args[@]}" --image="$qa_image" \
  --service-account="matrixkeep-web@$project.iam.gserviceaccount.com" --set-secrets="$qa_bindings" \
- --set-env-vars="APP_ENV=staging,QA_RUN=$GITHUB_RUN_ID" --command=node --args=scripts/spend-staging-qa.mjs \
+ --set-env-vars="APP_ENV=staging,QA_RUN=$GITHUB_RUN_ID,CONFIGURE_GITHUB_DEV=$configure_github" --command=node --args=scripts/spend-staging-qa.mjs \
  --cpu=2 --memory=2Gi --max-retries=0 --task-timeout=12m --tasks=1 --execute-now --wait
