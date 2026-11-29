@@ -271,7 +271,9 @@ function Detail() {
           </>
         )}
       </DetailHero>
-      {["my-home", "locations", "assets", "vehicles"].includes(section) && <RelatedSpend id={id} />}
+      {["my-home", "locations", "assets", "vehicles"].includes(section) && (
+        <RelatedSpend id={id} location={section === "locations"} />
+      )}
       {passport && (
         <PassportModal
           open

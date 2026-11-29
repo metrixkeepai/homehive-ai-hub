@@ -44,9 +44,12 @@ jobs:
           workload_identity_provider: projects/893477687403/locations/global/workloadIdentityPools/matrixkeep-spend/providers/github-feature
           service_account: matrixkeep-spend-deploy@matrixkeep-staging.iam.gserviceaccount.com
       - uses: google-github-actions/setup-gcloud@v3
+      - name: Cache approved provider artwork
+        run: bash scripts/nango/cache-logos.sh
       - name: Deploy staged image and verify revision
         run: bash deploy/spend-staging.sh
       - uses: actions/upload-artifact@v4
         with:
           name: spend-staging-release
           path: spend-release.json
+          if-no-files-found: error

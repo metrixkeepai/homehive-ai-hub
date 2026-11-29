@@ -433,6 +433,7 @@ jobs:
         run: gh workflow run promote.yml -R "$GITHUB_REPOSITORY" --ref main -f audit_only=true -f staging_run="$GITHUB_RUN_ID" -f acceptance="$MODE"
 
   spend-staging:
+    needs: verify
     if: github.event_name == 'push' && github.ref == 'refs/heads/feature/spend-commitments-subscriptions'
     uses: ./.github/workflows/spend-staging.yml
     permissions:

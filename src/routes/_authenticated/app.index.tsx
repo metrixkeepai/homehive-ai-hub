@@ -1,7 +1,11 @@
-import { SpendOverview } from "@/components/hv/Spend";
+import { useFeature } from "@/components/hv/Feature";
+import { workspaceAttention } from "@/lib/workspace-attention";
+import { loadInsights } from "@/lib/spend.functions";
+import { useQuery } from "@tanstack/react-query";
+import { SpendOverview, usePassports } from "@/components/hv/Spend";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useState } from "react";
-import { FileText, Wrench, ShieldCheck, Package, Sparkles, Check, Send } from "lucide-react";
+import { FileText, Wrench, ShieldCheck, Package, Wallet, Check } from "lucide-react";
 import { useStore } from "@/components/hv/store";
 import { PieChart, Pie, Cell, ResponsiveContainer, Tooltip } from "recharts";
 
@@ -37,21 +41,39 @@ const colors = [
 ];
 
 function Dashboard() {
-  const { profile, added, current } = useStore();
+  const { profile, added, current, email } = useStore();
   const [dismissed, setDismissed] = useState<string[]>([]);
-  const today = (added["tasks"] ?? [])
-    .filter((item) => !dismissed.includes(item.id))
-    .slice(0, 5)
-    .map((item) => ({
-      id: item.id,
-      t: item.title,
-      d: item.subtitle,
-      a: "View task",
-      tone: "primary",
-      sec: "tasks",
-      item: item.id,
-    }));
-  const value = ["assets", "documents", "warranties", "renewals", "maintenance"]
+  const enabled = useFeature("subscription_intelligence");
+  const passports = usePassports();
+  const insights = useQuery({
+    queryKey: ["spend", "insights", email, current.id],
+    queryFn: () => loadInsights({ data: { workspaceId: current.id } }),
+    enabled: enabled && passports.data?.canInsights === true,
+  });
+  const today = workspaceAttention(
+    added,
+    insights.data?.changes ?? [],
+    new Date().toISOString().slice(0, 10),
+  ).filter((i) => !dismissed.includes(i.id));
+  const tools = enabled
+    ? [
+        ...agentStatus,
+        {
+          n: "Subscriptions",
+          s: "Track recurring spend, renewals and connected services.",
+          i: Wallet,
+          id: "subscriptions",
+        },
+      ]
+    : agentStatus;
+  const value = [
+    "assets",
+    "documents",
+    "warranties",
+    "renewals",
+    "maintenance",
+    ...(enabled ? ["subscriptions"] : []),
+  ]
     .map((key) => ({ n: key, v: added[key]?.length ?? 0 }))
     .filter((row) => row.v > 0);
   const count = Object.values(added).reduce((sum, items) => sum + items.length, 0);
@@ -72,13 +94,24 @@ function Dashboard() {
             <h1 className="mt-2 font-display text-4xl font-medium leading-tight md:text-5xl">
               Your workspace at a glance.
               <br />
-              <span className="text-aurora">{today.length} saved tasks to review.</span>
+              <span className="text-aurora">{today.length} items for your attention.</span>
             </h1>
-            <div className="mt-8 grid max-w-lg grid-cols-3 gap-4 text-sm">
+            <div className="mt-8 grid max-w-xl grid-cols-2 sm:grid-cols-4 gap-4 text-sm">
               {[
                 [String(added["assets"]?.length ?? 0), "Items", "assets"],
                 [String(added["documents"]?.length ?? 0), "Documents", "documents"],
                 [String(added["warranties"]?.length ?? 0), "Warranties", "warranties"],
+                ...(enabled
+                  ? [
+                      [
+                        String(passports.data?.summary.active ?? "—"),
+                        current.type === "individual"
+                          ? "Active subscriptions"
+                          : "Active SaaS & subscriptions",
+                        "subscriptions",
+                      ],
+                    ]
+                  : []),
               ].map(([v, l, sec]) => (
                 <Link
                   to="/app/$section"
@@ -132,7 +165,7 @@ function Dashboard() {
             Your tools
           </h2>
           <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-            {agentStatus.map((a) => (
+            {tools.map((a) => (
               <Link
                 key={a.n}
                 to="/app/$section"
@@ -158,9 +191,9 @@ function Dashboard() {
               {today.length === 0 && (
                 <div className="rounded-2xl bg-secondary p-8 text-center">
                   <Check className="mx-auto h-8 w-8 text-success" />
-                  <p className="mt-3 font-semibold">No saved tasks</p>
+                  <p className="mt-3 font-semibold">Nothing needs attention</p>
                   <p className="text-sm text-muted-foreground">
-                    Add your own tasks to see them here.
+                    Upcoming deadlines and open tasks appear here.
                   </p>
                 </div>
               )}
@@ -231,7 +264,7 @@ function Dashboard() {
                     stroke="none"
                   >
                     {value.map((_, i) => (
-                      <Cell key={i} fill={colors[i]} />
+                      <Cell key={i} fill={colors[i % colors.length]} />
                     ))}
                   </Pie>
                   <Tooltip formatter={(v: number) => `${v.toLocaleString()} records`} />
@@ -241,7 +274,10 @@ function Dashboard() {
             <ul className="space-y-1.5 text-sm">
               {value.map((v, i) => (
                 <li key={v.n} className="flex items-center gap-2">
-                  <span className="h-2.5 w-2.5 rounded-full" style={{ background: colors[i] }} />
+                  <span
+                    className="h-2.5 w-2.5 rounded-full"
+                    style={{ background: colors[i % colors.length] }}
+                  />
                   <span className="flex-1 text-muted-foreground">{v.n}</span>
                   {v.v.toLocaleString()}
                 </li>

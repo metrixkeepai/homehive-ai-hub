@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { Link } from "@tanstack/react-router";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
-import { Wallet } from "lucide-react";
+
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -35,7 +35,7 @@ const moneyList = (values: Record<string, number>, factor = 1) =>
     .map(([currency, value]) => amountText(value * factor, currency))
     .join(" · ") || "—";
 const feature = "subscription_intelligence";
-function usePassports() {
+export function usePassports() {
   const { current, email } = useStore();
   const on = useFeature(feature);
   return useQuery({
@@ -74,27 +74,14 @@ export function SpendOverview() {
       <h2 className="font-display text-2xl">
         {current.type === "individual" ? "Recurring commitments" : "SaaS & recurring spend"}
       </h2>
-      <Link
-        className="block rounded-2xl border bg-card p-4 shadow-soft"
-        to="/app/$section"
-        params={{ section: "subscriptions" }}
-      >
-        <Wallet className="size-5 text-primary" />
-        <strong>Subscriptions</strong>
-        <p className="text-sm text-muted-foreground">
-          Track recurring spend, renewals and connected services.
-        </p>
-      </Link>
-      {s.active > 0 && (
-        <Metrics
-          values={[
-            ["Monthly recurring spend", moneyList(s.monthly)],
-            ["Annualised spend", moneyList(s.monthly, 12)],
-            ["Active subscriptions", String(s.active)],
-            ["Renewing soon", String(s.renewals)],
-          ]}
-        />
-      )}
+      <Metrics
+        values={[
+          ["Monthly recurring spend", moneyList(s.monthly)],
+          ["Annualised spend", moneyList(s.monthly, 12)],
+          ["Active subscriptions", String(s.active)],
+          ["Renewing soon", String(s.renewals)],
+        ]}
+      />
     </section>
   );
 }
@@ -688,7 +675,7 @@ export function SpendPassport({ id }: { id: string }) {
     </main>
   );
 }
-export function RelatedSpend({ id }: { id: string }) {
+export function RelatedSpend({ id, location }: { id: string; location?: boolean }) {
   const on = useFeature(feature);
   const links = useRecordLinks(id);
   const records = (links ?? []).filter((l) => l.section === "subscriptions");
@@ -698,9 +685,22 @@ export function RelatedSpend({ id }: { id: string }) {
     const parsed = commitment.safeParse(Object.fromEntries(keys.map((k) => [k, p[labels[k]]])));
     return parsed.success ? [parsed.data] : [];
   });
+  const next = values
+    .filter((v) => v.status === "active" || v.status === "trial")
+    .map((v) => (v.status === "trial" ? v.trialEnd || v.due : v.due))
+    .filter((d) => d && d >= new Date().toISOString().slice(0, 10))
+    .sort()[0];
   return (
     <section className={panel}>
-      <h2 className="font-display text-2xl">Recurring commitments</h2>
+      <h2 className="font-display text-2xl">
+        {location ? "Recurring operating commitments" : "Recurring commitments"}
+      </h2>
+      <p>
+        {new Set(records.map((r) => r.id)).size} subscriptions · Next renewal {next ?? "unknown"}
+      </p>
+      <Link to="/app/$section" params={{ section: "subscriptions" }}>
+        View subscriptions
+      </Link>
       <p>{moneyList(totals(values).monthly)} per month</p>
       <RelatedRecords links={records} />
     </section>

@@ -33,7 +33,6 @@ const localMarks = new Set(
 );
 const aliases: Record<string, string> = {
   "google-workspace-admin": "google",
-  outlook: "microsoft",
 };
 function ProviderLogo({ name, path }: { name: string; path?: string | null }) {
   const [failed, setFailed] = useState("");
@@ -42,7 +41,9 @@ function ProviderLogo({ name, path }: { name: string; path?: string | null }) {
     ? path
     : localMarks.has(key)
       ? "/images/providers/" + key + ".svg"
-      : "";
+      : /^[a-z0-9][a-z0-9._-]*$/.test(name)
+        ? "/images/providers/catalogue/" + name + ".svg"
+        : "";
   return (
     <span className="inline-flex size-11 shrink-0 items-center justify-center rounded-xl bg-white p-2 ring-1 ring-black/5">
       {src && src !== failed ? (

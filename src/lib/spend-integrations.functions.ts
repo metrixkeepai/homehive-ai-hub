@@ -85,6 +85,10 @@ async function connectionRoom(
   quota: { on: boolean; limit: number | null } | undefined,
 ) {
   if (!quota?.on) return false;
+  const used = await usedConnections(user);
+  return quota.limit === null || used < quota.limit;
+}
+async function usedConnections(user: string) {
   const { spendDb } = await import("./spend.server");
   const [native, apps] = await Promise.all([
     spendDb
@@ -98,8 +102,31 @@ async function connectionRoom(
       .or("status.neq.pending,expires_at.gt." + new Date().toISOString()),
   ]);
   if (native.error || apps.error) throw Error("Could not verify connected-app allowance.");
-  return quota.limit === null || (native.count ?? 0) + (apps.count ?? 0) < quota.limit;
+  return (native.count ?? 0) + (apps.count ?? 0);
 }
+export const spendQuotaUsage = createServerFn({ method: "GET" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) => scope.parse(d))
+  .handler(async ({ data, context }) => {
+    const { spendDb, spendAccess } = await import("./spend.server");
+    const ent = await spendAccess(context.userId, data.workspaceId);
+    const [passports, apps] = await Promise.all([
+      spendDb
+        .from("home_items")
+        .select("id", { count: "exact", head: true })
+        .eq("user_id", context.userId)
+        .eq("section", "subscriptions"),
+      usedConnections(context.userId),
+    ]);
+    if (passports.error) throw Error("Usage unavailable.");
+    const limit = (k: string): number | null => (ent[k]?.on === true ? (ent[k].limit ?? null) : 0);
+    return {
+      subscriptions: passports.count ?? 0,
+      apps,
+      subscriptionLimit: limit("subscriptions"),
+      appLimit: limit("connected_apps"),
+    };
+  });
 export const hub = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
   .inputValidator((d: unknown) => scope.extend(filters.shape).parse(d))

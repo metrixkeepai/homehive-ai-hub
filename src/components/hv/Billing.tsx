@@ -1,3 +1,5 @@
+import { useFeature } from "./Feature";
+import { spendQuotaUsage } from "@/lib/spend-integrations.functions";
 import { useState } from "react";
 import { toast } from "sonner";
 import { createPortalSession } from "@/lib/payments.functions";
@@ -66,6 +68,12 @@ export function BillingPage() {
   const trial = trialInfo(profile?.trial_ends_at, profile?.plan_source);
   const n = (...s: string[]) => s.reduce((a, k) => a + (added[k]?.length ?? 0), 0);
   const biz = current.type !== "individual";
+  const spendEnabled = useFeature("subscription_intelligence");
+  const spend = useQuery({
+    queryKey: ["spend", "quota", user.id, current.id],
+    enabled: spendEnabled,
+    queryFn: () => spendQuotaUsage({ data: { workspaceId: current.id } }),
+  });
   const meters: [string, number, number][] = [
     ["Assets & vehicles", n("assets", "vehicles"), p.limits.assets],
     ["Documents", n("documents", "warranties", "renewals", "insurance"), p.limits.docs],
@@ -76,6 +84,15 @@ export function BillingPage() {
       p.limits.places,
     ],
   ];
+  if (spend.data)
+    meters.push(
+      [
+        biz ? "Subscriptions / SaaS records" : "Subscriptions",
+        spend.data.subscriptions,
+        spend.data.subscriptionLimit ?? Infinity,
+      ],
+      ["Connected apps", spend.data.apps, spend.data.appLimit ?? Infinity],
+    );
   return (
     <div className="mx-auto max-w-5xl space-y-6 px-4 py-8 md:px-6">
       <nav className="text-sm text-muted-foreground">
@@ -174,7 +191,8 @@ export function BillingPage() {
         <h2 className="font-semibold">Usage in {current.name}</h2>
         <div className="mt-4 grid gap-5 sm:grid-cols-2">
           {meters.map(([l, used, max]) => {
-            const pct = Number.isFinite(max) ? Math.min(100, Math.round((used / max) * 100)) : 0;
+            const pct =
+              Number.isFinite(max) && max > 0 ? Math.min(100, Math.round((used / max) * 100)) : 0;
             return (
               <div key={l}>
                 <div className="flex justify-between text-sm">

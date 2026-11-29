@@ -100,4 +100,4 @@ fi
 gcloud run jobs deploy matrixkeep-staging-spend-qa "${args[@]}" --image="$qa_image" \
  --service-account="matrixkeep-web@$project.iam.gserviceaccount.com" --set-secrets="$qa_bindings" \
  --set-env-vars="APP_ENV=staging,QA_RUN=$GITHUB_RUN_ID,NANGO_ENVIRONMENT=dev,BULK_NANGO=$bulk,CONFIGURE_GITHUB_DEV=$configure_github" --command=node --args=scripts/spend-staging-qa.mjs \
- --cpu=2 --memory=2Gi --max-retries=0 --task-timeout=12m --tasks=1 --execute-now --wait
+ --cpu=2 --memory=2Gi --max-retries=0 --task-timeout=25m --tasks=1 --execute-now --wait

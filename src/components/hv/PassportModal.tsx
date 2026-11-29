@@ -1,3 +1,4 @@
+import { useFeature } from "./Feature";
 import { useStore } from "./store";
 import { useEffect, useState } from "react";
 import {
@@ -69,6 +70,7 @@ const EXPIRY: [string, number][] = [
 ];
 
 export function PassportModal({ open, onClose, mode, section, item, owner }: Props) {
+  const spendOn = useFeature("subscription_intelligence");
   const { current } = useStore();
   const kind = PASSPORT_KINDS[section] ?? "Digital Passport";
   const whole = section === "my-home";
@@ -136,14 +138,17 @@ export function PassportModal({ open, onClose, mode, section, item, owner }: Pro
     setStage("working");
     try {
       const records: Record<string, Item[]> = {};
-      if (include.length) {
+      const selected = include.filter(
+        (s) => (s !== "subscriptions" || spendOn) && (s !== "insurance" || privacy.insurance),
+      );
+      if (selected.length) {
         const pageSize = 250;
         let lastId: string | undefined;
         while (true) {
           let query = supabase
             .rpc("passport_records", { _subject: item.id })
             .select("id,section,title,subtitle,fields")
-            .in("section", include)
+            .in("section", selected)
             .order("id")
             .limit(pageSize);
           if (lastId) query = query.gt("id", lastId);
@@ -165,7 +170,7 @@ export function PassportModal({ open, onClose, mode, section, item, owner }: Pro
         item,
         records,
         owner,
-        { reportType, include, privacy },
+        { reportType, include: selected, privacy },
         kind,
       );
       setHtml(report);
@@ -309,9 +314,19 @@ export function PassportModal({ open, onClose, mode, section, item, owner }: Pro
               <details className="mt-4 rounded-2xl border p-4" open>
                 <summary className="cursor-pointer font-semibold">What's included?</summary>
                 <div className="mt-3 grid grid-cols-2 gap-2">
-                  {PASSPORT_SECTIONS.map(([s, l]) => (
-                    <div key={s}>{chk(include.includes(s), l, () => toggle(s))}</div>
-                  ))}
+                  {PASSPORT_SECTIONS.filter(([s]) => s !== "subscriptions" || spendOn).map(
+                    ([s, l]) => (
+                      <div key={s}>
+                        {chk(
+                          include.includes(s),
+                          s === "subscriptions" && section === "locations"
+                            ? "Subscriptions & SaaS"
+                            : l,
+                          () => toggle(s),
+                        )}
+                      </div>
+                    ),
+                  )}
                 </div>
               </details>
               <details className="mt-3 rounded-2xl border p-4">
@@ -353,7 +368,14 @@ export function PassportModal({ open, onClose, mode, section, item, owner }: Pro
                 </div>
                 <div>
                   <p className="text-xs text-muted-foreground">Included</p>
-                  <p className="font-medium">{include.length + 1} sections</p>
+                  <p className="font-medium">
+                    {include.filter(
+                      (s) =>
+                        (s !== "subscriptions" || spendOn) &&
+                        (s !== "insurance" || privacy.insurance),
+                    ).length + 1}{" "}
+                    sections
+                  </p>
                 </div>
               </div>
               <div className="mt-6 flex justify-end gap-2">

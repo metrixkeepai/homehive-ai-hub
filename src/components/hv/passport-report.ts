@@ -1,4 +1,5 @@
 import type { Item } from "./data";
+import { fromFields, totals, amountText } from "@/lib/spend";
 import { sections } from "./data";
 
 const esc = (s: string) =>
@@ -15,6 +16,7 @@ export const PASSPORT_SECTIONS = [
   ["documents", "Document summary"],
   ["insurance", "Insurance"],
   ["services", "Services"],
+  ["subscriptions", "Subscriptions & recurring commitments"],
 ] as const;
 export type SectionSlug = (typeof PASSPORT_SECTIONS)[number][0];
 
@@ -72,13 +74,54 @@ export function buildPassportHtml(
   const include = opts.include.filter((s) => p.insurance || s !== "insurance");
   const parts = include
     .map((slug) => {
-      const list = added[slug] ?? [];
+      let list = added[slug] ?? [];
+      let summary = "";
+      if (slug === "subscriptions") {
+        const allowed = new Set([
+          "Provider",
+          "Product",
+          "Plan",
+          "Category",
+          "Amount",
+          "Currency",
+          "Frequency",
+          "Status",
+          "Renewal date",
+          "Licences",
+        ]);
+        list = list
+          .filter(
+            (i) =>
+              !i.fields.some(
+                ([k, v]) =>
+                  /^(private|visibility|privacy)$/i.test(k) && /^(yes|true|private)$/i.test(v),
+              ),
+          )
+          .map((i) => ({
+            ...i,
+            subtitle: "",
+            fields: i.fields.filter(([k]) => allowed.has(k) && (p.prices || k !== "Currency")),
+          }));
+        if (p.prices) {
+          const committed = totals(
+            list.flatMap((i) => {
+              const v = fromFields(i.fields);
+              return v.success ? [v.data] : [];
+            }),
+          ).monthly;
+          const amounts = Object.entries(committed).map(([c, n]) => amountText(n, c));
+          if (amounts.length)
+            summary = "<p>Monthly recurring spend · " + esc(amounts.join(" · ")) + "</p>";
+        }
+      }
       if (!list.length) return "";
       const title =
-        PASSPORT_SECTIONS.find(([s]) => s === slug)?.[1] ??
+        (slug === "subscriptions" && kindLabel === "Location Passport"
+          ? "Subscriptions & SaaS"
+          : PASSPORT_SECTIONS.find(([s]) => s === slug)?.[1]) ??
         sections.find((s) => s.slug === slug)?.title ??
         slug;
-      return `<h2>${esc(title)} <span>(${list.length})</span></h2>${list.map((i) => `<div class="rec"><h3>${esc(i.title)}</h3><p>${esc(i.subtitle)}</p>${fields(i.fields)}</div>`).join("")}`;
+      return `<h2>${esc(title)} <span>(${list.length})</span></h2>${summary}${list.map((i) => `<div class="rec"><h3>${esc(i.title)}</h3><p>${esc(i.subtitle)}</p>${fields(i.fields)}</div>`).join("")}`;
     })
     .join("");
   return `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(kindLabel)} — ${esc(subject.title)}</title>

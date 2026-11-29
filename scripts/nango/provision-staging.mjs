@@ -104,7 +104,7 @@ export async function provisionStaging() {
         (
           await db
             .from("spend_providers")
-            .update({ auth_setup: "managed" })
+            .update({ auth_setup: "managed", tier: "MatrixKeep Certified" })
             .eq("key", row.key)
             .eq("config_key", id)
         ).error,
@@ -120,7 +120,7 @@ export async function provisionStaging() {
     // A later governance decision survives subsequent provisioning runs.
     const patch = { auth_setup: setup, config_key: id };
     if (row.auth_setup === null && !row.config_key && row.tier === "Coming soon") {
-      patch.tier = ready ? "Beta" : "Available";
+      patch.tier = "Available";
       patch.capabilities = ready ? ["AUTH", ...(wave.reads[row.key] ?? [])] : [];
     }
     if (ready && row.capabilities.includes("AUTH") && wave.reads[row.key])
@@ -137,5 +137,7 @@ export async function provisionStaging() {
     assert.ifError((await update).error);
     counts[ready ? "ready" : "setup"]++;
   }
+  assert.ok(counts.verified > 0, "No staging mappings verified");
   console.info("Staging Nango definitions", counts);
+  return counts;
 }

@@ -12,7 +12,18 @@ const db = createClient(env.SUPABASE_URL, env.SUPABASE_SERVICE_ROLE_KEY, {
 });
 if (env.BULK_NANGO === "true") {
   try {
-    await (await import("./nango/provision-staging.mjs")).provisionStaging();
+    const counts = await (await import("./nango/provision-staging.mjs")).provisionStaging();
+    assert.ifError(
+      (
+        await db
+          .from("release_qa_checks")
+          .upsert({
+            run_id: "spend-" + env.QA_RUN,
+            check_name: "Bulk Nango definitions",
+            outcome: "PASS " + JSON.stringify(counts),
+          })
+      ).error,
+    );
   } catch (error) {
     const detail =
       String(error.message).match(
@@ -366,7 +377,14 @@ try {
               }
               await button("Evidence").click();
               await page.getByText("No evidence imported yet.").waitFor();
-              assert.equal(await button("Connect").count(), 0);
+              const { data: hubspot, error } = await db
+                .from("spend_providers")
+                .select("config_key,capabilities")
+                .eq("key", "hubspot")
+                .single();
+              assert.ifError(error);
+              if (!hubspot.config_key || !hubspot.capabilities.includes("AUTH"))
+                assert.equal(await button("Connect").count(), 0);
               assert.ok(
                 await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1),
               );
@@ -454,8 +472,48 @@ try {
           await dialog.waitFor({ state: "hidden" });
           checkpoint = section + " linked totals";
           await page.goto(base + "/app/" + section + "/" + linked.data.id);
-          await page.getByRole("heading", { name: "Recurring commitments", exact: true }).waitFor();
+          await page
+            .getByRole("heading", {
+              name:
+                section === "locations"
+                  ? "Recurring operating commitments"
+                  : "Recurring commitments",
+              exact: true,
+            })
+            .waitFor();
           await page.getByText("£12.50 per month", { exact: true }).waitFor();
+          if (section !== "assets") {
+            for (const [format, include] of [
+              ["PDF", true],
+              ["Word", true],
+              ["HTML", true],
+              ["HTML", false],
+            ]) {
+              checkpoint = section + " " + format + " export " + include;
+              await page.getByRole("button", { name: "Download passport", exact: true }).click();
+              const modal = page.getByRole("dialog");
+              await modal.getByRole("button", { name: new RegExp(format) }).click();
+              await modal.getByRole("checkbox", { name: /^Subscriptions &/ }).setChecked(include);
+              await modal.getByRole("button", { name: "Generate " + format + " Passport" }).click();
+              const download = modal.getByRole("button", {
+                name: "Download " + format,
+                exact: true,
+              });
+              if (format === "PDF") {
+                const [popup] = await Promise.all([page.waitForEvent("popup"), download.click()]);
+                await popup.getByText(name, { exact: true }).first().waitFor();
+                assert.ok((await popup.pdf()).subarray(0, 4).equals(Buffer.from("%PDF")));
+                await popup.close();
+              } else {
+                const [file] = await Promise.all([page.waitForEvent("download"), download.click()]);
+                const chunks = [];
+                for await (const chunk of await file.createReadStream()) chunks.push(chunk);
+                assert.equal(Buffer.concat(chunks).toString("utf8").includes(name), include);
+              }
+              await page.keyboard.press("Escape");
+              await modal.waitFor({ state: "hidden" });
+            }
+          }
           await page.getByRole("link").filter({ hasText: name }).first().click();
           await page.getByRole("heading", { name, exact: true }).waitFor();
         }
