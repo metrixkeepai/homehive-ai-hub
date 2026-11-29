@@ -16,7 +16,7 @@ export async function provisionStaging() {
   const db = createClient(env.SUPABASE_URL, env.SUPABASE_SERVICE_ROLE_KEY, {
     auth: { persistSession: false },
   });
-  const call = async (path, body) => {
+  const call = async (path, body, attempt = 0) => {
     const response = await fetch("https://api.nango.dev" + path, {
       method: body ? "POST" : "GET",
       redirect: "error",
@@ -24,6 +24,11 @@ export async function provisionStaging() {
       headers: { Authorization: "Bearer " + env.NANGO_API_KEY, "Content-Type": "application/json" },
       ...(body && { body: JSON.stringify(body) }),
     });
+    if (response.status === 429 && attempt < 4) {
+      const wait = Number(response.headers.get("retry-after")) || 2 ** attempt;
+      await new Promise((resolve) => setTimeout(resolve, Math.min(60, Math.max(1, wait)) * 1000));
+      return call(path, body, attempt + 1);
+    }
     const payload = await response.json();
     return { status: response.status, data: payload.data, error: payload.error?.message };
   };

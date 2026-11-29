@@ -259,9 +259,11 @@ export function SpendHub({
                 : p.config_key && p.capabilities.includes("AUTH") && p.tier !== "Coming soon"
                   ? !q.data?.canAdd
                     ? "Plan limit reached"
-                    : p.tier === "Beta"
-                      ? "Connect beta"
-                      : "Connect"
+                    : p.auth_setup === "per_user"
+                      ? "Set up"
+                      : p.tier === "Beta"
+                        ? "Connect beta"
+                        : "Connect"
                   : p.tier === "Available"
                     ? "Setup required"
                     : "View details"}
@@ -383,7 +385,11 @@ export function ProviderDetail({ provider }: { provider: string }) {
           {!c && !canConnect && p.tier === "Available" && <p>Setup required</p>}
           {!c && canConnect && q.data?.canAdd && (
             <Button disabled={act.isPending} onClick={() => consent("connect")}>
-              {p.tier === "Beta" ? "Connect beta" : "Connect"}
+              {p.auth_setup === "per_user"
+                ? "Set up"
+                : p.tier === "Beta"
+                  ? "Connect beta"
+                  : "Connect"}
             </Button>
           )}
           {c?.status === "connected" &&

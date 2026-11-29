@@ -386,6 +386,23 @@ try {
               await total.waitFor();
               assert.ok(parseInt((await total.innerText()).replaceAll(",", ""), 10) > 1000);
               await saveScreenshot(page, "integration-hub-" + width);
+              const marks =
+                "gmail drive gcal outlook onedrive aws github hubspot notion openai quickbooks stripe slack salesforce xero shopify jira linear zendesk zoom".split(
+                  " ",
+                );
+              await page.evaluate(async (names) => {
+                for (const provider of names) {
+                  const img = new Image();
+                  img.src =
+                    "/images/providers/" +
+                    (provider === "outlook" ? "catalogue/" : "") +
+                    provider +
+                    ".svg";
+                  await img.decode();
+                  if (!img.naturalWidth || !img.naturalHeight)
+                    throw Error("Missing mark for " + provider);
+                }
+              }, marks);
               checkpoint = "pagination";
               await button("Next").click();
               await button("Previous").click();

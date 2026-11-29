@@ -10,7 +10,11 @@ export async function spendRollout(user: string) {
   ]);
   return flag.data === true || !!qa.data;
 }
-export async function spendAccess(user: string, ws: string | null, key = "subscriptions") {
+export async function spendAccess(
+  user: string,
+  ws: string | null,
+  key: string | null = "subscriptions",
+) {
   if (!(await spendRollout(user))) throw Error("Subscription intelligence is unavailable.");
   const [{ data: p, error }, owner] = await Promise.all([
     spendDb.rpc("account_entitlements", { _user: user }),
@@ -19,7 +23,8 @@ export async function spendAccess(user: string, ws: string | null, key = "subscr
       : Promise.resolve({ data: true, error: null }),
   ]);
   if (owner.error || !owner.data) throw Error("Workspace unavailable.");
-  if (error || p?.[key]?.on !== true) throw Error("Your plan does not include this feature.");
+  if (error || !p || (key !== null && p[key]?.on !== true))
+    throw Error("Your plan does not include this feature.");
   return p;
 }
 export async function evidenceDiscovery(user: string, ws: string | null) {

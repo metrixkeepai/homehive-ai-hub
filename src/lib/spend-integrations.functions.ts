@@ -109,7 +109,7 @@ export const spendQuotaUsage = createServerFn({ method: "GET" })
   .inputValidator((d: unknown) => scope.parse(d))
   .handler(async ({ data, context }) => {
     const { spendDb, spendAccess } = await import("./spend.server");
-    const ent = await spendAccess(context.userId, data.workspaceId);
+    const ent = await spendAccess(context.userId, data.workspaceId, null);
     const [passports, apps] = await Promise.all([
       spendDb
         .from("home_items")
