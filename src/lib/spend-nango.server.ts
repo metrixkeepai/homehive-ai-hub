@@ -52,6 +52,14 @@ export async function verifyConfig(provider: string, config: string) {
     .safeParse(reply);
   if (!data.success) throw Error("This staging integration belongs to a different provider.");
 }
+function consentDefaults(provider: string, config: string) {
+  if (provider !== "github") return {};
+  return {
+    integrations_config_defaults: {
+      [config]: { connection_config: { oauth_scopes_override: "read:user" } },
+    },
+  };
+}
 function consentUrl(response: unknown) {
   const result = z.object({ data: z.object({ connect_link: z.url() }) }).parse(response);
   const url = new URL(result.data.connect_link);
@@ -85,6 +93,7 @@ export async function startConsent(user: string, ws: string | null, key: string)
         method: "POST",
         body: JSON.stringify({
           allowed_integrations: [p.data.config_key],
+          ...consentDefaults(key, p.data.config_key),
           tags: { end_user_id: user, organization_id: ws ?? user, matrixkeep_lease: lease },
         }),
       })
@@ -213,6 +222,7 @@ export async function connectionAction(
       body: JSON.stringify({
         connection_id: c.remote_id,
         integration_id: c.config_key,
+        ...consentDefaults(c.provider, c.config_key),
         tags: { end_user_id: user, organization_id: ws ?? user, matrixkeep_lease: c.id },
       }),
     });
