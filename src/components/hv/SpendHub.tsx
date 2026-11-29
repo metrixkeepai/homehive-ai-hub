@@ -168,14 +168,15 @@ export function ProviderDetail({ provider }: { provider: string }) {
   const c = q.data?.connection,
     p = q.data?.provider;
   const act = useMutation({
-    mutationFn: async (a: "connect" | "sync" | "disconnect") => {
+    mutationFn: async (a: "connect" | "sync" | "disconnect" | "reconnect") => {
       if (a === "connect") {
         const url = await connectApp({ data: { workspaceId: current.id, provider } });
         window.location.assign(url);
         return;
       }
       if (!c) throw Error("Connection unavailable.");
-      await manageApp({ data: { workspaceId: current.id, id: c.id, action: a } });
+      const dest = await manageApp({ data: { workspaceId: current.id, id: c.id, action: a } });
+      if (a === "reconnect" && typeof dest === "string") window.location.assign(dest);
     },
     onSuccess: () => {
       setConfirm(false);
@@ -197,11 +198,13 @@ export function ProviderDetail({ provider }: { provider: string }) {
         <p>{c?.status ?? p.tier}</p>
       </header>
       <div className="flex flex-wrap gap-2">
-        {["Overview", "Subscriptions", "Activity", "Settings"].map((t) => (
-          <Button key={t} variant={t === tab ? "secondary" : "ghost"} onClick={() => setTab(t)}>
-            {t}
-          </Button>
-        ))}
+        {["Overview", "Subscriptions", "Activity", "Settings"]
+          .filter((t) => t !== "Subscriptions" || p.capabilities.includes("SUBSCRIPTIONS"))
+          .map((t) => (
+            <Button key={t} variant={t === tab ? "secondary" : "ghost"} onClick={() => setTab(t)}>
+              {t}
+            </Button>
+          ))}
       </div>
       <section className={box}>
         {tab === "Overview" && (
@@ -212,7 +215,20 @@ export function ProviderDetail({ provider }: { provider: string }) {
                 Connect
               </Button>
             )}
-            {c && <p>Connected since {c.created_at.slice(0, 10)}</p>}
+            {c?.status === "pending" && <p>Awaiting provider consent.</p>}
+            {c && c.status !== "pending" && <p>Connection created {c.created_at.slice(0, 10)}</p>}
+            {c &&
+              ["connected", "attention"].includes(c.status) &&
+              p.visible &&
+              p.tier !== "Coming soon" && (
+                <Button
+                  variant="outline"
+                  disabled={act.isPending}
+                  onClick={() => act.mutate("reconnect")}
+                >
+                  Reconnect
+                </Button>
+              )}
           </>
         )}
         {tab === "Activity" && (
@@ -233,7 +249,7 @@ export function ProviderDetail({ provider }: { provider: string }) {
           </>
         )}
         {tab === "Settings" &&
-          (c ? (
+          (c && c.status !== "pending" ? (
             <Button
               variant="outline"
               disabled={act.isPending}
@@ -242,7 +258,7 @@ export function ProviderDetail({ provider }: { provider: string }) {
               {confirm ? "Confirm disconnect" : "Disconnect"}
             </Button>
           ) : (
-            <p>No connection.</p>
+            <p>{c?.status === "pending" ? "Awaiting provider consent." : "No connection."}</p>
           ))}
       </section>
     </main>
@@ -301,16 +317,27 @@ export function SpendAdmin() {
           )}
         </>
       ) : (
-        <p>
-          {tab === "Connected"
-            ? "Active application connections · " + (q.data?.counts[1] ?? "—")
-            : tab === "Health"
-              ? "Connections needing attention · " + (q.data?.counts[3] ?? "—")
-              : "Recorded passports · " +
-                (q.data?.counts[0] ?? "—") +
-                " · Discovery candidates · " +
-                (q.data?.counts[2] ?? "—")}
-        </p>
+        <div className="space-y-2">
+          <p>
+            {tab === "Connected"
+              ? "Active application connections · " + (q.data?.counts[1] ?? "—")
+              : tab === "Health"
+                ? "Connections needing attention · " + (q.data?.counts[3] ?? "—")
+                : "Recorded passports · " +
+                  (q.data?.counts[0] ?? "—") +
+                  " · Discovery candidates · " +
+                  (q.data?.counts[2] ?? "—")}
+          </p>
+          {tab === "Connected" && (
+            <p>Enabled catalogue integrations · {q.data?.enabledProviders ?? "—"}</p>
+          )}
+          {tab === "Usage" && (
+            <>
+              <p>Successful application syncs this month · {q.data?.monthlySyncs ?? "—"}</p>
+              <p>Infrastructure cost · No provider billing evidence imported.</p>
+            </>
+          )}
+        </div>
       )}
     </section>
   );

@@ -36,14 +36,14 @@ try {
     await delay(500);
   }
   assert.ok(ready, "The public preview did not start.");
-  browser = await chromium.launch();
+  browser = await chromium.launch({ args: ["--disable-dev-shm-usage", "--disable-gpu"] });
   await mkdir("spend-preview-evidence", { recursive: true });
   for (const [width, height] of [
     [1440, 900],
     [768, 1024],
     [390, 844],
   ]) {
-    const page = await browser.newPage({ viewport: { width, height } });
+    const page = await browser.newPage({ viewport: { width, height }, reducedMotion: "reduce" });
     await page.route("**/*", (r) =>
       new URL(r.request().url()).origin === origin ? r.continue() : r.abort(),
     );
@@ -62,7 +62,9 @@ try {
     );
     await page.screenshot({
       path: "spend-preview-evidence/subscriptions-" + width + ".png",
-      fullPage: true,
+      animations: "disabled",
+      scale: "css",
+      timeout: 60000,
     });
     await page.close();
     console.log("Verified public subscriptions preview at " + width + " × " + height);

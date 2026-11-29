@@ -52,6 +52,13 @@ export async function verifyConfig(provider: string, config: string) {
     .safeParse(reply);
   if (!data.success) throw Error("This staging integration belongs to a different provider.");
 }
+function consentUrl(response: unknown) {
+  const result = z.object({ data: z.object({ connect_link: z.url() }) }).parse(response);
+  const url = new URL(result.data.connect_link);
+  if (url.origin !== "https://connect.nango.dev" || url.username || url.password)
+    throw Error("Invalid consent destination.");
+  return url.href;
+}
 export async function startConsent(user: string, ws: string | null, key: string) {
   await spendAccess(user, ws, "connected_apps");
   const p = await spendDb
@@ -77,9 +84,7 @@ export async function startConsent(user: string, ws: string | null, key: string)
         }),
       })
     ).json();
-    const url = new URL(z.url().parse(result.data?.connect_link));
-    if (url.origin !== "https://connect.nango.dev") throw Error("Invalid consent destination.");
-    return url.href;
+    return consentUrl(result);
   } catch (e) {
     await spendDb.from("spend_connections").delete().eq("id", lease).eq("status", "pending");
     throw e;
@@ -181,13 +186,33 @@ export async function connectionAction(
   user: string,
   ws: string | null,
   id: string,
-  action: "sync" | "disconnect",
+  action: "sync" | "disconnect" | "reconnect",
 ) {
-  await spendAccess(user, ws, action === "sync" ? "connected_apps" : "subscriptions");
+  await spendAccess(user, ws, action === "disconnect" ? "subscriptions" : "connected_apps");
   let q = spendDb.from("spend_connections").select("*").eq("user_id", user).eq("id", id);
   q = ws ? q.eq("workspace_id", ws) : q.is("workspace_id", null);
   const c = (await q.single()).data;
   if (!c?.remote_id) throw Error("Connection unavailable.");
+  if (action === "reconnect") {
+    const provider = await spendDb
+      .from("spend_providers")
+      .select("config_key")
+      .eq("key", c.provider)
+      .eq("visible", true)
+      .neq("tier", "Coming soon")
+      .single();
+    if (c.status === "disconnecting" || provider.error || provider.data.config_key !== c.config_key)
+      throw Error("This connection is unavailable.");
+    const reply = await nango("/connect/sessions/reconnect", {
+      method: "POST",
+      body: JSON.stringify({
+        connection_id: c.remote_id,
+        integration_id: c.config_key,
+        tags: { end_user_id: user, organization_id: ws ?? user, matrixkeep_lease: c.id },
+      }),
+    });
+    return consentUrl(await reply.json());
+  }
   if (action === "disconnect") {
     const start = await spendDb
       .from("spend_connections")
@@ -251,4 +276,5 @@ export async function connectionAction(
     event_key: crypto.randomUUID(),
   });
   if (audit.error) throw Error("Could not record connector activity.");
+  return null;
 }

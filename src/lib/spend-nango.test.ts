@@ -2,7 +2,7 @@ import { createHmac, randomUUID } from "node:crypto";
 import { beforeEach, afterEach, describe, expect, it, vi } from "vitest";
 const database = vi.hoisted(() => ({ from: vi.fn(), rpc: vi.fn() }));
 vi.mock("./spend.server", () => ({ spendDb: database, spendAccess: vi.fn() }));
-import { handleEvent, signedEvent, verifyConfig } from "./spend-nango.server";
+import { connectionAction, handleEvent, signedEvent, verifyConfig } from "./spend-nango.server";
 
 const secret = "test-only signing material";
 const rawEvent = () =>
@@ -85,6 +85,45 @@ describe("staging provider mappings", () => {
     database.from.mockReturnValue(q);
     expect((await handleEvent(request(rawEvent()))).status).toBe(204);
     expect(database.from).toHaveBeenCalledTimes(1);
+  });
+  it("starts reconnect with the saved connection and workspace identity", async () => {
+    const user = randomUUID(),
+      ws = randomUUID(),
+      id = randomUUID();
+    const row = {
+      id,
+      remote_id: "connection-from-consent",
+      config_key: "github-qa",
+      provider: "github",
+      status: "attention",
+    };
+    const q = {
+      select: vi.fn().mockReturnThis(),
+      eq: vi.fn().mockReturnThis(),
+      neq: vi.fn().mockReturnThis(),
+      single: vi
+        .fn()
+        .mockResolvedValueOnce({ data: row })
+        .mockResolvedValueOnce({ data: { config_key: "github-qa" } }),
+    };
+    database.from.mockReturnValue(q);
+    const fetcher = vi
+      .fn()
+      .mockResolvedValue(
+        Response.json({ data: { connect_link: "https://connect.nango.dev/test-session" } }),
+      );
+    vi.stubGlobal("fetch", fetcher);
+    expect(await connectionAction(user, ws, id, "reconnect")).toBe(
+      "https://connect.nango.dev/test-session",
+    );
+    expect(q.eq.mock.calls).toContainEqual(["workspace_id", ws]);
+    const [target, init] = fetcher.mock.calls[0]!;
+    expect(target).toBe("https://api.nango.dev/connect/sessions/reconnect");
+    expect(JSON.parse(init.body)).toEqual({
+      connection_id: row.remote_id,
+      integration_id: row.config_key,
+      tags: { end_user_id: user, organization_id: ws, matrixkeep_lease: id },
+    });
   });
   it("keeps provider access closed outside canonical staging", async () => {
     vi.stubEnv("APP_ENV", "production");

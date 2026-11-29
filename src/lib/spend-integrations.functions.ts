@@ -48,6 +48,7 @@ export const hub = createServerFn({ method: "GET" })
     let q = spendDb
       .from("spend_connections")
       .select("id,provider,status,created_at,synced_at,records_found")
+      .or("status.neq.pending,expires_at.gt." + new Date().toISOString())
       .eq("user_id", context.userId);
     q = data.workspaceId ? q.eq("workspace_id", data.workspaceId) : q.is("workspace_id", null);
     const [catalog, connections] = await Promise.all([list(data), q]);
@@ -67,7 +68,7 @@ export const connectApp = createServerFn({ method: "POST" })
 export const manageApp = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((d: unknown) =>
-    scope.extend({ id: z.uuid(), action: z.enum(["disconnect", "sync"]) }).parse(d),
+    scope.extend({ id: z.uuid(), action: z.enum(["disconnect", "sync", "reconnect"]) }).parse(d),
   )
   .handler(async ({ data, context }) =>
     (await import("./spend-nango.server")).connectionAction(
@@ -98,7 +99,25 @@ export const adminCatalogue = createServerFn({ method: "GET" })
         return r.error ? null : r.count;
       }),
     );
-    return { ...base, counts };
+    const now = new Date(),
+      month = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1)).toISOString();
+    const syncs = await spendDb
+      .from("spend_connection_events")
+      .select("id", { count: "exact", head: true })
+      .eq("action", "sync")
+      .gte("created_at", month);
+    const enabled = await spendDb
+      .from("spend_providers")
+      .select("key", { count: "exact", head: true })
+      .eq("visible", true)
+      .neq("tier", "Coming soon")
+      .not("config_key", "is", null);
+    return {
+      ...base,
+      counts,
+      monthlySyncs: syncs.error ? null : syncs.count,
+      enabledProviders: enabled.error ? null : enabled.count,
+    };
   });
 export const governApp = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
@@ -172,6 +191,7 @@ export const getProvider = createServerFn({ method: "GET" })
     let c = spendDb
       .from("spend_connections")
       .select("id,status,synced_at,created_at,records_found")
+      .or("status.neq.pending,expires_at.gt." + new Date().toISOString())
       .eq("user_id", context.userId)
       .eq("provider", data.provider);
     c = data.workspaceId ? c.eq("workspace_id", data.workspaceId) : c.is("workspace_id", null);
