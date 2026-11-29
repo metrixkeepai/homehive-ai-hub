@@ -11,6 +11,32 @@ const db = createClient(env.SUPABASE_URL, env.SUPABASE_SERVICE_ROLE_KEY, {
   auth: { persistSession: false },
 });
 const browser = await chromium.launch({ args: ["--disable-gpu", "--disable-dev-shm-usage"] });
+async function saveScreenshot(page, filename) {
+  const bytes = await page.screenshot({ animations: "disabled", timeout: 60000 });
+  const bucket = "spend-staging-qa";
+  const existing = await db.storage.listBuckets();
+  assert.ifError(existing.error);
+  if (!existing.data.some((b) => b.id === bucket)) {
+    assert.ifError(
+      (
+        await db.storage.createBucket(bucket, {
+          public: false,
+          allowedMimeTypes: ["image/png"],
+          fileSizeLimit: 2 * 1024 * 1024,
+        })
+      ).error,
+    );
+  }
+  const metadata = await db.storage.getBucket(bucket);
+  assert.ifError(metadata.error);
+  assert.equal(metadata.data.public, false);
+  const path = env.QA_RUN + "/" + filename + ".png";
+  assert.equal(
+    (await db.storage.from(bucket).upload(path, bytes, { contentType: "image/png", upsert: true }))
+      .error,
+    null,
+  );
+}
 let phase = "setup";
 let QApage,
   checkpoint = "";
@@ -142,34 +168,7 @@ try {
           "viewport " + geometry.width + "/" + geometry.scroll + " " + geometry.outside.join(" ");
         assert.ok(geometry.scroll <= geometry.width + 1);
         checkpoint = "screenshot";
-        const bytes = await page.screenshot({ animations: "disabled", timeout: 60000 });
-        checkpoint = "private screenshot storage";
-        const bucket = "spend-staging-qa";
-        const existing = await db.storage.listBuckets();
-        assert.ifError(existing.error);
-        if (!existing.data.some((b) => b.id === bucket)) {
-          assert.ifError(
-            (
-              await db.storage.createBucket(bucket, {
-                public: false,
-                allowedMimeTypes: ["image/png"],
-                fileSizeLimit: 2 * 1024 * 1024,
-              })
-            ).error,
-          );
-        }
-        const metadata = await db.storage.getBucket(bucket);
-        assert.ifError(metadata.error);
-        assert.equal(metadata.data.public, false);
-        const path = env.QA_RUN + "/" + audience + "-mobile.png";
-        assert.equal(
-          (
-            await db.storage
-              .from(bucket)
-              .upload(path, bytes, { contentType: "image/png", upsert: true })
-          ).error,
-          null,
-        );
+        await saveScreenshot(page, audience + "-mobile");
       });
       await independently(
         audience + " mobile navigation, discovery and integration search",
@@ -325,6 +324,7 @@ try {
               const total = page.getByText(/^[0-9,]+ catalogue results$/);
               await total.waitFor();
               assert.ok(parseInt((await total.innerText()).replaceAll(",", ""), 10) > 1000);
+              await saveScreenshot(page, "integration-hub-" + width);
               checkpoint = "pagination";
               await button("Next").click();
               await button("Previous").click();
@@ -344,6 +344,7 @@ try {
               );
               await card.click();
               await page.getByRole("heading", { level: 1, name: "HubSpot" }).waitFor();
+              await saveScreenshot(page, "hubspot-overview-" + width);
               for (const label of ["Overview", "Evidence", "Related", "Activity", "AI insight"]) {
                 await button(label).click();
               }
@@ -373,6 +374,23 @@ try {
             },
           );
         }
+      await independently(audience + " Add Anything capture menu", async () => {
+        await page.setViewportSize({ width: 1440, height: 900 });
+        await page.goto(base + "/app");
+        await page.getByRole("button", { name: "Add anything", exact: true }).click();
+        await page.getByRole("heading", { name: "Add anything", exact: true }).waitFor();
+        for (const name of [
+          "Take photo",
+          "Scan room",
+          "Scan receipt",
+          "Upload document",
+          "Speak",
+          "Import email",
+        ]) {
+          await page.getByRole("button", { name: new RegExp("^" + name, "i") }).waitFor();
+        }
+        await page.getByRole("button", { name: "Close", exact: true }).click();
+      });
       await independently(audience + " native integration detail", async () => {
         for (const [key, title] of Object.entries({
           gmail: "Gmail",
