@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 set -euo pipefail
-[[ $GITHUB_REF == refs/heads/feature/spend-commitments-subscriptions ]]
+[[ $GITHUB_EVENT_NAME == pull_request && $GITHUB_HEAD_REF == feature/spend-commitments-subscriptions ]]
+head_sha=$(jq -er '.pull_request.head.sha' "$GITHUB_EVENT_PATH")
+[[ $(git rev-parse HEAD) == "$head_sha" ]]
 project=matrixkeep-staging
 service=matrixkeep-staging-web
 region=europe-west2
@@ -12,8 +14,8 @@ previous=$(jq -er '[.status.traffic[]|select(.percent==100)][0].revisionName' <<
 jq -e '.spec.template.spec.containers[0].env|map({key:.name,value:.value})|from_entries|.APP_ENV=="staging" and .EXPECTED_SUPABASE_REF=="cdfpupivjjamhvmfcvry" and .STRIPE_ENVIRONMENT=="sandbox"' <<<"$before" >/dev/null
 gcloud auth configure-docker "$region-docker.pkg.dev" --quiet
 build(){
-  local target=$1 name=$2 tag="$repo/$2:spend-$GITHUB_SHA"
-  docker build --target "$target" --label "org.opencontainers.image.revision=$GITHUB_SHA" -t "$tag" . >&2
+  local target=$1 name=$2 tag="$repo/$2:spend-$head_sha"
+  docker build --target "$target" --label "org.opencontainers.image.revision=$head_sha" -t "$tag" . >&2
   docker push "$tag" >&2
   local digest
   digest=$(gcloud artifacts docker images describe "$tag" --project="$project" --format='value(image_summary.digest)')
@@ -31,7 +33,7 @@ for name in NANGO_API_KEY NANGO_WEBHOOK_SIGNING_KEY; do
    bindings+=(--update-secrets="$name=$name:latest")
  fi
 done
-gcloud run services update "$service" "${args[@]}" --image="$image" --no-traffic --tag=spend-preview --update-labels="source-commit=$GITHUB_SHA" "${bindings[@]}"
+gcloud run services update "$service" "${args[@]}" --image="$image" --no-traffic --tag=spend-preview --update-labels="source-commit=$head_sha" "${bindings[@]}"
 state=$(gcloud run services describe "$service" "${args[@]}" --format=json)
 revision=$(jq -er '.status.traffic[]|select(.tag=="spend-preview")|.revisionName' <<<"$state")
 url=$(jq -er '.status.traffic[]|select(.tag=="spend-preview")|.url' <<<"$state")
@@ -39,4 +41,10 @@ probe(){ for route in /health/live /health/ready /subscriptions; do curl --silen
 probe "$url"
 gcloud run services update-traffic "$service" "${args[@]}" --to-revisions="$revision=100"
 if ! probe "$origin"; then gcloud run services update-traffic "$service" "${args[@]}" --to-revisions="$previous=100"; exit 1; fi
-jq -n --arg revision "$revision" --arg sha "$GITHUB_SHA" --arg image "$image" --arg origin "$origin" '{revision:$revision,sha:$sha,image:$image,origin:$origin}' > spend-release.json
+jq -n --arg revision "$revision" --arg sha "$head_sha" --arg image "$image" --arg origin "$origin" '{revision:$revision,sha:$sha,image:$image,origin:$origin}' > spend-release.json
+qa_image=$(build staging-qa staging-qa)
+qa_bindings=$(jq -er '[.spec.template.spec.containers[0].env[]|select(.name|IN("SUPABASE_URL","SUPABASE_SERVICE_ROLE_KEY"))|"\(.name)=\(.valueFrom.secretKeyRef.name):\(.valueFrom.secretKeyRef.key)"]|if length==2 then join(",") else error("Staging QA bindings missing") end' <<<"$before")
+gcloud run jobs deploy matrixkeep-staging-spend-qa "${args[@]}" --image="$qa_image" \
+ --service-account="matrixkeep-web@$project.iam.gserviceaccount.com" --set-secrets="$qa_bindings" \
+ --set-env-vars="APP_ENV=staging,QA_RUN=$GITHUB_RUN_ID" --command=node --args=scripts/spend-staging-qa.mjs \
+ --cpu=2 --memory=2Gi --max-retries=0 --task-timeout=12m --tasks=1 --execute-now --wait

@@ -1,7 +1,6 @@
 name: Spend and commitments staging
 on:
-  push:
-    branches: [feature/spend-commitments-subscriptions]
+  workflow_call:
 permissions:
   contents: read
 concurrency:
@@ -9,9 +8,12 @@ concurrency:
   cancel-in-progress: false
 jobs:
   verify:
+    if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'feature/spend-commitments-subscriptions'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
@@ -22,7 +24,7 @@ jobs:
       - run: npm run lint && npm run typecheck && npm test && npm run test:security && npm run test:database && npm run build
   staging:
     needs: verify
-    if: github.ref == 'refs/heads/feature/spend-commitments-subscriptions'
+    if: github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'feature/spend-commitments-subscriptions'
     runs-on: ubuntu-latest
     environment: staging
     permissions:
@@ -30,6 +32,8 @@ jobs:
       id-token: write
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
       - name: Validate staging federation target
         env:
           PROJECT: ${{ vars.GCP_PROJECT_ID }}
