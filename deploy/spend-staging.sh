@@ -57,7 +57,23 @@ gcloud run services update-traffic "$service" "${args[@]}" --to-revisions="$revi
 if ! probe "$origin"; then gcloud run services update-traffic "$service" "${args[@]}" --to-revisions="$previous=100"; exit 1; fi
 jq -n --arg revision "$revision" --arg sha "$head_sha" --arg image "$image" --arg origin "$origin" '{revision:$revision,sha:$sha,image:$image,origin:$origin}' > spend-release.json
 fi
-qa_image=$(build staging-qa staging-qa)
+if [[ $(git log -1 --format=%s) == *'[spend-browser-qa]'* ]]; then
+  # Use the installed QA browsers from this web release; replace only the test entry point.
+  qa_base="$repo/staging-qa:spend-$app_sha"
+  qa_tag="$repo/staging-qa:spend-$head_sha"
+  docker pull "$qa_base"
+  [[ $(docker image inspect "$qa_base" --format='{{index .Config.Labels "org.opencontainers.image.revision"}}') == "$app_sha" ]]
+  dir=$(mktemp -d)
+  cp scripts/spend-staging-qa.mjs "$dir/"
+  printf 'FROM %s\nCOPY --chown=node:node spend-staging-qa.mjs /app/scripts/spend-staging-qa.mjs\n' "$qa_base" > "$dir/Dockerfile"
+  docker build -t "$qa_tag" "$dir"
+  docker push "$qa_tag"
+  qa_digest=$(gcloud artifacts docker images describe "$qa_tag" --project="$project" --format='value(image_summary.digest)')
+  [[ $qa_digest =~ ^sha256:[a-f0-9]{64}$ ]]
+  qa_image="$repo/staging-qa@$qa_digest"
+else
+  qa_image=$(build staging-qa staging-qa)
+fi
 qa_bindings=$(jq -er '[.spec.template.spec.containers[0].env[]|select(.name|IN("SUPABASE_URL","SUPABASE_SERVICE_ROLE_KEY","SUPER_ADMIN_EMAIL","SUPER_ADMIN_PASSWORD"))|"\(.name)=\(.valueFrom.secretKeyRef.name):\(.valueFrom.secretKeyRef.key)"]|if length==4 then join(",") else error("Staging QA bindings missing") end' <<<"$before")
 gcloud run jobs deploy matrixkeep-staging-spend-qa "${args[@]}" --image="$qa_image" \
  --service-account="matrixkeep-web@$project.iam.gserviceaccount.com" --set-secrets="$qa_bindings" \

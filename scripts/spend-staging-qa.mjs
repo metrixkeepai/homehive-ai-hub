@@ -10,7 +10,7 @@ assert.match(env.QA_RUN, /^\d+$/);
 const db = createClient(env.SUPABASE_URL, env.SUPABASE_SERVICE_ROLE_KEY, {
   auth: { persistSession: false },
 });
-const browser = await chromium.launch();
+const browser = await chromium.launch({ args: ["--disable-gpu", "--disable-dev-shm-usage"] });
 let phase = "setup";
 let QApage,
   checkpoint = "";
@@ -78,10 +78,15 @@ try {
           ["Product", name],
           ["Amount", "12.50"],
           ["Currency", "GBP"],
-        ])
+        ]) {
+          checkpoint = "enter " + k;
           await dialog.getByLabel(k, { exact: true }).fill(v);
-        await dialog.getByLabel("Frequency", { exact: true }).selectOption("monthly");
-        await dialog.getByLabel("Status", { exact: true }).selectOption("active");
+        }
+        checkpoint = "select frequency";
+        await dialog.getByRole("combobox", { name: /^Frequency/i }).selectOption("monthly");
+        checkpoint = "select status";
+        await dialog.getByRole("combobox", { name: /^Status/i }).selectOption("active");
+        checkpoint = "enter renewal";
         await dialog.getByLabel("Renewal date", { exact: true }).fill("2027-12-15");
         checkpoint = "submit subscription";
         await dialog.getByRole("button", { name: "Save subscription" }).click();
@@ -108,7 +113,7 @@ try {
         assert.ok(
           await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1),
         );
-        const bytes = await page.screenshot();
+        const bytes = await page.screenshot({ animations: "disabled", timeout: 60000 });
         const path = "spend-staging-qa/" + env.QA_RUN + "/" + audience + "-mobile.png";
         assert.equal(
           (
@@ -174,8 +179,9 @@ try {
           await refresh.click();
           await card.getByRole("button", { name: "Review details" }).click();
           const dialog = page.getByRole("dialog");
-          await dialog.getByLabel("Status", { exact: true }).selectOption("active");
-          await dialog.getByLabel("Link to", { exact: true }).selectOption(doc.data.id);
+          checkpoint = "select status";
+          await dialog.getByRole("combobox", { name: /^Status/i }).selectOption("active");
+          await dialog.getByRole("combobox", { name: /^Link to/i }).selectOption(doc.data.id);
           if (audience === "business") {
             for (const [label, val] of [
               ["Owner", "QA account"],
@@ -215,6 +221,18 @@ try {
           );
         }
       });
+    } catch (error) {
+      process.exitCode = 1;
+      await db
+        .from("release_qa_checks")
+        .upsert(
+          { run_id: "spend-" + env.QA_RUN, check_name: phase, outcome: "FAIL" },
+          { onConflict: "run_id,check_name" },
+        );
+      const operation = String(error?.message).match(
+        /^(?:locator|page)\.[a-zA-Z]+|ERR_ASSERTION|strict mode violation/i,
+      )?.[0];
+      if (operation) checkpoint += " · " + operation;
     } finally {
       if (QApage && !checks.includes(phase)) {
         const safe = await page
@@ -251,6 +269,7 @@ try {
   }
   await verify("Super Admin catalogue, health, usage and plan controls", async () => {
     const page = await browser.newPage();
+    checkpoint = "admin login";
     let added;
     try {
       await page.goto(base + "/super-admin/login");
@@ -280,6 +299,7 @@ try {
       const qaAccess = await db.from("spend_qa_users").insert({ user_id: id });
       if (!qaAccess.error) added = id;
       else assert.equal(qaAccess.error.code, "23505");
+      checkpoint = "catalogue and metrics";
       await page.goto(base + "/super-admin/integrations");
       await page.getByLabel("Search provider catalogue").fill("GitHub");
       await page.getByRole("combobox", { name: "Status for GitHub", exact: true }).waitFor();
@@ -291,6 +311,7 @@ try {
         await page.getByRole("button", { name: tab, exact: true }).click();
         await page.getByText(new RegExp(metric + " · [0-9]+")).waitFor();
       }
+      checkpoint = "published plan controls";
       await page.goto(base + "/super-admin/plans/business_free");
       const group = page
         .locator("details")
@@ -318,7 +339,7 @@ try {
   await db
     .from("release_qa_checks")
     .upsert(
-      { run_id: "spend-" + env.QA_RUN, check_name: phase, outcome: "FAIL" },
+      { run_id: "spend-" + env.QA_RUN, check_name: phase, outcome: "FAIL " + checkpoint },
       { onConflict: "run_id,check_name" },
     );
   console.error("Staging Spend QA failed during", phase);
