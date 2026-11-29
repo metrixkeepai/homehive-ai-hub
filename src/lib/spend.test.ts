@@ -103,3 +103,37 @@ describe("Subscription Intelligence", () => {
     expect(() => rec({ seats: "5", activeSeats: "6" })).toThrow();
   });
 });
+describe("evidence for seat savings", () => {
+  const value = rec({
+    seats: "5",
+    activeSeats: "3",
+    amount: "100",
+    seatPrice: "20",
+    frequency: "monthly",
+    currency: "GBP",
+    usageDate: "2026-11-25",
+    removableSeats: "yes",
+  });
+  const estimate = (changes: Record<string, string> = {}) =>
+    spendInsights(
+      [{ id: "licence", value: commitment.parse({ ...value, ...changes }) }],
+      [],
+      "2026-11-29",
+    );
+  it("uses an explicit price per removable licence and verified recent seat use", () => {
+    expect(estimate().annualSavings).toEqual({ GBP: 480 });
+    expect(estimate().opportunities[0]?.unused).toBe(2);
+  });
+  it("withholds estimates for flat rates, unknown or stale use and non-removable seats", () => {
+    for (const change of [
+      { seatPrice: "" },
+      { usageDate: "2026-07-01" },
+      { usageDate: "2026-12-01" },
+      { amount: "10" },
+      { removableSeats: "no" },
+      { activeSeats: "" },
+      { status: "trial" },
+    ] as Record<string, string>[])
+      expect(estimate(change).annualSavings).toEqual({});
+  });
+});

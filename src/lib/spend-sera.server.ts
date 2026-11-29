@@ -14,7 +14,7 @@ export async function spendAnswer(
     !(await spendRollout(user))
   )
     return null;
-  const { rows, events } = await scopedInsights(user, ws, property);
+  const { rows, events, canOptimise } = await scopedInsights(user, ws, property);
   const q = question.toLowerCase();
   const department = rows
     .map((r) => r.value.department)
@@ -56,6 +56,11 @@ export async function spendAnswer(
     reply =
       changes.map((x) => x.title + " · " + x.before + " → " + x.after).join(", ") ||
       "No matching price changes have been recorded.";
+  } else if (/savings/.test(q) && canOptimise && insights.opportunities.length) {
+    ids = insights.opportunities.map((x) => x.id);
+    reply =
+      fmt(insights.annualSavings) +
+      " in possible annual savings at renewal from removable, unused licences. Review seat usage before making changes.";
   } else if (/duplicat|savings/.test(q)) {
     ids = insights.duplicates;
     reply = ids.length

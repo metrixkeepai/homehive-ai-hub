@@ -54,9 +54,46 @@ export function spendInsights(rows: Row[], events: Event[], today: string) {
   }
   const categories: Record<string, number> = {},
     duplicates: string[] = [];
+  const annualSavings: Record<string, number> = {};
+  const opportunities: {
+    id: string;
+    title: string;
+    unused: number;
+    annual: number;
+    currency: string;
+  }[] = [];
+  const attention: string[] = [];
+  const freshness = new Date(today + "T00:00:00Z");
+  freshness.setUTCDate(freshness.getUTCDate() - 30);
+  const since = freshness.toISOString().slice(0, 10);
   const seen = new Map<string, Commitment>();
   for (const r of rows) {
     if (r.value.status === "archived") continue;
+    const v = r.value;
+    if (v.status === "active" && !v.due) attention.push(v.product + " · renewal date unknown");
+    if (
+      v.status === "active" &&
+      v.removableSeats === "yes" &&
+      v.usageDate >= since &&
+      v.usageDate <= today &&
+      v.frequency &&
+      v.currency &&
+      v.amount &&
+      v.seats &&
+      v.activeSeats &&
+      v.seatPrice &&
+      Number(v.seatPrice) * Number(v.seats) <= Number(v.amount) + 0.00001
+    ) {
+      const unused = Number(v.seats) - Number(v.activeSeats);
+      const annual =
+        unused *
+        Number(v.seatPrice) *
+        { weekly: 52, monthly: 12, quarterly: 4, yearly: 1 }[v.frequency];
+      if (annual > 0) {
+        opportunities.push({ id: r.id, title: v.product, unused, annual, currency: v.currency });
+        annualSavings[v.currency] = (annualSavings[v.currency] ?? 0) + annual;
+      }
+    }
     const category = r.value.category || "Uncategorised";
     categories[category] = (categories[category] ?? 0) + 1;
     const k = [r.value.provider, r.value.product]
@@ -76,6 +113,9 @@ export function spendInsights(rows: Row[], events: Event[], today: string) {
     .sort((a, b) => a.date.localeCompare(b.date));
   return {
     recorded,
+    annualSavings,
+    opportunities,
+    attention,
     lastYear,
     trend,
     categories,

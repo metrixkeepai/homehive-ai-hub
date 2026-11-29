@@ -21,11 +21,30 @@ const tabs = ["All", "Connected", "Recommended"];
 function Badge({ label }: { label: string }) {
   return <span className="rounded-full bg-secondary px-2 py-1 text-xs">{label}</span>;
 }
+const localMarks = new Set([
+  "github",
+  "notion",
+  "stripe",
+  "hubspot",
+  "xero",
+  "quickbooks",
+  "gmail",
+  "drive",
+  "calendar",
+]);
+function ProviderLogo({ name }: { name: string }) {
+  const key = name === "gcal" ? "calendar" : name.toLowerCase();
+  return localMarks.has(key) ? (
+    <img src={"/images/providers/" + key + ".svg"} alt="" className="size-8 object-contain" />
+  ) : (
+    <Plug className="size-6 text-primary" />
+  );
+}
 function Logo({ p }: { p: Provider }) {
   return p.logo_path?.startsWith("/images/providers/") ? (
     <img src={p.logo_path} alt="" className="size-8 object-contain" />
   ) : (
-    <Plug className="size-6 text-primary" />
+    <ProviderLogo name={p.key} />
   );
 }
 export function SpendHub({ native }: { native: Item[] }) {
@@ -91,7 +110,7 @@ export function SpendHub({ native }: { native: Item[] }) {
               to="/app/$section/$id"
               params={{ section: "integrations", id: n.id }}
             >
-              <Plug className="size-6 text-primary" />
+              <ProviderLogo name={n.id} />
               <h2>{n.title}</h2>
               <p>{n.subtitle}</p>
               <Badge label={n.status?.[0] ?? "Manage"} />

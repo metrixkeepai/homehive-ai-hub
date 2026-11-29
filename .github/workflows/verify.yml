@@ -85,6 +85,16 @@ jobs:
       - name: Build Node runtime
         if: ${{ !cancelled() }}
         run: npm run build
+      - name: Check public subscriptions preview on desktop, tablet and mobile
+        if: (github.event_name == 'pull_request' && github.head_ref == 'feature/spend-commitments-subscriptions') || github.ref == 'refs/heads/feature/spend-commitments-subscriptions'
+        run: |
+          node_modules/.bin/playwright install --with-deps chromium
+          node scripts/spend-public-preview-qa.mjs
+      - uses: actions/upload-artifact@v4
+        if: success() && ((github.event_name == 'pull_request' && github.head_ref == 'feature/spend-commitments-subscriptions') || github.ref == 'refs/heads/feature/spend-commitments-subscriptions')
+        with:
+          name: subscriptions-public-preview
+          path: spend-preview-evidence
       - name: Verify the release container starts as non-root
         run: |
           docker build --target runtime -t matrixkeep-ci:web .

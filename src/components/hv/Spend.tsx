@@ -17,7 +17,7 @@ import {
   passportHistory,
   addRecordedPayment,
 } from "@/lib/spend.functions";
-import { loadInsights } from "@/lib/spend.functions";
+import { analyseCandidate, loadInsights } from "@/lib/spend.functions";
 import { setCheck } from "@/lib/connector-checks.functions";
 import {
   amountText,
@@ -142,6 +142,7 @@ function Editor({ draft, close }: { draft: Draft; close: () => void }) {
   const enums: Partial<Record<keyof Commitment, string[]>> = {
     status: ["active", "trial", "unknown", "cancelled", "archived"],
     frequency: ["weekly", "monthly", "quarterly", "yearly"],
+    removableSeats: ["yes", "no"],
   };
   return (
     <Dialog
@@ -171,7 +172,15 @@ function Editor({ draft, close }: { draft: Draft; close: () => void }) {
             .filter(
               (k) =>
                 current.type !== "individual" ||
-                !["department", "costCentre", "seats", "activeSeats"].includes(k),
+                ![
+                  "department",
+                  "costCentre",
+                  "seats",
+                  "activeSeats",
+                  "seatPrice",
+                  "usageDate",
+                  "removableSeats",
+                ].includes(k),
             )
             .map((k) => (
               <label className="text-sm" key={k}>
@@ -191,7 +200,11 @@ function Editor({ draft, close }: { draft: Draft; close: () => void }) {
                   <input
                     className={input}
                     required={k === "provider" || k === "product"}
-                    type={["due", "start", "trialEnd", "contractEnd"].includes(k) ? "date" : "text"}
+                    type={
+                      ["due", "start", "trialEnd", "contractEnd", "usageDate"].includes(k)
+                        ? "date"
+                        : "text"
+                    }
                     value={v[k] ?? ""}
                     onChange={(e) =>
                       setV({
@@ -275,6 +288,14 @@ function Review({ edit }: { edit: (d: Draft) => void }) {
       toast.success("Check queued. Refresh discoveries when the mailbox check finishes."),
     onError: (e) => toast.error(e.message),
   });
+  const analyse = useMutation({
+    mutationFn: (id: string) => analyseCandidate({ data: { workspaceId, id } }),
+    onSuccess: () => {
+      setState("needs_review");
+      void cache.invalidateQueries({ queryKey: ["spend-review"] });
+    },
+    onError: (e) => toast.error(e.message),
+  });
   const dismiss = useMutation({
     mutationFn: (id: string) => dismissCandidate({ data: { workspaceId, id } }),
     onSuccess: () => q.refetch(),
@@ -329,8 +350,24 @@ function Review({ edit }: { edit: (d: Draft) => void }) {
             <p>
               {c.facts.provider} · {c.source} · {c.created_at.slice(0, 10)}
             </p>
+            <p>
+              {c.facts.confidence ?? (state === "confirmed" ? "Confirmed" : "Possible")}
+              {c.facts.amount && c.facts.currency
+                ? " · " + amountText(Number(c.facts.amount), c.facts.currency)
+                : ""}
+            </p>
+            {c.facts.suggestedRelated && <p>Suggested link · {c.facts.suggestedRelated.title}</p>}
             {["likely", "needs_review"].includes(state) && (
               <>
+                {c.source !== "provider" && (
+                  <Button
+                    disabled={analyse.isPending}
+                    variant="outline"
+                    onClick={() => analyse.mutate(c.id)}
+                  >
+                    Analyse evidence with Sera
+                  </Button>
+                )}
                 <Button onClick={() => edit({ value: c.facts, candidate: c.id })}>
                   Review details
                 </Button>{" "}
@@ -364,7 +401,10 @@ function Insights() {
           ["Recorded spend", moneyList(s.recorded)],
           ["Recorded in the last 12 months", moneyList(s.lastYear)],
           ["Projected next 12 months", moneyList(s.summary.monthly, 12)],
-          ["Potential annual savings", "Insufficient evidence"],
+          [
+            "Potential annual savings",
+            s.opportunities.length ? moneyList(s.annualSavings) : "Insufficient evidence",
+          ],
         ]}
       />
       {(
@@ -380,7 +420,16 @@ function Insights() {
           ["Categories", Object.entries(s.categories).map(([k, v]) => k + " · " + v)],
           [
             "Needs attention",
-            s.duplicates.length ? [s.duplicates.length + " possible duplicate subscriptions"] : [],
+            [
+              ...s.attention,
+              ...s.opportunities.map(
+                (x) =>
+                  x.title + " · " + x.unused + " unused licences eligible for removal at renewal",
+              ),
+              ...(s.duplicates.length
+                ? [s.duplicates.length + " possible duplicate subscriptions"]
+                : []),
+            ],
           ],
         ] as [string, string[]][]
       ).map(([title, values]) => (
@@ -504,6 +553,7 @@ export function SpendPassport({ id }: { id: string }) {
     queryFn: () => passportHistory({ data: { workspaceId: current.id, id } }),
     enabled: !!q.data,
   });
+  const cache = useQueryClient();
   const [request, setRequest] = useState(() => crypto.randomUUID());
   const pay = useMutation({
     mutationFn: (form: FormData) =>
@@ -520,6 +570,7 @@ export function SpendPassport({ id }: { id: string }) {
     onSuccess: () => {
       setRequest(crypto.randomUUID());
       void history.refetch();
+      void cache.invalidateQueries({ queryKey: ["spend", "insights"] });
       toast.success("Payment recorded");
     },
     onError: (e) => toast.error(e.message),
@@ -548,20 +599,13 @@ export function SpendPassport({ id }: { id: string }) {
         <p>{v.due && "Next renewal " + v.due} · Confirmed</p>
       </header>
       <div className="flex flex-wrap gap-1">
-        {[
-          "Overview",
-          "Payments",
-          "Evidence",
-          "Usage",
-          "Renewal",
-          "Related",
-          "Actions",
-          "Audit",
-        ].map((t) => (
-          <Button key={t} variant={t === tab ? "secondary" : "ghost"} onClick={() => setTab(t)}>
-            {t}
-          </Button>
-        ))}
+        {["Overview", "Payments", "Evidence", "Usage", "Renewal", "Related", "Actions", "Audit"]
+          .filter((t) => t !== "Usage" || q.data?.canUsage)
+          .map((t) => (
+            <Button key={t} variant={t === tab ? "secondary" : "ghost"} onClick={() => setTab(t)}>
+              {t}
+            </Button>
+          ))}
       </div>
       <section className={panel}>
         <h2 className="font-display text-2xl mb-4">{tab}</h2>
@@ -613,7 +657,7 @@ export function SpendPassport({ id }: { id: string }) {
                 {e.evidence_id && " · " + e.evidence_id}
               </p>
             ))}
-        {tab === "Usage" && (
+        {tab === "Usage" && q.data?.canUsage && (
           <p>
             {v.seats ? "Licences: " + v.seats : "Licence count unknown"} ·{" "}
             {v.activeSeats ? "Active: " + v.activeSeats : "Active usage unknown"}

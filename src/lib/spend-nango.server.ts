@@ -45,6 +45,13 @@ export async function syncCatalogue() {
   }
   return result.data.length;
 }
+export async function verifyConfig(provider: string, config: string) {
+  const reply = await (await nango("/integrations/" + encodeURIComponent(config))).json();
+  const data = z
+    .object({ data: z.object({ unique_key: z.literal(config), provider: z.literal(provider) }) })
+    .safeParse(reply);
+  if (!data.success) throw Error("This staging integration belongs to a different provider.");
+}
 export async function startConsent(user: string, ws: string | null, key: string) {
   await spendAccess(user, ws, "connected_apps");
   const p = await spendDb

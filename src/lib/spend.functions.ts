@@ -73,7 +73,10 @@ export const reviewCandidates = createServerFn({ method: "GET" })
     return (r.data ?? []) as {
       id: string;
       source: string;
-      facts: Partial<Commitment>;
+      facts: Partial<Commitment> & {
+        confidence?: string;
+        suggestedRelated?: { id: string; title: string };
+      };
       created_at: string;
       passport_id: string | null;
     }[];
@@ -127,6 +130,7 @@ export const listPassports = createServerFn({ method: "GET" })
       canDiscover: ent.subscription_email_discovery?.on === true,
       canInsights: ent.subscription_spend_insights?.on === true,
       canCancel: ent.subscription_cancellation?.on === true,
+      canUsage: ent.saas_usage_intelligence?.on === true,
     };
   });
 export const passportHistory = createServerFn({ method: "GET" })
@@ -202,4 +206,14 @@ export const loadInsights = createServerFn({ method: "GET" })
     async ({ data, context }) =>
       (await (await import("./spend.server")).scopedInsights(context.userId, data.workspaceId))
         .insights,
+  );
+export const analyseCandidate = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) => scope.extend({ id: z.uuid() }).parse(d))
+  .handler(async ({ data, context }) =>
+    (await import("./spend-discovery.server")).analyseDiscovery(
+      context.userId,
+      data.workspaceId,
+      data.id,
+    ),
   );

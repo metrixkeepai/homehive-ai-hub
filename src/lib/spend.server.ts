@@ -80,7 +80,7 @@ export async function evidenceDiscovery(user: string, ws: string | null) {
 export async function scopedInsights(user: string, ws: string | null, property?: string | null) {
   const { fromFields } = await import("./spend");
   const { spendInsights } = await import("./spend-insights");
-  await spendAccess(user, ws, "subscription_spend_insights");
+  const ent = await spendAccess(user, ws, "subscription_spend_insights");
   const rows: { id: string; value: import("./spend").Commitment }[] = [];
   const events: {
     passport_id: string;
@@ -146,9 +146,12 @@ export async function scopedInsights(user: string, ws: string | null, property?:
     if (!result.data || result.data.length < limit) break;
     last = result.data.at(-1)!.id;
   }
-  return {
-    rows,
-    events,
-    insights: spendInsights(rows, events, new Date().toISOString().slice(0, 10)),
-  };
+  const insights = spendInsights(rows, events, new Date().toISOString().slice(0, 10));
+  const canOptimise =
+    ent.subscription_optimization?.on === true && ent.saas_usage_intelligence?.on === true;
+  if (!canOptimise) {
+    insights.annualSavings = {};
+    insights.opportunities = [];
+  }
+  return { rows, events, insights, canOptimise };
 }

@@ -27,12 +27,14 @@ migrator=$(build migrator migrator)
 gcloud run jobs deploy matrixkeep-staging-spend-migrate "${args[@]}" --image="$migrator" \
  --service-account="matrixkeep-migrator@$project.iam.gserviceaccount.com" --set-secrets=DATABASE_MIGRATION_URL=DATABASE_MIGRATION_URL:latest \
  --set-env-vars=APP_ENV=staging,EXPECTED_SUPABASE_REF=cdfpupivjjamhvmfcvry,ONLY_SPEND_STREAM=true --tasks=1 --max-retries=0 --execute-now --wait
-bindings=()
+names=()
 for name in NANGO_API_KEY NANGO_WEBHOOK_SIGNING_KEY; do
  if gcloud secrets versions describe latest --secret="$name" --project="$project" --format='value(state)' 2>/dev/null | grep -qx ENABLED; then
-   bindings+=(--update-secrets="$name=$name:latest")
+   names+=("$name=$name:latest")
  fi
 done
+bindings=()
+if (( ${#names[@]} )); then bindings+=("--update-secrets=$(IFS=,; echo "${names[*]}")"); fi
 gcloud run services update "$service" "${args[@]}" --image="$image" --no-traffic --tag=spend-preview --update-labels="source-commit=$head_sha" "${bindings[@]}"
 state=$(gcloud run services describe "$service" "${args[@]}" --format=json)
 revision=$(jq -er '.status.traffic[]|select(.tag=="spend-preview")|.revisionName' <<<"$state")

@@ -140,6 +140,10 @@ export const governApp = createServerFn({ method: "POST" })
     if (native.includes(data.key)) throw Error("Use the existing native connector.");
     if (data.tier !== "Coming soon" && !data.config.trim())
       throw Error("A configured staging integration is required.");
+    if (data.config.trim() && data.tier !== "Coming soon") {
+      const { verifyConfig } = await import("./spend-nango.server");
+      await verifyConfig(data.key, data.config.trim());
+    }
     const r = await spendDb
       .from("spend_providers")
       .update({
