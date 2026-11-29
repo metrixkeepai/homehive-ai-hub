@@ -18,13 +18,11 @@ if (env.BULK_NANGO === "true") {
       String(error.message).match(
         /^(Provision|Verify|List definitions|Load providers) [a-zA-Z0-9 -]+HTTP [0-9]{3}$/,
       )?.[0] ?? "Provisioning failed";
-    await db
-      .from("release_qa_checks")
-      .upsert({
-        run_id: "spend-" + env.QA_RUN,
-        check_name: "Bulk Nango definitions",
-        outcome: detail,
-      });
+    await db.from("release_qa_checks").upsert({
+      run_id: "spend-" + env.QA_RUN,
+      check_name: "Bulk Nango definitions",
+      outcome: detail,
+    });
     throw error;
   }
 }

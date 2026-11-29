@@ -279,12 +279,10 @@ export async function connectionAction(
         facts: e.facts,
         state: "likely",
       }));
-      const result = await spendDb
-        .from("spend_candidates")
-        .upsert(rows, {
-          onConflict: "user_id,workspace_id,source,evidence_key",
-          ignoreDuplicates: true,
-        });
+      const result = await spendDb.from("spend_candidates").upsert(rows, {
+        onConflict: "user_id,workspace_id,source,evidence_key",
+        ignoreDuplicates: true,
+      });
       if (result.error) throw Error("Could not queue provider evidence.");
     }
     const saved = await spendDb
