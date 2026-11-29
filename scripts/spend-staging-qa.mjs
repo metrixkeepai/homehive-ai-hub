@@ -144,16 +144,69 @@ try {
         checkpoint = "screenshot";
         const bytes = await page.screenshot({ animations: "disabled", timeout: 60000 });
         checkpoint = "private screenshot storage";
-        const path = "spend-staging-qa/" + env.QA_RUN + "/" + audience + "-mobile.png";
+        const bucket = "spend-staging-qa";
+        const existing = await db.storage.listBuckets();
+        assert.ifError(existing.error);
+        if (!existing.data.some((b) => b.id === bucket)) {
+          assert.ifError(
+            (
+              await db.storage.createBucket(bucket, {
+                public: false,
+                allowedMimeTypes: ["image/png"],
+                fileSizeLimit: 2 * 1024 * 1024,
+              })
+            ).error,
+          );
+        }
+        const metadata = await db.storage.getBucket(bucket);
+        assert.ifError(metadata.error);
+        assert.equal(metadata.data.public, false);
+        const path = env.QA_RUN + "/" + audience + "-mobile.png";
         assert.equal(
           (
             await db.storage
-              .from("evidence")
+              .from(bucket)
               .upload(path, bytes, { contentType: "image/png", upsert: true })
           ).error,
           null,
         );
       });
+      await independently(
+        audience + " mobile navigation, discovery and integration search",
+        async () => {
+          await page.setViewportSize({ width: 390, height: 844 });
+          await page.goto(base + "/app/subscriptions");
+          checkpoint = "mobile drawer";
+          await page.getByRole("button", { name: "Open menu" }).click();
+          await page
+            .locator("aside:visible")
+            .getByText(audience === "business" ? "Spend & software" : "Spend & commitments", {
+              exact: true,
+            })
+            .waitFor();
+          await page.getByRole("button", { name: "Close menu" }).click();
+          checkpoint = "subscription search";
+          await page.getByLabel("Search subscriptions").fill(name);
+          await page.getByRole("link").filter({ hasText: name }).waitFor();
+          await page.getByRole("button", { name: "Find subscriptions", exact: true }).click();
+          await page
+            .getByRole("heading", { name: "Subscriptions you may be paying for" })
+            .waitFor();
+          checkpoint = "integration search";
+          await page.goto(base + "/app/integrations");
+          await page.getByLabel("Search integrations").fill("GitHub");
+          await page.getByRole("heading", { name: "GitHub (User OAuth)", exact: true }).click();
+          await page
+            .getByRole("heading", { name: "GitHub (User OAuth)", exact: true, level: 1 })
+            .waitFor();
+          assert.ok(
+            await page.evaluate(
+              () =>
+                document.documentElement.scrollWidth <= document.documentElement.clientWidth + 1,
+            ),
+          );
+        },
+      );
       await independently(audience + " dashboard and linked renewal", async () => {
         await page.setViewportSize({ width: 1280, height: 850 });
         checkpoint = "dashboard total";
@@ -162,6 +215,21 @@ try {
         checkpoint = "renewal list";
         await page.goto(base + "/app/renewals");
         await page.getByText(name, { exact: true }).first().waitFor();
+      });
+      await independently(audience + " Sera monthly spend and passport reference", async () => {
+        await page.goto(base + "/app");
+        await page.getByRole("button", { name: "Ask Sera" }).click();
+        await page
+          .getByPlaceholder("Where's the receipt for the TV?")
+          .fill("How much am I paying each month?");
+        await page.getByRole("button", { name: "Send", exact: true }).click();
+        const answer = page
+          .locator("p")
+          .filter({ hasText: "£12.50 per month across confirmed commitments." });
+        const reference = answer.getByRole("link", { name, exact: true });
+        await reference.click();
+        assert.equal(page.url(), passport);
+        await page.getByRole("heading", { name, exact: true }).waitFor();
       });
       await independently(
         audience + " document discovery, review, deduplication and relationship",
