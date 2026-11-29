@@ -314,13 +314,157 @@ try {
         },
       );
       await independently(audience + " native integration detail", async () => {
-        for (const key of ["gmail", "outlook", "drive", "onedrive"]) {
+        for (const [key, title] of Object.entries({
+          gmail: "Gmail",
+          outlook: "Outlook",
+          drive: "Google Drive",
+          onedrive: "OneDrive",
+          gcal: "Google Calendar",
+        })) {
           await page.goto(base + "/app/integrations/" + key);
-          await page.locator("h1").first().waitFor();
+          await page.getByRole("heading", { level: 1, name: title, exact: true }).waitFor();
           assert.ok(
             !(await page.getByText("We couldn’t find that record", { exact: true }).count()),
           );
         }
+      });
+      await independently(audience + " linked property or location and asset totals", async () => {
+        const saved = await db
+          .from("home_items")
+          .select("workspace_id")
+          .eq("user_id", user)
+          .eq("id", new URL(passport).pathname.split("/").pop())
+          .single();
+        assert.ifError(saved.error);
+        for (const section of [audience === "business" ? "locations" : "my-home", "assets"]) {
+          checkpoint = section + " fixture";
+          const linked = await db
+            .from("home_items")
+            .insert({
+              user_id: user,
+              workspace_id: saved.data.workspace_id,
+              section,
+              title: "QA " + section,
+              fields: [],
+            })
+            .select("id")
+            .single();
+          assert.ifError(linked.error);
+          checkpoint = section + " edit";
+          await page.goto(passport);
+          await page.getByRole("button", { name: "Actions", exact: true }).click();
+          await page.getByRole("button", { name: "Edit subscription" }).click();
+          const dialog = page.getByRole("dialog");
+          await dialog.getByRole("combobox", { name: /^Link to/i }).selectOption(linked.data.id);
+          await dialog.getByRole("button", { name: "Save subscription" }).click();
+          await dialog.waitFor({ state: "hidden" });
+          checkpoint = section + " linked totals";
+          await page.goto(base + "/app/" + section + "/" + linked.data.id);
+          await page.getByRole("heading", { name: "Recurring commitments", exact: true }).waitFor();
+          await page.getByText("£12.50 per month", { exact: true }).waitFor();
+          await page.getByRole("link").filter({ hasText: name }).first().click();
+          await page.getByRole("heading", { name, exact: true }).waitFor();
+        }
+      });
+      await independently(
+        audience + " Gmail and Outlook candidate fixtures require review",
+        async () => {
+          const lookup = await db
+            .from("home_items")
+            .select("workspace_id")
+            .eq("user_id", user)
+            .eq("id", new URL(passport).pathname.split("/").pop())
+            .single();
+          assert.ifError(lookup.error);
+          const mailbox = ["google_mail", "outlook"];
+          const rows = mailbox.map((provider) => ({
+            user_id: user,
+            workspace_id: lookup.data.workspace_id,
+            provider,
+            external_key: "spend-staging-qa",
+            title: "QA monthly invoice",
+            source: { fixture: true },
+            proposals: [
+              {
+                title: "QA " + provider + " membership",
+                fields: [
+                  ["Provider", "QA " + provider],
+                  ["Billing interval", "monthly"],
+                ],
+              },
+            ],
+          }));
+          assert.ifError((await db.from("connector_reviews").insert(rows)).error);
+          await page.goto(base + "/app/subscriptions");
+          await page.getByRole("button", { name: "Find subscriptions", exact: true }).click();
+          await page.getByRole("button", { name: "Refresh discoveries", exact: true }).click();
+          for (const provider of mailbox) {
+            const card = page
+              .locator("article")
+              .filter({ hasText: "QA " + provider + " membership" });
+            await card.getByRole("button", { name: "Review details" }).waitFor();
+            await card.getByRole("button", { name: "Not a subscription" }).click();
+            await card.waitFor({ state: "hidden" });
+          }
+          await page.getByRole("button", { name: "ignored", exact: true }).click();
+          for (const provider of mailbox) {
+            await page
+              .locator("article")
+              .filter({ hasText: "QA " + provider + " membership" })
+              .waitFor();
+          }
+        },
+      );
+      await independently(audience + " existing application routes", async () => {
+        const sections = [
+          "rooms",
+          "assets",
+          "vehicles",
+          "documents",
+          "warranties",
+          "renewals",
+          "insurance",
+          "maintenance",
+          "tasks",
+          "services",
+          "plans",
+          "billing",
+          "profile",
+          "notifications",
+        ];
+        if (audience === "individual") sections.push("family");
+        for (const section of sections) {
+          checkpoint = section;
+          const response = await page.goto(base + "/app/" + section);
+          assert.ok(response?.ok());
+          const heading = page.getByRole("heading", { level: 1 }).first();
+          await heading.waitFor();
+          assert.doesNotMatch(
+            await heading.innerText(),
+            /not found|doesn.t exist|something went wrong|sign in/i,
+          );
+          assert.equal(new URL(page.url()).pathname, "/app/" + section);
+        }
+      });
+      await independently(audience + " Free entitlement and published quota", async () => {
+        const freePlan = audience === "business" ? "business_free" : "free";
+        assert.ifError(
+          (
+            await db
+              .from("profiles")
+              .update({ plan: freePlan, plan_source: "admin" })
+              .eq("id", user)
+          ).error,
+        );
+        await page.goto(base + "/app/subscriptions");
+        await page.getByRole("button", { name: "Add manually" }).waitFor();
+        const resolved = await db.rpc("account_entitlements", { _user: user });
+        assert.ifError(resolved.error);
+        assert.equal(resolved.data.subscriptions.limit, audience === "business" ? 20 : 10);
+        assert.equal(resolved.data.connected_apps.limit, audience === "business" ? 2 : 1);
+        const allowed = resolved.data.subscription_email_discovery?.on === true;
+        const discovery = page.getByRole("button", { name: "Find subscriptions", exact: true });
+        assert.equal(await discovery.isVisible(), allowed);
       });
     } catch (error) {
       process.exitCode = 1;
