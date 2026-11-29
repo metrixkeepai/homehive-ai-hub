@@ -385,11 +385,13 @@ export function ProviderDetail({ provider }: { provider: string }) {
               {p.tier === "Beta" ? "Connect beta" : "Connect"}
             </Button>
           )}
-          {c?.status === "connected" && subscriptions && canConnect && (
-            <Button disabled={act.isPending} onClick={() => act.mutate("sync")}>
-              Sync now
-            </Button>
-          )}
+          {c?.status === "connected" &&
+            (subscriptions || p.capabilities.includes("ACCOUNT")) &&
+            canConnect && (
+              <Button disabled={act.isPending} onClick={() => act.mutate("sync")}>
+                Sync now
+              </Button>
+            )}
           {c && ["attention", "connected"].includes(c.status) && canConnect && (
             <Button disabled={act.isPending} onClick={() => consent("reconnect")}>
               Reconnect

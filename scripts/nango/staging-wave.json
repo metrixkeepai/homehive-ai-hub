@@ -15,5 +15,13 @@
     "airtable": "schema.bases:read",
     "microsoft-teams": "User.Read offline_access",
     "sharepoint-online": "User.Read offline_access"
+  },
+  "reads": {
+    "github": ["SUBSCRIPTIONS"],
+    "xero": ["ACCOUNT", "INVOICES", "SUBSCRIPTIONS"],
+    "slack": ["ACCOUNT"],
+    "salesforce-sandbox": ["ACCOUNT"],
+    "stripe-api-key": ["ACCOUNT"],
+    "gusto-demo": ["ACCOUNT"]
   }
 }

@@ -1,4 +1,5 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
+import { readProvider } from "./spend-provider-read";
 import wave from "../../scripts/nango/staging-wave.json";
 import { z } from "zod";
 import { spendDb, spendAccess } from "./spend.server";
@@ -246,42 +247,49 @@ export async function connectionAction(
     const end = await spendDb.from("spend_connections").delete().eq("id", id);
     if (end.error) throw Error("Disconnect pending.");
   } else {
-    if (c.provider !== "github" || c.status !== "connected")
+    if (!Object.hasOwn(wave.reads, c.provider) || c.status !== "connected")
       throw Error("Sync is unavailable for this provider.");
     const p = await spendDb
       .from("spend_providers")
       .select("capabilities,visible")
       .eq("key", c.provider)
       .single();
-    if (!p.data?.visible || !p.data.capabilities.includes("SUBSCRIPTIONS"))
-      throw Error("Subscription discovery is disabled for this provider.");
-    const r = await nango("/proxy/user", {
-      headers: {
-        "Provider-Config-Key": c.config_key,
-        "Connection-Id": c.remote_id,
-        Accept: "application/vnd.github+json",
-      },
-    });
-    const v = z
-      .object({ id: z.number(), plan: z.object({ name: z.string() }).nullish() })
-      .parse(await r.json());
-    if (v.plan?.name) {
-      const result = await spendDb.from("spend_candidates").upsert(
-        {
-          user_id: user,
-          workspace_id: ws,
-          source: "provider",
-          evidence_key: "github:" + v.id + ":plan:" + v.plan.name,
-          facts: { provider: "GitHub", product: "GitHub", plan: v.plan.name },
-          state: "likely",
+    if (
+      !p.data?.visible ||
+      !p.data.capabilities.some((cap: string) => cap === "ACCOUNT" || cap === "SUBSCRIPTIONS")
+    )
+      throw Error("Provider reads are disabled.");
+    const evidence = await readProvider(c.provider, async (path, extraHeaders) => {
+      const response = await nango("/proxy" + path, {
+        headers: {
+          "Provider-Config-Key": c.config_key,
+          "Connection-Id": c.remote_id,
+          Accept: "application/json",
+          ...extraHeaders,
         },
-        { onConflict: "user_id,workspace_id,source,evidence_key", ignoreDuplicates: true },
-      );
+      });
+      return response.json();
+    });
+    if (evidence.length) {
+      const rows = evidence.map((e) => ({
+        user_id: user,
+        workspace_id: ws,
+        source: "provider",
+        evidence_key: e.key,
+        facts: e.facts,
+        state: "likely",
+      }));
+      const result = await spendDb
+        .from("spend_candidates")
+        .upsert(rows, {
+          onConflict: "user_id,workspace_id,source,evidence_key",
+          ignoreDuplicates: true,
+        });
       if (result.error) throw Error("Could not queue provider evidence.");
     }
     const saved = await spendDb
       .from("spend_connections")
-      .update({ synced_at: new Date().toISOString(), records_found: v.plan?.name ? 1 : 0 })
+      .update({ synced_at: new Date().toISOString(), records_found: evidence.length })
       .eq("id", id);
     if (saved.error) throw Error("Could not record sync.");
   }

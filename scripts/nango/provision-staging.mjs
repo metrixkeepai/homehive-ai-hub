@@ -121,8 +121,10 @@ export async function provisionStaging() {
     const patch = { auth_setup: setup, config_key: id };
     if (row.auth_setup === null && !row.config_key && row.tier === "Coming soon") {
       patch.tier = ready ? "Beta" : "Available";
-      patch.capabilities = ready ? ["AUTH"] : [];
+      patch.capabilities = ready ? ["AUTH", ...(wave.reads[row.key] ?? [])] : [];
     }
+    if (ready && row.capabilities.includes("AUTH") && wave.reads[row.key])
+      patch.capabilities = [...new Set([...row.capabilities, ...wave.reads[row.key]])];
     let update = db
       .from("spend_providers")
       .update(patch)
