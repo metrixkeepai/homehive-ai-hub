@@ -1,0 +1,30 @@
+name: Mobile review workspace
+on:
+  push:
+    branches: ['feature/matrixkeep-mobile']
+    paths: ['qa/mobile/**', '.github/workflows/qa-mobile-review.yml']
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: matrixkeep-mobile-review-workspace
+  cancel-in-progress: false
+jobs:
+  account:
+    if: github.repository == 'metrixkeepai/homehive-ai-hub' && github.ref == 'refs/heads/feature/matrixkeep-mobile'
+    runs-on: ubuntu-latest
+    environment: staging
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: '1.4.3'
+      - run: bun install --frozen-lockfile --ignore-scripts
+      - name: Verify staging review account and sample records
+        env:
+          MOBILE_QA_REVIEW_PASSWORD: ${{ secrets.MOBILE_QA_REVIEW_PASSWORD }}
+        run: node qa/mobile/review-account.mjs
