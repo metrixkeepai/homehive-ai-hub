@@ -46,11 +46,14 @@ jobs:
         if: runner.os == 'macOS'
         run: |
           archive="$RUNNER_TEMP/MatrixKeep-Staging.xcarchive"
-          xcodebuild -project ios/App/App.xcodeproj -scheme 'MatrixKeep Staging' -destination 'generic/platform=iOS' -archivePath "$archive" CODE_SIGNING_ALLOWED=NO archive
+          xcodebuild -project ios/App/App.xcodeproj -scheme 'MatrixKeep Staging' -configuration Release \
+            PRODUCT_BUNDLE_IDENTIFIER=com.matrixkeep.app.staging 'MATRIXKEEP_NAME=MatrixKeep Staging' \
+            MATRIXKEEP_ENV=staging MATRIXKEEP_HOST=matrixkeep-staging-mobile-api-893477687403.europe-west2.run.app MATRIXKEEP_APNS=production \
+            -destination 'generic/platform=iOS' -archivePath "$archive" CODE_SIGNING_ALLOWED=NO archive
           app="$archive/Products/Applications/App.app"
           test "$(/usr/libexec/PlistBuddy -c 'Print CFBundleIdentifier' "$app/Info.plist")" = com.matrixkeep.app.staging
           test "$(/usr/libexec/PlistBuddy -c 'Print CFBundleSupportedPlatforms:0' "$app/Info.plist")" = iPhoneOS
-          lipo -verify_arch arm64 "$app/App"
+          lipo "$app/App" -verify_arch arm64
           ditto -c -k --keepParent "$archive" internal/MatrixKeep-staging-unsigned.xcarchive.zip
           (cd internal && shasum -a 256 *.zip > SHA256SUMS)
       - uses: actions/upload-artifact@v4
