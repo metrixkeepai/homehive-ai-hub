@@ -102,6 +102,12 @@ export function BillingPage() {
             {seats.data.sera_limit ?? "unlimited"}
           </p>
         )}
+        {Object.entries(seats.data?.meters ?? {}).map(([key, m]) => (
+          <p key={key}>
+            {key.replaceAll("_", " ")} · {m.used.toLocaleString("en-GB")} /{" "}
+            {m.limit?.toLocaleString("en-GB") ?? "unlimited"} {m.unit === "bytes" ? "bytes" : ""}
+          </p>
+        ))}
         <p>Billing is managed by your workspace owner.</p>
         <p>
           {seats.data

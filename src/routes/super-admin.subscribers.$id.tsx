@@ -247,6 +247,13 @@ function Detail() {
                   ? data.seats.sera_used + " / " + (data.seats.sera_limit ?? "unlimited")
                   : "—",
               ],
+              ...Object.entries(data.seats?.meters ?? {}).map(([key, value]) => [
+                key.replaceAll("_", " "),
+                value.used.toLocaleString("en-GB") +
+                  " / " +
+                  (value.limit?.toLocaleString("en-GB") ?? "unlimited") +
+                  (value.unit === "bytes" ? " bytes" : ""),
+              ]),
               ["Active members", String(data.seats?.active ?? "—")],
               ["Pending invites", String(data.seats?.pending ?? "—")],
               ["Workspaces", data.workspaces.map((w) => w.name).join(", ")],
