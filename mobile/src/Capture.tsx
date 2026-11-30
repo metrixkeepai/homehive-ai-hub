@@ -1,3 +1,5 @@
+import { readDraft, saveDraft } from "./drafts";
+import { App } from "@capacitor/app";
 import { useEffect, useRef, useState } from "react";
 import {
   Camera,
@@ -54,6 +56,73 @@ export function Capture({
     [error, setError] = useState(""),
     [consent, setConsent] = useState(false),
     [review, setReview] = useState<Review[]>([]);
+  const [draftReady, setDraftReady] = useState(false),
+    [draftNotice, setDraftNotice] = useState("");
+  const latest = useRef<string | null | undefined>(undefined),
+    last = useRef<string | null | undefined>(undefined),
+    discarded = useRef(false);
+  useEffect(() => {
+    let mounted = true;
+    readDraft(user, ws)
+      .then((raw) => {
+        if (!mounted) return;
+        if (raw) {
+          const d = JSON.parse(raw);
+          if (!modes.includes(d.mode) || !Array.isArray(d.media) || !Array.isArray(d.review))
+            throw Error();
+          setMode(d.mode);
+          setMedia(d.media);
+          setAudio(d.audio);
+          setOriginal(d.original);
+          setEnglish(d.english);
+          setReview(d.review);
+          last.current = raw;
+          setDraftNotice("Restored your draft on this device. Review it before sending.");
+        }
+        setDraftReady(true);
+      })
+      .catch(() => {
+        if (mounted) {
+          setDraftReady(true);
+          setDraftNotice("This device could not restore the last draft.");
+        }
+      });
+    async function flush() {
+      if (discarded.current || latest.current === undefined || latest.current === last.current)
+        return;
+      const snapshot = latest.current;
+      last.current = snapshot;
+      try {
+        await saveDraft(user, ws, snapshot);
+      } catch {
+        if (last.current === snapshot) last.current = undefined;
+        if (mounted)
+          setDraftNotice("Draft storage is unavailable. Keep this screen open until you save.");
+      }
+    }
+    const persist = () => {
+      void flush();
+    };
+    window.addEventListener("matrixkeep-save-draft", persist);
+    const listener = App.addListener("appStateChange", (s) => {
+      if (!s.isActive) persist();
+    });
+    return () => {
+      mounted = false;
+      persist();
+      window.removeEventListener("matrixkeep-save-draft", persist);
+      void listener.then((h) => h.remove());
+    };
+  }, [user, ws]);
+  useEffect(() => {
+    if (!draftReady || discarded.current) return;
+    latest.current =
+      media.length || audio || original || review.length
+        ? JSON.stringify({ mode, media, audio, original, english, review })
+        : null;
+    const t = setTimeout(() => window.dispatchEvent(new Event("matrixkeep-save-draft")), 250);
+    return () => clearTimeout(t);
+  }, [draftReady, mode, media, audio, original, english, review]);
   const alive = useRef(true),
     active = useRef(false),
     working = useRef(false);
@@ -95,6 +164,11 @@ export function Capture({
     return () => clearInterval(t);
   }, [recording]);
   function reset(next: Mode) {
+    if (
+      (media.length || audio || review.length) &&
+      !window.confirm("Discard this capture and start again?")
+    )
+      return;
     setMode(next);
     setMedia([]);
     setAudio("");
@@ -126,13 +200,22 @@ export function Capture({
       await saveRecord(user, ws, { ...r, fields: r.fields.map((f) => [f.label, f.value]) }, true);
       setReview((prev) => prev.map((x) => (x.id === r.id ? { ...x, saved: true } : x)));
     }
+    discarded.current = true;
+    await saveDraft(user, ws, null);
     await feedback();
     onSaved();
   }
+  if (!draftReady)
+    return (
+      <p className="page" role="status">
+        Opening capture…
+      </p>
+    );
   return (
     <section className="page">
       <p className="kicker">Capture</p>
       <h1>Add anything</h1>
+      {draftNotice && <p role="status">{draftNotice}</p>}
       <div className="mode-grid">
         {modes.map((m, i) => {
           const Icon = icons[i];

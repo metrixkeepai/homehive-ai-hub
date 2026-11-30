@@ -1,3 +1,4 @@
+import { discardAccountDrafts } from "./drafts";
 import { finishConsent } from "./consent";
 import { PushNotifications } from "@capacitor/push-notifications";
 import React, { useEffect, useRef, useState } from "react";
@@ -106,7 +107,9 @@ function Workspace({ session, onLock }: { session: Session; onLock: () => void }
       seen.add(id);
       void handle(url);
     }).catch(() => null);
-    void App.getLaunchUrl().then((r) => r && handle(r.url));
+    void App.getLaunchUrl()
+      .then((r) => r && handle(r.url))
+      .catch(() => {});
     return () => {
       live = false;
       void listener.then((l) => l.remove());
@@ -542,6 +545,8 @@ function Root() {
       }
     }
     const { data } = db.auth.onAuthStateChange((event, s) => {
+      if (event === "SIGNED_OUT" && current.current)
+        void discardAccountDrafts(current.current).catch(() => {});
       if (event === "PASSWORD_RECOVERY") setReset(true);
       void change(s);
     });
@@ -580,7 +585,9 @@ function Root() {
       }
     }
     const links = App.addListener("appUrlOpen", ({ url }) => authLink(url));
-    void App.getLaunchUrl().then((x) => x && authLink(x.url));
+    void App.getLaunchUrl()
+      .then((x) => x && authLink(x.url))
+      .catch(() => {});
     return () => {
       live = false;
       data.subscription.unsubscribe();

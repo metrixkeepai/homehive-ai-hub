@@ -55,6 +55,8 @@ export function Account({
       setAllow(
         (a.data ?? []).filter((x) =>
           [
+            "ai_captures",
+            "sera_voice_minutes",
             "capture",
             "speech",
             "sera",
@@ -89,7 +91,12 @@ export function Account({
             {renewal && <p>Renewal status · {renewal}</p>}
             {allow.map((a) => (
               <p key={a.feature}>
-                <strong>{a.feature}</strong> ·{" "}
+                <strong>
+                  {{ ai_captures: "AI captures", sera_voice_minutes: "Sera voice minutes" }[
+                    a.feature
+                  ] ?? a.feature}
+                </strong>{" "}
+                ·{" "}
                 {a.enabled
                   ? a.used + " used" + (a.monthly_limit === null ? "" : " of " + a.monthly_limit)
                   : "Unavailable"}

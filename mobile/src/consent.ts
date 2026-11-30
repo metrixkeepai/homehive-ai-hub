@@ -13,7 +13,10 @@ export async function beginConsent(provider: string, user: string) {
   const state = u.searchParams.get("state");
   if (
     u.protocol !== "https:" ||
-    u.hostname !== host ||
+    u.host !== host ||
+    (google
+      ? u.pathname !== "/o/oauth2/v2/auth"
+      : !/^\/[a-zA-Z0-9.-]+\/oauth2\/v2\.0\/authorize$/.test(u.pathname)) ||
     u.username ||
     u.password ||
     !state ||
