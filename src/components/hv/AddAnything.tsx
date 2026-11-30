@@ -295,6 +295,7 @@ export function AddAnything({
           data: {
             audio: btoa(bin),
             mime: "audio/wav",
+            ownerId: current.ownerId,
             workspaceId: current.id,
           },
         });
@@ -355,6 +356,7 @@ export function AddAnything({
       const referenceDate = new Date().toLocaleDateString("en-CA"); // YYYY-MM-DD in the user's locale calendar
       const r = await extractRecords({
         data: {
+          ownerId: current.ownerId,
           workspaceId: current.id,
           mode: mode.label,
           referenceDate,
@@ -506,7 +508,7 @@ export function AddAnything({
       if (u.user) {
         for (const rec of [newDoc || out[0]]) {
           if (!rec) continue;
-          const path = `${u.user.id}/${rec.id}/${crypto.randomUUID()}-${file.name.replace(/[^\w.-]/g, "_")}`;
+          const path = `${current.ownerId ?? u.user.id}/${rec.id}/${crypto.randomUUID()}-${file.name.replace(/[^\w.-]/g, "_")}`;
           const { error } = await supabase.storage
             .from("evidence")
             .upload(path, file, { contentType: file.type });
@@ -516,7 +518,14 @@ export function AddAnything({
           }
           const metadata = await supabase
             .from("evidence_files")
-            .insert({ item_id: rec.id, path, name: file.name, mime: file.type, size: file.size });
+            .insert({
+              user_id: current.ownerId ?? u.user.id,
+              item_id: rec.id,
+              path,
+              name: file.name,
+              mime: file.type,
+              size: file.size,
+            });
           if (metadata.error) {
             const cleanup = await supabase.storage.from("evidence").remove([path]);
             toast.error(

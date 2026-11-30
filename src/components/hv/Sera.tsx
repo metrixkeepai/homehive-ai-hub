@@ -17,7 +17,7 @@ export function Sera() {
   const route = useLocation();
   const propertyId =
     route.pathname.match(/^\/app\/(?:my-home|locations)\/([0-9a-f-]{36})(?:\/|$)/i)?.[1] ?? null;
-  const scopeKey = current.id + ":" + propertyId;
+  const scopeKey = (current.selection ?? current.id) + ":" + propertyId;
   const activeScope = useRef(scopeKey);
   activeScope.current = scopeKey;
   const [open, setOpen] = useState(false);
@@ -27,6 +27,7 @@ export function Sera() {
   const end = useRef<HTMLDivElement>(null);
   const call = useLiveVoice({
     propertyId,
+    ownerId: current.ownerId,
     workspaceId: current.id,
     getToken: async () => (await supabase.auth.getSession()).data.session?.access_token,
   });
@@ -40,7 +41,7 @@ export function Sera() {
     setMsgs([]);
     setQ("");
     call.stop();
-  }, [current.id, propertyId]);
+  }, [scopeKey]);
 
   const send = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -52,7 +53,12 @@ export function Sera() {
     setBusy(true);
     try {
       const r = await askSera({
-        data: { workspaceId: current.id, propertyId, messages: next.slice(-12) },
+        data: {
+          ownerId: current.ownerId,
+          workspaceId: current.id,
+          propertyId,
+          messages: next.slice(-12),
+        },
       });
       if (activeScope.current !== scopeKey) return;
       setMsgs([

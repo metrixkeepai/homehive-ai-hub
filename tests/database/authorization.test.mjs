@@ -1020,3 +1020,78 @@ test("member writes draw on the owner's document allowance and survive access re
     assert.equal((await list(owner)).rows.length, 3);
   }
 });
+
+test("owner and accepted members share one Sera ledger, with scope changes and revocation", async () => {
+  for (const business of [false, true]) {
+    const make = async () =>
+      (
+        await db.query(
+          "insert into auth.users(id,email,email_confirmed_at) values(gen_random_uuid(),gen_random_uuid()::text||'@example.test',now()) returning id,email",
+        )
+      ).rows[0];
+    const owner = await make(),
+      guest = await make();
+    const plan = business ? "business_starter" : "home";
+    await db.query("update profiles set plan_source='admin',plan=$2,account_type=$3 where id=$1", [
+      owner.id,
+      plan,
+      business ? "business" : "individual",
+    ]);
+    const ws = business
+      ? (
+          await db.query(
+            "insert into workspaces(owner_id,name) values($1,'Sera QA') returning id",
+            [owner.id],
+          )
+        ).rows[0].id
+      : null;
+    await db.query("begin");
+    try {
+      await db.query(
+        "update plan_defaults set entitlements=jsonb_set(entitlements,'{sera_questions}',jsonb_build_object('on',true,'limit',2)) where plan_key=$1",
+        [plan],
+      );
+      await db.query(
+        "update plan_versions set entitlements=jsonb_set(entitlements,'{sera_questions}',jsonb_build_object('on',true,'limit',2)) where plan_key=$1 and status='approved'",
+        [plan],
+      );
+      const grant = (
+        await db.query(
+          "select issue_member_invitation($1,$1,$2,$3,'Guest','member',null,repeat('a',64)) id",
+          [owner.id, ws, guest.email],
+        )
+      ).rows[0].id;
+      await db.query("select accept_member_invitation($1,repeat('a',64))", [guest.id]);
+      const charge = (actor, account, space) =>
+        db.query("select reserve_workspace_operation($1,$2,$3,'sera',1,0)", [
+          actor,
+          account,
+          space,
+        ]);
+      const used = async (account) =>
+        (await db.query("select membership_usage($1) usage", [account])).rows[0].usage.sera_used;
+      await charge(owner.id, owner.id, ws);
+      await charge(guest.id, owner.id, ws);
+      assert.equal(await used(owner.id), 2);
+      assert.equal(await used(guest.id), 0);
+      // Use savepoints because a rejected SQL statement aborts the current transaction.
+      const denied = async (fn, message) => {
+        await db.query("savepoint denied");
+        await assert.rejects(fn(), message);
+        await db.query("rollback to savepoint denied");
+      };
+      for (const actor of [owner.id, guest.id])
+        await denied(() => charge(actor, owner.id, ws), /Monthly quota reached/);
+      await charge(guest.id, guest.id, null);
+      assert.equal(await used(guest.id), 1);
+      assert.equal(await used(owner.id), 2);
+      for (const action of ["deactivate", "reactivate", "remove"]) {
+        await db.query("select manage_workspace_member($1,$2,$3)", [owner.id, grant, action]);
+        if (action !== "reactivate")
+          await denied(() => charge(guest.id, owner.id, ws), /Workspace unavailable/);
+      }
+    } finally {
+      await db.query("rollback");
+    }
+  }
+});

@@ -241,6 +241,12 @@ function Detail() {
                 "Member seats",
                 data.seats ? data.seats.used + " / " + (data.seats.limit ?? "unlimited") : "—",
               ],
+              [
+                "Sera questions this month",
+                data.seats
+                  ? data.seats.sera_used + " / " + (data.seats.sera_limit ?? "unlimited")
+                  : "—",
+              ],
               ["Active members", String(data.seats?.active ?? "—")],
               ["Pending invites", String(data.seats?.pending ?? "—")],
               ["Workspaces", data.workspaces.map((w) => w.name).join(", ")],

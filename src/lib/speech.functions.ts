@@ -6,6 +6,7 @@ import { z } from "zod";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 
 const Input = z.object({
+  ownerId: z.uuid().optional(),
   workspaceId: z.string().uuid().nullable().optional(),
   audio: z
     .string()
@@ -20,28 +21,31 @@ export const transcribeToEnglish = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((d: unknown) => Input.parse(d))
   .handler(async ({ data, context }) => {
-    const { reserveOperation, reserveQualityRetry } = await import("./operation.server");
+    const { allowanceAccount, reserveOperation, reserveQualityRetry } =
+      await import("./operation.server");
     const { AI_MODELS, AIProviderError, openAIRequest, responseText } =
       await import("./openai.server");
     const { logAiUsage } = await import("./ai-usage.server");
     try {
+      const owner = await allowanceAccount(context.userId, data.ownerId, data.workspaceId ?? null);
       const bytes = Uint8Array.from(atob(data.audio), (c) => c.charCodeAt(0));
       if (bytes.length > 5_000_000) return { error: "Recording is too large (5 MB maximum)." };
       const durationSeconds = speechWavDuration(bytes);
       const { cachedOperation } = await import("./ai-cache.server");
       return await cachedOperation(
-        context.userId,
+        owner,
         data.workspaceId ?? null,
         "speech",
         "speech-v6-acoustic-auto",
-        [data.audio],
+        [context.userId, data.audio],
         async () => {
           const reservation = await reserveOperation(
-            context.userId,
+            owner,
             data.workspaceId ?? null,
             "speech",
             1,
             0.004 + (durationSeconds / 60) * 0.0045,
+            context.userId,
           );
           let hints: string[] = [],
             lastOriginal = "",
@@ -59,7 +63,7 @@ export const transcribeToEnglish = createServerFn({ method: "POST" })
             try {
               if (attempt)
                 await reserveQualityRetry(
-                  context.userId,
+                  owner,
                   reservation,
                   0.004 + (durationSeconds / 60) * 0.0045,
                 );
@@ -90,7 +94,7 @@ export const transcribeToEnglish = createServerFn({ method: "POST" })
                   .filter((c) => /^[a-z]{2,3}(?:-[a-z]{2})?$/i.test(c));
                 if (original) lastOriginal = original;
                 await logAiUsage({
-                  userId: context.userId,
+                  userId: owner,
                   feature: "speak-transcribe",
                   promptVersion: attempt ? "speech-v2-recovery" : "speech-v2-primary",
                   model: AI_MODELS.speech,
@@ -108,7 +112,7 @@ export const transcribeToEnglish = createServerFn({ method: "POST" })
               }
               try {
                 const out = await responseText({
-                  userId: context.userId,
+                  userId: owner,
                   feature: "speak-translate",
                   workspaceId: data.workspaceId ?? null,
                   maxOutput: 4000,

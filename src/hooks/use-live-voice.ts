@@ -5,6 +5,7 @@ export function useLiveVoice(
   options: {
     getToken?: () => Promise<string | undefined>;
     propertyId?: string | null;
+    ownerId?: string | undefined;
     workspaceId?: string | null;
     onEvent?: (event: LiveEvent) => void | Promise<void>;
   } = {},
@@ -81,6 +82,7 @@ export function useLiveVoice(
       const url = new URL("/api/live", window.location.href);
       url.protocol = url.protocol === "https:" ? "wss:" : "ws:";
       if (latest.current.propertyId) url.searchParams.set("property", latest.current.propertyId);
+      if (latest.current.ownerId) url.searchParams.set("owner", latest.current.ownerId);
       if (latest.current.workspaceId) url.searchParams.set("workspace", latest.current.workspaceId);
       socket = new WebSocket(url, ["matrixkeep", `auth.${token}`]);
       worklet = new AudioWorkletNode(context, "pcm-capture");

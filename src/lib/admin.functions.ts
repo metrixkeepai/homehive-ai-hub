@@ -194,6 +194,8 @@ export const getSubscriber = createServerFn({ method: "GET" })
     return {
       profile,
       seats: usage?.data as {
+        sera_used: number;
+        sera_limit: number | null;
         used: number;
         limit: number | null;
         active: number;
