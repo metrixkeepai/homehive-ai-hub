@@ -4,14 +4,15 @@ appId: com.matrixkeep.app.staging
 - extendedWaitUntil:
     visible: "Open your workspace"
     timeout: 90000
-- tapOn: "Email"
-- inputText: "metrixkeepai+mobile-review-v1@gmail.com"
-- tapOn: "Password"
-- inputText: ${REVIEW_PASSWORD}
-- hideKeyboard
 - tapOn:
-    text: "Sign in"
-    optional: true
+    point: "50%,48%"
+- inputText: "metrixkeepai+mobile-review-v1@gmail.com"
+- tapOn: "Open your workspace"
+- tapOn:
+    point: "50%,58%"
+- inputText: ${REVIEW_PASSWORD}
+- tapOn: "Open your workspace"
+- tapOn: "Sign in"
 - extendedWaitUntil:
     visible: "Your workspace"
     timeout: 60000
