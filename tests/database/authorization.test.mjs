@@ -1144,6 +1144,14 @@ test("owner and accepted members share one Sera ledger, with scope changes and r
         )
       ).rows[0].id;
       await db.query("select accept_member_invitation($1,repeat('a',64))", [guest.id]);
+      const passport = await db.query(
+        "select save_workspace_passport($1,$2,$3,null,'QA service','QA provider','[]'::jsonb,null,'{}'::uuid[],null) as id",
+        [guest.id, owner.id, ws],
+      );
+      const record = await db.query("select user_id,created_by from home_items where id=$1", [
+        passport.rows[0].id,
+      ]);
+      assert.deepEqual(record.rows[0], { user_id: owner.id, created_by: guest.id });
       const charge = (actor, account, space) =>
         db.query("select reserve_workspace_operation($1,$2,$3,'sera',1,0)", [
           actor,

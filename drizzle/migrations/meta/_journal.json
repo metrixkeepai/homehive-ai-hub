@@ -470,6 +470,13 @@
       "when": 1796054500000,
       "tag": "0066_shared_account_usage",
       "breakpoints": true
+    },
+    {
+      "idx": 67,
+      "version": "7",
+      "when": 1796054600000,
+      "tag": "0067_member_passport_quota",
+      "breakpoints": true
     }
   ]
 }

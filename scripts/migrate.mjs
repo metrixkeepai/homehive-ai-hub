@@ -98,16 +98,18 @@ try {
     const prior = migrations.find((m) => m.folderMillis === 1795903000000);
     const target = migrations.find((m) => m.folderMillis === 1796054400000);
     const shared = migrations.find((m) => m.folderMillis === 1796054500000);
+    const passports = migrations.find((m) => m.folderMillis === 1796054600000);
     if (
+      !passports ||
       !shared ||
       !prior ||
       !target ||
-      ![prior, target, shared].some(
+      ![prior, target, shared, passports].some(
         (m) => m.folderMillis === Number(last?.created_at) && m.hash === last.hash,
       )
     )
       throw Error("Unexpected staging schema before membership");
-    migrations = [target, shared];
+    migrations = [target, shared, passports];
   }
   const db = drizzle(sql);
   await db.dialect.migrate(migrations, db.session, config);

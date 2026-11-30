@@ -14,12 +14,21 @@ export async function spendAccess(
   user: string,
   ws: string | null,
   key: string | null = "subscriptions",
+  account = user,
 ) {
-  if (!(await spendRollout(user))) throw Error("Subscription intelligence is unavailable.");
+  if (account !== user) {
+    const authorized = await spendDb.rpc("workspace_allowance_account", {
+      _actor: user,
+      _owner: account,
+      _workspace: ws,
+    });
+    if (authorized.error || authorized.data !== account) throw Error("Workspace unavailable.");
+  }
+  if (!(await spendRollout(account))) throw Error("Subscription intelligence is unavailable.");
   const [{ data: p, error }, owner] = await Promise.all([
-    spendDb.rpc("account_entitlements", { _user: user }),
+    spendDb.rpc("account_entitlements", { _user: account }),
     ws
-      ? spendDb.from("workspaces").select("id").eq("id", ws).eq("owner_id", user).maybeSingle()
+      ? spendDb.from("workspaces").select("id").eq("id", ws).eq("owner_id", account).maybeSingle()
       : Promise.resolve({ data: true, error: null }),
   ]);
   if (owner.error || !owner.data) throw Error("Workspace unavailable.");

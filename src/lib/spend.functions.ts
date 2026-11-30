@@ -2,7 +2,7 @@ import { createServerFn } from "@tanstack/react-start";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { z } from "zod";
 import { commitment, fieldsFor, fromFields, totals, type Commitment } from "./spend";
-const scope = z.object({ workspaceId: z.uuid().nullable() });
+const scope = z.object({ workspaceId: z.uuid().nullable(), ownerId: z.uuid().optional() });
 export const savePassport = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((d: unknown) =>
@@ -17,10 +17,12 @@ export const savePassport = createServerFn({ method: "POST" })
   )
   .handler(async ({ data, context }) => {
     const { spendDb, spendAccess } = await import("./spend.server");
-    await spendAccess(context.userId, data.workspaceId);
+    const owner = data.ownerId ?? context.userId;
+    await spendAccess(context.userId, data.workspaceId, "subscriptions", owner);
     const v = data.value;
-    const { data: id, error } = await spendDb.rpc("save_spend_passport", {
-      _user: context.userId,
+    const { data: id, error } = await spendDb.rpc("save_workspace_passport", {
+      _actor: context.userId,
+      _owner: owner,
       _workspace: data.workspaceId,
       _id: data.id ?? null,
       _title: v.product,
@@ -101,15 +103,17 @@ export const listPassports = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
   .inputValidator((d: unknown) => scope.parse(d))
   .handler(async ({ data, context }) => {
-    const { spendAccess, spendDb } = await import("./spend.server");
-    const ent = await spendAccess(context.userId, data.workspaceId);
+    const { spendAccess } = await import("./spend.server");
+    const owner = data.ownerId ?? context.userId;
+    const ent = await spendAccess(context.userId, data.workspaceId, "subscriptions", owner);
+    const reader: import("@supabase/supabase-js").SupabaseClient = context.supabase;
     const rows: { id: string; value: Commitment }[] = [];
     let last = "";
     for (;;) {
-      let q = spendDb
+      let q = reader
         .from("home_items")
         .select("id,fields")
-        .eq("user_id", context.userId)
+        .eq("user_id", owner)
         .eq("section", "subscriptions")
         .order("id")
         .limit(500);

@@ -39,8 +39,8 @@ export function usePassports() {
   const { current, email } = useStore();
   const on = useFeature(feature);
   return useQuery({
-    queryKey: ["spend", email, current.id],
-    queryFn: () => listPassports({ data: { workspaceId: current.id } }),
+    queryKey: ["spend", email, current.ownerId, current.id],
+    queryFn: () => listPassports({ data: { workspaceId: current.id, ownerId: current.ownerId } }),
     enabled: on,
   });
 }
@@ -107,6 +107,7 @@ function Editor({ draft, close }: { draft: Draft; close: () => void }) {
       return savePassport({
         data: {
           value: p.data,
+          ownerId: current.ownerId,
           workspaceId: current.id,
           ...(id ? { id } : {}),
           ...(draft.candidate ? { candidate: draft.candidate } : {}),
