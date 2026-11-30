@@ -20,5 +20,7 @@ assert_signin() {
 assert_signin "$out/ios-sign-in.png"
 xcrun simctl terminate "$udid" com.matrixkeep.app.staging
 xcrun simctl openurl "$udid" 'com.matrixkeep.app.staging://oauth/google?state=unmatched-qa-state-012345678901234567890&code=discarded'
+# iOS can ask for consent before opening an external app scheme. Exercise the actual system prompt.
+"$RUNNER_TEMP/maestro/bin/maestro" --device "$udid" test qa/mobile/ios-open-link.yaml
 assert_signin "$out/ios-unmatched-callback.png"
 xcrun simctl list devices booted > "$out/simulator.txt"

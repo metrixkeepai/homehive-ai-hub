@@ -104,6 +104,11 @@ jobs:
           ditto -xk native-app/MatrixKeep-Staging-Simulator.zip native-app/
           xcrun simctl bootstatus "$udid" -b
           xcrun simctl install "$udid" native-app/App.app
+          export SIMULATOR_UDID="$udid"
+          mkdir -p "$RUNNER_TEMP/callback-evidence"
+          bash mobile/scripts/sim-smoke.sh "$RUNNER_TEMP/callback-evidence" native-app/App.app
+          mkdir -p native-review-evidence
+          cp "$RUNNER_TEMP/callback-evidence/ios-unmatched-callback.png" native-review-evidence/callback.png
           bash qa/mobile/native-screens.sh
       - uses: actions/upload-artifact@v4
         if: always()

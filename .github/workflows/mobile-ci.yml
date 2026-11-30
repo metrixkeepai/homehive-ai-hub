@@ -19,6 +19,7 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       native: ${{ steps.paths.outputs.native }}
+      simulator: ${{ steps.paths.outputs.simulator }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -29,8 +30,13 @@ jobs:
           OLD: ${{ github.event.before }}
           CURRENT: ${{ github.event.pull_request.head.sha }}
         run: |
+          echo 'simulator=false' >> "$GITHUB_OUTPUT"
           if [[ "$OLD" =~ ^[a-f0-9]{40}$ ]] && git cat-file -e "$OLD^{commit}" &&
-            git diff --quiet "$OLD" "$CURRENT" -- ios android 'mobile/src' 'mobile/assets' 'mobile/*.ts' 'mobile/*.html' 'mobile/package*.json' 'mobile/scripts/build.mjs' 'mobile/scripts/verify-bundle.mjs' 'mobile/scripts/sim-smoke.sh' 'mobile/scripts/emulator-smoke.sh' 'mobile/scripts/recognize-screen.swift' 'mobile/scripts/ui-qa.mjs' 'src/lib' 'src/routes' 'bun.lock' 'package.json'; then
+            ! git diff --quiet "$OLD" "$CURRENT" -- mobile/scripts/sim-smoke.sh mobile/scripts/recognize-screen.swift qa/mobile/ios-open-link.yaml; then
+            echo 'simulator=true' >> "$GITHUB_OUTPUT"
+          fi
+          if [[ "$OLD" =~ ^[a-f0-9]{40}$ ]] && git cat-file -e "$OLD^{commit}" &&
+            git diff --quiet "$OLD" "$CURRENT" -- ios android 'mobile/src' 'mobile/assets' 'mobile/*.ts' 'mobile/*.html' 'mobile/package*.json' 'mobile/scripts/build.mjs' 'mobile/scripts/verify-bundle.mjs' 'mobile/scripts/emulator-smoke.sh' 'mobile/scripts/ui-qa.mjs' 'src/lib' 'src/routes' 'bun.lock' 'package.json'; then
             echo 'native=false' >> "$GITHUB_OUTPUT"
           else
             echo 'native=true' >> "$GITHUB_OUTPUT"
@@ -82,7 +88,7 @@ jobs:
           path: android/app/build/outputs/apk/staging/debug/
   ios:
     needs: scope
-    if: needs.scope.outputs.native == 'true'
+    if: needs.scope.outputs.native == 'true' || needs.scope.outputs.simulator == 'true'
     runs-on: macos-26
     timeout-minutes: 45
     env:
@@ -114,6 +120,11 @@ jobs:
           git rev-parse HEAD > ios-evidence/source-sha.txt
           xcodebuild -version > ios-evidence/toolchain.txt
           shasum -a 256 ios-evidence/*.zip > ios-evidence/SHA256SUMS
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - run: bash qa/mobile/install-driver.sh
       - name: Boot simulator, launch app and exercise callback
         run: bash mobile/scripts/sim-smoke.sh ios-evidence "$RUNNER_TEMP/matrixkeep/Build/Products/Debug-iphonesimulator/App.app"
       - uses: actions/upload-artifact@v4
