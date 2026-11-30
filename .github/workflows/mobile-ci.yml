@@ -114,7 +114,7 @@ jobs:
       - run: |
           xcodebuild -version
           xcodebuild -showsdks
-          xcodebuild -project ios/App/App.xcodeproj -scheme 'MatrixKeep Staging' -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' -derivedDataPath "$RUNNER_TEMP/matrixkeep" CODE_SIGNING_ALLOWED=NO build
+          bash mobile/scripts/build-staging-simulator.sh "$RUNNER_TEMP/matrixkeep"
           mkdir -p ios-evidence
           ditto -c -k --keepParent "$RUNNER_TEMP/matrixkeep/Build/Products/Debug-iphonesimulator/App.app" ios-evidence/MatrixKeep-Staging-Simulator.zip
           git rev-parse HEAD > ios-evidence/source-sha.txt

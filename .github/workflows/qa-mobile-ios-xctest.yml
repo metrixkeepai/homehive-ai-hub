@@ -26,12 +26,7 @@ jobs:
           bun install --frozen-lockfile --ignore-scripts
           npm ci --prefix mobile --legacy-peer-deps
           (cd mobile && npm run build && node scripts/verify-bundle.mjs && npx cap sync ios)
-          python3 - "$RUNNER_TEMP/simulator.plist" <<'PYLIST'
-          import plistlib,sys
-          app="com.matrixkeep.app.staging"
-          with open(sys.argv[1],"wb") as f: plistlib.dump({"application-identifier":app,"keychain-access-groups":[app]},f)
-          PYLIST
-          xcodebuild -project ios/App/App.xcodeproj -scheme 'MatrixKeep Staging' -configuration Debug -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' -derivedDataPath "$RUNNER_TEMP/mobile" CODE_SIGN_IDENTITY=- CODE_SIGN_ENTITLEMENTS="$RUNNER_TEMP/simulator.plist" CODE_SIGNING_ALLOWED=YES build > "$RUNNER_TEMP/build.log" || { tail -40 "$RUNNER_TEMP/build.log"; exit 1; }
+          bash mobile/scripts/build-staging-simulator.sh "$RUNNER_TEMP/mobile" > "$RUNNER_TEMP/build.log" || { tail -40 "$RUNNER_TEMP/build.log"; exit 1; }
           mkdir package
           cd package
           app="$RUNNER_TEMP/mobile/Build/Products/Debug-iphonesimulator/App.app"

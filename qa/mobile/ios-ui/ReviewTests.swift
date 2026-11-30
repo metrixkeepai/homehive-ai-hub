@@ -50,15 +50,23 @@ final class ReviewTests: XCTestCase {
         named("Open your workspace").tap()
         named("Sign in").tap()
         try capture("home", "Passport snapshot")
-        named("Add").tap()
-        try capture("add-anything", "Scan receipt")
-        named("Passports").tap()
-        try assertScreen("Cedar House")
-        named("Cedar House").tap()
-        try capture("property-passport", "Record details")
         app.terminate()
         app.launch()
         try assertScreen("Passport snapshot")
+        named("Add").tap()
+        try capture("add-anything", "Scan receipt")
+        named("Passports").tap()
+        let search = app.webViews.searchFields.firstMatch
+        if search.waitForExistence(timeout: 3) {
+            search.tap()
+            search.typeText("Cedar House")
+            named("Your records").tap()
+        }
+        let row = app.webViews.buttons.matching(NSPredicate(format: "label CONTAINS[c] %@", "Cedar House")).firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: 15), "Missing screen: Cedar House")
+        for _ in 0..<4 where !row.isHittable { app.swipeUp() }
+        row.tap()
+        try capture("property-passport", "Record details")
         named("Sera").tap()
         try capture("sera", "Ask Sera")
     }
