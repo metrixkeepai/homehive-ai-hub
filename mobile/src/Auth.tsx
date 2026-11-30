@@ -2,7 +2,8 @@ import { capabilities } from "./capabilities";
 import { markAuth, authOrigin, googleLogin } from "./auth-native";
 import { useState, useEffect } from "react";
 import { db } from "./session";
-import { House, LockKeyhole } from "lucide-react";
+import brand from "../assets/icon.svg?url";
+import { LockKeyhole } from "lucide-react";
 export function Auth({ recovery = false, onDone }: { recovery?: boolean; onDone?: () => void }) {
   const [mode, setMode] = useState<"login" | "reset" | "signup">("login"),
     [email, setEmail] = useState(""),
@@ -19,9 +20,7 @@ export function Auth({ recovery = false, onDone }: { recovery?: boolean; onDone?
   }, []);
   return (
     <main className="auth">
-      <div className="brand-mark">
-        <House />
-      </div>
+      <img className="brand-mark" src={brand} alt="" width="54" height="54" />
       <p className="wordmark">MatrixKeep</p>
       <h1>
         {recovery

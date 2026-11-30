@@ -15,6 +15,7 @@ export type Proposal = {
   title: string;
   subtitle: string;
   fields: { label: string; value: string }[];
+  relates_to?: string;
 };
 const columns = "id,section,title,subtitle,fields,created_at,property_id,workspace_id";
 export function fields(raw: unknown): [string, string][] {
@@ -47,7 +48,9 @@ export async function loadEntries(user: string, ws: string | null): Promise<Entr
 export async function saveRecord(
   user: string,
   ws: string | null,
-  row: Pick<Entry, "id" | "section" | "title" | "subtitle" | "fields">,
+  row: Pick<Entry, "id" | "section" | "title" | "subtitle" | "fields"> & {
+    property_id?: string | null;
+  },
   create: boolean,
 ) {
   if (!recordSection(row.section) || !row.title.trim())
@@ -61,7 +64,14 @@ export async function saveRecord(
     // The certified home_items_capacity trigger resolves entitlements and enforces limits atomically.
     const saved = await db
       .from("home_items")
-      .insert({ ...body, user_id: user, id: row.id, section: row.section, workspace_id: ws })
+      .insert({
+        ...body,
+        user_id: user,
+        id: row.id,
+        section: row.section,
+        property_id: row.property_id ?? null,
+        workspace_id: ws,
+      })
       .select("id")
       .single();
     if (!saved.error) return;

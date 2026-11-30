@@ -477,3 +477,20 @@ progress {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
+
+.auth form .primary {
+  width: 100%;
+  justify-content: center;
+  margin: 0.7rem 0 0.3rem;
+}
+.auth > button {
+  margin: 0.35rem 0.3rem 0.2rem 0;
+}
+.auth .brand-mark {
+  overflow: hidden;
+}
+@media (max-height: 650px) {
+  .auth {
+    padding-top: calc(28px + env(safe-area-inset-top));
+  }
+}

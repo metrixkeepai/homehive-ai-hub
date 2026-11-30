@@ -186,12 +186,7 @@ export function Account({
                     "unregister_mobile_push" as never,
                     { p_token: token } as never,
                   );
-                  if (error) {
-                    setErr(
-                      "Reconnect to remove this device from push delivery before signing out.",
-                    );
-                    return;
-                  }
+                  if (error) setErr("Device reminders could not be removed on the server.");
                   await PushNotifications.unregister().catch(() => {});
                   await vault.removeItem("push-" + user);
                 }

@@ -42,7 +42,8 @@ export const db = createClient<Database>(environment.supabase, environment.key, 
   },
   global: {
     fetch: (input, init) => {
-      const headers = new Headers(init?.headers);
+      const headers = new Headers(input instanceof Request ? input.headers : undefined);
+      new Headers(init?.headers).forEach((v, k) => headers.set(k, v));
       if (
         headers.get("Authorization") === "Bearer " + environment.key &&
         environment.key.startsWith("sb_publishable_")

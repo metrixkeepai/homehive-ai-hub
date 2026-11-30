@@ -34,6 +34,7 @@ import {
 import { db, vault, verifyDevice, environment } from "./session";
 import { loadEntries, type Entry } from "./data";
 import { modules, records, recordLink } from "./manifest.mjs";
+import { ManualEntry } from "./ManualEntry";
 import { Auth } from "./Auth";
 import { Capture, type Mode } from "./Capture";
 import { Passport } from "./Passports";
@@ -435,11 +436,24 @@ function Board({
                 ),
                 "No matching records.",
               )}
-              <button onClick={() => go("add")}>
-                <Plus /> Add a record
+              <button onClick={() => setTab("create")}>
+                <Plus /> Create a record
               </button>
             </section>
           ))}
+        {tab === "create" && (
+          <ManualEntry
+            initial={section}
+            rows={rows}
+            user={user}
+            ws={workspace}
+            cancel={() => go("passports")}
+            done={() => {
+              reload();
+              go("passports");
+            }}
+          />
+        )}
         {tab === "add" && (
           <Capture
             initial={mode}

@@ -1,9 +1,11 @@
+import { finishCapture } from "./evidence";
 import { readDraft, saveDraft } from "./drafts";
 import { App } from "@capacitor/app";
 import { useEffect, useRef, useState } from "react";
 import {
   Camera,
   Images,
+  Mail,
   ScanLine,
   FileUp,
   Mic,
@@ -30,9 +32,10 @@ export const modes = [
   "Scan receipt",
   "Upload document",
   "Speak",
+  "Import email",
 ] as const;
 export type Mode = (typeof modes)[number];
-const icons = [Camera, DoorOpen, ScanLine, FileUp, Mic];
+const icons = [Camera, DoorOpen, ScanLine, FileUp, Mic, Mail];
 type Review = Proposal & { id: string; keep: boolean; saved: boolean };
 export function Capture({
   user,
@@ -200,6 +203,13 @@ export function Capture({
       await saveRecord(user, ws, { ...r, fields: r.fields.map((f) => [f.label, f.value]) }, true);
       setReview((prev) => prev.map((x) => (x.id === r.id ? { ...x, saved: true } : x)));
     }
+    await finishCapture(
+      user,
+      ws,
+      review.filter((x) => x.keep),
+      media,
+      mode,
+    );
     discarded.current = true;
     await saveDraft(user, ws, null);
     await feedback();
@@ -236,7 +246,16 @@ export function Capture({
         <h2>{review.length ? "Review records" : mode}</h2>
         {!review.length && (
           <>
-            {mode === "Speak" ? (
+            {mode === "Import email" ? (
+              <label>
+                Order confirmation or e-receipt
+                <textarea
+                  value={original}
+                  maxLength={16000}
+                  onChange={(e) => setOriginal(e.target.value)}
+                />
+              </label>
+            ) : mode === "Speak" ? (
               <>
                 <p>Describe your item in your own language.</p>
                 {recording ? (
@@ -427,7 +446,7 @@ export function Capture({
           <div className="actions">
             <button
               className="primary"
-              disabled={!!busy || !review.some((x) => x.keep && !x.saved)}
+              disabled={!!busy || !review.some((x) => x.keep)}
               onClick={() => task("Saving records", save)}
             >
               <Check /> Save selected

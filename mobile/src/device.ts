@@ -15,7 +15,7 @@ function base64(bytes: Uint8Array) {
     value += String.fromCharCode(...bytes.subarray(at, at + 32768));
   return btoa(value);
 }
-async function jpeg(url: string): Promise<Media> {
+async function jpeg(url: string, frame = false): Promise<Media> {
   const img = new Image();
   img.src = url;
   await img.decode();
@@ -28,7 +28,15 @@ async function jpeg(url: string): Promise<Media> {
   ctx.fillStyle = "#fff";
   ctx.fillRect(0, 0, canvas.width, canvas.height);
   ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
-  const encoded = canvas.toDataURL("image/jpeg", 0.84);
+  let encoded = canvas.toDataURL("image/jpeg", 0.84);
+  while (frame && encoded.length > 1450000 && canvas.width > 320 && canvas.height > 320) {
+    canvas.width = Math.floor(canvas.width * 0.8);
+    canvas.height = Math.floor(canvas.height * 0.8);
+    ctx.fillStyle = "#fff";
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+    encoded = canvas.toDataURL("image/jpeg", 0.8);
+  }
   if (encoded.length > (limit * 4) / 3) throw Error("This image is too large. Crop and retry.");
   return { url: encoded, name: "capture.jpg" };
 }
@@ -53,7 +61,7 @@ export async function photograph(gallery: boolean, multiple = false): Promise<Me
   const out = [];
   for (const image of result) {
     const path = image.webPath || (image.uri && Capacitor.convertFileSrc(image.uri));
-    if (path) out.push(await jpeg(path));
+    if (path) out.push(await jpeg(path, multiple));
   }
   return out;
 }

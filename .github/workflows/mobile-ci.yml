@@ -13,7 +13,7 @@ permissions:
   contents: read
 concurrency:
   group: mobile-verification-${{ github.event.pull_request.number }}
-  cancel-in-progress: true
+  cancel-in-progress: false
 jobs:
   android:
     runs-on: ubuntu-latest
@@ -22,6 +22,8 @@ jobs:
       MOBILE_ENV: staging
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
@@ -38,6 +40,14 @@ jobs:
       - run: npm run lint --prefix mobile && npm run typecheck --prefix mobile && npm test --prefix mobile
       - run: npm run build && node scripts/verify-bundle.mjs && npx cap sync android
         working-directory: mobile
+      - name: Verify the isolated API and accessible mobile journeys
+        run: |
+          node mobile/scripts/api-smoke.mjs
+          CHROMIUM_PATH="$(command -v google-chrome)" node mobile/scripts/ui-qa.mjs
+      - uses: actions/upload-artifact@v4
+        with:
+          name: matrixkeep-mobile-accessibility
+          path: mobile-ui-evidence/
       - run: ./gradlew :app:testStagingDebugUnitTest :app:assembleStagingDebug --console=plain
         working-directory: android
       - run: |
@@ -55,6 +65,8 @@ jobs:
       MOBILE_ENV: staging
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
@@ -86,6 +98,8 @@ jobs:
     timeout-minutes: 35
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
       - uses: actions/download-artifact@v4
         with:
           name: matrixkeep-staging-android
@@ -107,3 +121,52 @@ jobs:
         with:
           name: matrixkeep-staging-android-emulator
           path: android-evidence/
+
+  unsigned-candidates:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-26]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    env:
+      MOBILE_ENV: candidate
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: '1.4.3'
+      - run: bun install --frozen-lockfile --ignore-scripts && npm ci --prefix mobile --legacy-peer-deps
+      - run: npm run build && node scripts/verify-bundle.mjs && npx cap sync
+        working-directory: mobile
+      - uses: actions/setup-java@v4
+        if: runner.os == 'Linux'
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Assemble unsigned Play bundle
+        if: runner.os == 'Linux'
+        run: |
+          mkdir unsigned
+          (cd android && ./gradlew :app:bundleCandidateRelease)
+          cp android/app/build/outputs/bundle/candidateRelease/*.aab unsigned/
+          sha256sum unsigned/*.aab > unsigned/SHA256SUMS
+          (cd android && ./gradlew --version) > unsigned/toolchain.txt
+      - name: Archive unsigned iOS device candidate
+        if: runner.os == 'macOS'
+        run: |
+          mkdir unsigned
+          xcodebuild -project ios/App/App.xcodeproj -scheme MatrixKeep -destination 'generic/platform=iOS' -archivePath "$RUNNER_TEMP/MatrixKeep.xcarchive" CODE_SIGNING_ALLOWED=NO archive
+          ditto -c -k --keepParent "$RUNNER_TEMP/MatrixKeep.xcarchive" unsigned/MatrixKeep-unsigned.xcarchive.zip
+          shasum -a 256 unsigned/*.zip > unsigned/SHA256SUMS
+          xcodebuild -version > unsigned/toolchain.txt
+      - run: git rev-parse HEAD > unsigned/source-sha.txt && node -v >> unsigned/toolchain.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: matrixkeep-unsigned-candidate-${{ runner.os }}
+          path: unsigned/
