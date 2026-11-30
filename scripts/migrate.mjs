@@ -97,15 +97,17 @@ try {
       await sql`select created_at,hash from drizzle.__drizzle_migrations order by created_at desc limit 1`;
     const prior = migrations.find((m) => m.folderMillis === 1795903000000);
     const target = migrations.find((m) => m.folderMillis === 1796054400000);
+    const shared = migrations.find((m) => m.folderMillis === 1796054500000);
     if (
+      !shared ||
       !prior ||
       !target ||
-      ![prior, target].some(
+      ![prior, target, shared].some(
         (m) => m.folderMillis === Number(last?.created_at) && m.hash === last.hash,
       )
     )
       throw Error("Unexpected staging schema before membership");
-    migrations = [target];
+    migrations = [target, shared];
   }
   const db = drizzle(sql);
   await db.dialect.migrate(migrations, db.session, config);

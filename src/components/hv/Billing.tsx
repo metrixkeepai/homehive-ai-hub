@@ -99,6 +99,8 @@ export function BillingPage() {
       ["Connected apps", spend.data.apps, spend.data.appLimit ?? Infinity],
     );
   if (seats.data)
+    meters.push(["Sera questions", seats.data.sera_used, seats.data.sera_limit ?? Infinity]);
+  if (seats.data)
     meters.splice(2, 0, [
       biz ? "Users" : "Household members",
       seats.data.used,
@@ -111,6 +113,12 @@ export function BillingPage() {
         <p>
           {current.name} · {current.plan}
         </p>
+        {seats.data && (
+          <p>
+            Sera questions this month · {seats.data.sera_used} /{" "}
+            {seats.data.sera_limit ?? "unlimited"}
+          </p>
+        )}
         <p>Billing is managed by your workspace owner.</p>
         <p>
           {seats.data
