@@ -148,16 +148,14 @@ export function Evidence({
         toast.error(`Couldn't upload ${f.name}`);
         continue;
       }
-      const { error: metadataError } = await supabase
-        .from("evidence_files")
-        .insert({
-          user_id: current.ownerId ?? u.user.id,
-          item_id: itemId,
-          path,
-          name: f.name,
-          mime: f.type,
-          size: f.size,
-        });
+      const { error: metadataError } = await supabase.from("evidence_files").insert({
+        user_id: current.ownerId ?? u.user.id,
+        item_id: itemId,
+        path,
+        name: f.name,
+        mime: f.type,
+        size: f.size,
+      });
       if (metadataError) {
         await supabase.storage.from("evidence").remove([path]);
         toast.error(`Couldn't save ${f.name}`);
