@@ -119,17 +119,12 @@ export function BillingPage() {
             {seats.data.sera_limit ?? "unlimited"}
           </p>
         )}
-        {spend.data && (
-          <>
-            <p>
-              Connected apps · {spend.data.apps} / {spend.data.appLimit ?? "unlimited"}
-            </p>
-            <p>
-              Subscriptions · {spend.data.subscriptions} /{" "}
-              {spend.data.subscriptionLimit ?? "unlimited"}
-            </p>
-          </>
-        )}
+        {Object.entries(seats.data?.meters ?? {}).map(([key, m]) => (
+          <p key={key}>
+            {key.replaceAll("_", " ")} · {m.used.toLocaleString("en-GB")} /{" "}
+            {m.limit?.toLocaleString("en-GB") ?? "unlimited"} {m.unit === "bytes" ? "bytes" : ""}
+          </p>
+        ))}
         <p>Billing is managed by your workspace owner.</p>
         <p>
           {seats.data

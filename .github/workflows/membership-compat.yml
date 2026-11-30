@@ -54,3 +54,21 @@ jobs:
           name: membership-staging-release
           path: membership-release.json
           if-no-files-found: error
+  owner-browser:
+    needs: staging
+    runs-on: ubuntu-latest
+    environment: staging
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: '1.4.3'
+      - run: bun install --frozen-lockfile --ignore-scripts && bun x playwright install --with-deps chromium
+      - name: Exercise staging membership as both workspace owners
+        env:
+          INDIVIDUAL_PASSWORD: ${{ secrets.CAPTURE_QA_INDIVIDUAL_PASSWORD }}
+          BUSINESS_PASSWORD: ${{ secrets.CAPTURE_QA_BUSINESS_PASSWORD }}
+        run: node scripts/membership-owner-browser-qa.mjs

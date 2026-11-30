@@ -235,6 +235,7 @@ export const memberUsage = createServerFn({ method: "GET" })
     const result = await db.rpc("membership_usage", { _owner: owner });
     if (result.error) throw Error("Seat usage unavailable.");
     return result.data as {
+      meters: Record<string, { used: number; limit: number | null; unit: string | null }>;
       sera_used: number;
       sera_limit: number | null;
       used: number;
