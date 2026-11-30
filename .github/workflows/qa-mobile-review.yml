@@ -6,14 +6,14 @@ on:
 permissions:
   contents: read
   actions: read
-concurrency:
-  group: matrixkeep-mobile-review-workspace
-  cancel-in-progress: false
 jobs:
   account:
     if: github.repository == 'metrixkeepai/homehive-ai-hub' && github.ref == 'refs/heads/feature/matrixkeep-mobile'
     runs-on: ubuntu-latest
     environment: staging
+    concurrency:
+      group: mobile-staging-review-account
+      cancel-in-progress: false
     timeout-minutes: 12
     steps:
       - uses: actions/checkout@v4
@@ -36,14 +36,17 @@ jobs:
       matrix:
         include:
           - {os: ubuntu-latest, platform: android, artifact: matrixkeep-staging-android}
-          - {os: macos-26, platform: ios, artifact: matrixkeep-staging-ios-simulator}
+          - {os: macos-26, platform: ios, artifact: matrixkeep-keychain-staging-ios-simulator}
     runs-on: ${{ matrix.os }}
     environment: staging
+    concurrency:
+      group: matrixkeep-mobile-review-${{ matrix.platform }}
+      cancel-in-progress: false
     timeout-minutes: 45
     env:
       # These immutable staging packages are the same ones handed to QA.
-      SOURCE_RUN: '46330123299'
-      SOURCE_SHA: '23d8f8e2ecd83fa0ec5a9f22708d9558594385dc'
+      SOURCE_RUN: ${{ matrix.platform == 'ios' && '46337747077' || '46330123299' }}
+      SOURCE_SHA: ${{ matrix.platform == 'ios' && 'a6026f6f2c8a92d158b5a4a476cd22ce5237e3c7' || '23d8f8e2ecd83fa0ec5a9f22708d9558594385dc' }}
     steps:
       - uses: actions/checkout@v4
       - name: Wait for the exact staging artifact
