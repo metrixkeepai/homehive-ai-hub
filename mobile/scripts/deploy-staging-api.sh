@@ -7,11 +7,11 @@ service=matrixkeep-staging-mobile-api
 scope=(--project="$project" --region="$region")
 origin="https://$service-893477687403.$region.run.app"
 repo="$region-docker.pkg.dev/$project/matrixkeep-mobile/mobile-api"
-gcloud auth configure-docker "$region-docker.pkg.dev" --quiet
-docker build --target runtime -t "$repo:$GITHUB_SHA" .
-docker push "$repo:$GITHUB_SHA"
-digest=$(gcloud artifacts docker images describe "$repo:$GITHUB_SHA" --project="$project" --format='value(image_summary.digest)')
-[[ $digest =~ ^sha256:[0-9a-f]{64}$ ]]
+mkdir -p "${MOBILE_EVIDENCE_DIR:?}"
+receipt="$MOBILE_EVIDENCE_DIR/cloud-build.json"
+bash mobile/scripts/build-staging-api.sh "$receipt"
+image=$(jq -er .image "$receipt")
+[[ $image == "$repo@sha256:"* ]]
 bindings=()
 for name in SUPABASE_URL SUPABASE_PUBLISHABLE_KEY SUPABASE_SERVICE_ROLE_KEY OPENAI_API_KEY APP_USER_CONNECTION_KEY_SECRET GOOGLE_CONNECTOR_CLIENT_ID GOOGLE_CONNECTOR_CLIENT_SECRET MICROSOFT_CONNECTOR_CLIENT_ID MICROSOFT_CONNECTOR_CLIENT_SECRET; do
   version=$(gcloud secrets versions list "$name" --project="$project" --filter='state=ENABLED' --sort-by='~createTime' --limit=1 --format='value(name)' | sed 's|.*/||')
@@ -32,10 +32,10 @@ if [[ ${1:-} == bootstrap ]]; then
  [[ ${GITHUB_ACTIONS:-false} != true ]]
  bootstrap=true
 fi
-gcloud run deploy "$service" "${scope[@]}" --image="$repo@$digest" --command=node --args=server/mobile.mjs \
+gcloud run deploy "$service" "${scope[@]}" --image="$image" --command=node --args=server/mobile.mjs \
   --service-account="matrixkeep-mobile-runtime@$project.iam.gserviceaccount.com" --set-secrets="$(IFS=,; echo "${bindings[*]}")" \
   --set-env-vars="^@^$flags" --min=0 --max=2 --memory=512Mi --cpu=1 --timeout=120 --quiet
-if [[ $bootstrap == true ]]; then exit 0; fi
-curl --fail --silent "$origin/health/ready" | jq -e --arg sha "$GITHUB_SHA" '.status=="ok" and .source==$sha'
-[[ $(curl --silent --output /dev/null --write-out '%{http_code}' -X POST "$origin/api/mobile/v1/askSera") == 401 ]]
-[[ $(curl --silent --output /dev/null --write-out '%{http_code}' "$origin/app") == 404 ]]
+# The administrator installs the invoker policy after first creation. The bootstrap then runs this same verification.
+if [[ $bootstrap == false ]]; then
+  bash mobile/scripts/verify-staging-api.sh "$receipt" "$MOBILE_EVIDENCE_DIR/mobile-staging-release.json"
+fi

@@ -1,0 +1,53 @@
+appId: com.matrixkeep.app.staging
+---
+- launchApp
+- extendedWaitUntil:
+    visible: "Open your workspace"
+    timeout: 90000
+- tapOn: "Email"
+- inputText: "metrixkeepai+mobile-review-v1@gmail.com"
+- tapOn: "Password"
+- inputText: ${REVIEW_PASSWORD}
+- hideKeyboard
+- tapOn:
+    text: "Sign in"
+    optional: true
+- extendedWaitUntil:
+    visible: "Your workspace"
+    timeout: 60000
+- assertVisible: "Passport snapshot"
+- assertVisible: ".*Dishwasher warranty.*"
+- takeScreenshot: home
+- tapOn: "Add"
+- assertVisible: "Add anything"
+- takeScreenshot: add-anything
+- tapOn: "Passports"
+- scrollUntilVisible:
+    element: { text: ".*Cedar House.*" }
+    direction: DOWN
+- tapOn: ".*Cedar House.*"
+- assertVisible: "Record details"
+- takeScreenshot: property-passport
+- tapOn: "Activity"
+- scrollUntilVisible:
+    element: { text: ".*Everyday dishwasher.*" }
+    direction: DOWN
+- tapOn: ".*Everyday dishwasher.*"
+- assertVisible: "Record details"
+- takeScreenshot: asset-passport
+- scrollUntilVisible:
+    element: { text: "Share passport|Share or save to Files" }
+    direction: DOWN
+- tapOn: "Share passport|Share or save to Files"
+- takeScreenshot: digital-passport-share
+- stopApp
+- launchApp
+- extendedWaitUntil:
+    visible: "Your workspace"
+    timeout: 30000
+- tapOn: ".*Dishwasher warranty.*"
+- assertVisible: "Record details"
+- takeScreenshot: warranty-passport
+- tapOn: "Sera"
+- assertVisible: "Ask Sera"
+- takeScreenshot: sera

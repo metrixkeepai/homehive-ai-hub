@@ -120,18 +120,16 @@ for (const [section, title, subtitle, fields] of records) {
     .maybeSingle();
   if (lookup) throw Error("Could not check review workspace: " + lookup.code);
   if (!existing) {
-    const { error } = await db
-      .from("home_items")
-      .insert({
-        id: recordId,
-        section,
-        title,
-        subtitle,
-        fields,
-        user_id: user,
-        workspace_id: null,
-        property_id: section === "my-home" ? null : uuid("Cedar House"),
-      });
+    const { error } = await db.from("home_items").insert({
+      id: recordId,
+      section,
+      title,
+      subtitle,
+      fields,
+      user_id: user,
+      workspace_id: null,
+      property_id: section === "my-home" ? null : uuid("Cedar House"),
+    });
     if (error) throw Error("Sample " + section + " could not be saved: " + error.code);
   }
 }

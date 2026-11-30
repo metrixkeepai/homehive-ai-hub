@@ -13,9 +13,31 @@ permissions:
   contents: read
 concurrency:
   group: mobile-verification-${{ github.event.pull_request.number }}
-  cancel-in-progress: true
+  cancel-in-progress: false
 jobs:
+  scope:
+    runs-on: ubuntu-latest
+    outputs:
+      native: ${{ steps.paths.outputs.native }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0
+      - id: paths
+        env:
+          OLD: ${{ github.event.before }}
+          CURRENT: ${{ github.event.pull_request.head.sha }}
+        run: |
+          if [[ "$OLD" =~ ^[a-f0-9]{40}$ ]] && git cat-file -e "$OLD^{commit}" &&
+            git diff --quiet "$OLD" "$CURRENT" -- ios android 'mobile/src' 'mobile/assets' 'mobile/*.ts' 'mobile/*.html' 'mobile/package*.json' 'mobile/scripts/build.mjs' 'mobile/scripts/verify-bundle.mjs' 'mobile/scripts/sim-smoke.sh' 'mobile/scripts/emulator-smoke.sh' 'mobile/scripts/recognize-screen.swift' 'mobile/scripts/ui-qa.mjs' 'src/lib' 'src/routes' 'bun.lock' 'package.json'; then
+            echo 'native=false' >> "$GITHUB_OUTPUT"
+          else
+            echo 'native=true' >> "$GITHUB_OUTPUT"
+          fi
   android:
+    needs: scope
+    if: needs.scope.outputs.native == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 45
     env:
@@ -59,6 +81,8 @@ jobs:
           name: matrixkeep-staging-android
           path: android/app/build/outputs/apk/staging/debug/
   ios:
+    needs: scope
+    if: needs.scope.outputs.native == 'true'
     runs-on: macos-26
     timeout-minutes: 45
     env:
@@ -129,6 +153,8 @@ jobs:
           path: android-evidence/
 
   unsigned-candidates:
+    needs: scope
+    if: needs.scope.outputs.native == 'true'
     strategy:
       fail-fast: false
       matrix:

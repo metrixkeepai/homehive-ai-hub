@@ -1,0 +1,29 @@
+# Cloud Build fetches only public Git source. The submitter uploads no workspace or credentials.
+steps:
+  - id: checkout-mobile
+    name: gcr.io/cloud-builders/git
+    entrypoint: bash
+    args:
+      - -euc
+      - |
+        git init -q
+        git remote add origin https://github.com/metrixkeepai/homehive-ai-hub.git
+        git fetch --no-tags --filter=blob:none origin refs/heads/feature/matrixkeep-mobile:refs/remotes/origin/mobile
+        git merge-base --is-ancestor 06fec6cfd2dc4bb8ec408b6ad086d4d31957d049 "${_SOURCE_SHA}"
+        git merge-base --is-ancestor "${_SOURCE_SHA}" refs/remotes/origin/mobile
+        git checkout -q --detach "${_SOURCE_SHA}"
+        test "$(git rev-parse HEAD)" = "${_SOURCE_SHA}"
+  - id: build-mobile-runtime
+    name: gcr.io/cloud-builders/docker
+    args:
+      - build
+      - --target=runtime
+      - --platform=linux/amd64
+      - --label=org.opencontainers.image.revision=${_SOURCE_SHA}
+      - --tag=europe-west2-docker.pkg.dev/matrixkeep-staging/matrixkeep-mobile/mobile-api:${_SOURCE_SHA}-$BUILD_ID
+      - .
+images:
+  - europe-west2-docker.pkg.dev/matrixkeep-staging/matrixkeep-mobile/mobile-api:${_SOURCE_SHA}-$BUILD_ID
+options:
+  logging: CLOUD_LOGGING_ONLY
+timeout: 1500s
