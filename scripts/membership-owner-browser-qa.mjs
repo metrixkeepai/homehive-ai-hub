@@ -3,7 +3,7 @@ import { chromium } from "playwright";
 
 assert.equal(process.env.GITHUB_REF, "refs/heads/staging/membership-compatibility");
 const origin = "https://matrixkeep-staging-web-893477687403.europe-west2.run.app";
-const recipient = "metrixkeepai+emailqa20261126@gmail.com";
+const recipient = "metrixkeepai+membership-qa-nov30@gmail.com";
 const browser = await chromium.launch();
 try {
   for (const audience of ["individual", "business"]) {

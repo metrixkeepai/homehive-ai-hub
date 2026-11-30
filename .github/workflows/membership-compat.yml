@@ -55,6 +55,9 @@ jobs:
           path: membership-release.json
           if-no-files-found: error
   owner-browser:
+    permissions:
+      contents: read
+      id-token: write
     needs: staging
     runs-on: ubuntu-latest
     environment: staging
@@ -72,3 +75,11 @@ jobs:
           INDIVIDUAL_PASSWORD: ${{ secrets.CAPTURE_QA_INDIVIDUAL_PASSWORD }}
           BUSINESS_PASSWORD: ${{ secrets.CAPTURE_QA_BUSINESS_PASSWORD }}
         run: node scripts/membership-owner-browser-qa.mjs
+
+      - uses: google-github-actions/auth@v3
+        with:
+          workload_identity_provider: projects/893477687403/locations/global/workloadIdentityPools/matrixkeep-membership/providers/github-feature
+          service_account: matrixkeep-membership-deploy@matrixkeep-staging.iam.gserviceaccount.com
+      - uses: google-github-actions/setup-gcloud@v3
+      - name: Deliver the new-recipient test invitation to the controlled staging mailbox
+        run: bash deploy/membership-qa-delivery.sh
