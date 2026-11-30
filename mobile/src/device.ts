@@ -1,5 +1,5 @@
 import { Camera, MediaTypeSelection } from "@capacitor/camera";
-import { Capacitor } from "@capacitor/core";
+import { Capacitor, registerPlugin } from "@capacitor/core";
 import { FilePicker } from "@capawesome/capacitor-file-picker";
 import { Filesystem, Directory, Encoding } from "@capacitor/filesystem";
 import { Share } from "@capacitor/share";
@@ -115,7 +115,24 @@ export async function endSpeech() {
     if (result.uri) await Filesystem.deleteFile({ path: result.uri }).catch(() => {});
   }
 }
-export async function shareFile(name: string, data: string, binary = false) {
+const passportFiles = registerPlugin<{
+  save(o: { name: string; type: string; data: string }): Promise<void>;
+}>("PassportFiles");
+export const hasAndroidFileSave = Capacitor.getPlatform() === "android";
+export async function shareFile(name: string, data: string, binary = false, save = false) {
+  if (save && hasAndroidFileSave) {
+    const type = name.endsWith(".pdf")
+      ? "application/pdf"
+      : name.endsWith(".doc")
+        ? "application/msword"
+        : "text/html";
+    await passportFiles.save({
+      name,
+      type,
+      data: binary ? data : base64(new TextEncoder().encode(data)),
+    });
+    return;
+  }
   const path = "passports/" + crypto.randomUUID() + "/" + name;
   const { uri } = await Filesystem.writeFile({
     path,

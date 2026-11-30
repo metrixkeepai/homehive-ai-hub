@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { FileText, Pencil, Share2, ArrowLeft, Check } from "lucide-react";
-import { shareFile, feedback } from "./device";
+import { shareFile, feedback, hasAndroidFileSave } from "./device";
 import type { Entry } from "./data";
 import { saveRecord } from "./data";
 import { records } from "./manifest.mjs";
@@ -41,7 +41,7 @@ export function Passport({
       setBusy("");
     }
   }
-  async function share() {
+  async function share(save = false) {
     const selected: Record<string, Entry[]> = {};
     for (const item of children) (selected[item.section] ??= []).push(item);
     const html = buildPassportHtml(
@@ -78,11 +78,18 @@ export function Passport({
         }
         y += 2;
       }
-      await shareFile("MatrixKeep-passport.pdf", doc.output("datauristring").split(",")[1], true);
+      await shareFile(
+        "MatrixKeep-passport.pdf",
+        doc.output("datauristring").split(",")[1],
+        true,
+        save,
+      );
     } else
       await shareFile(
         "MatrixKeep-passport." + (format === "word" ? "doc" : "html"),
         (format === "word" ? "\uFEFF" : "") + html,
+        false,
+        save,
       );
   }
   return (
@@ -170,10 +177,15 @@ export function Passport({
             <option value="html">HTML</option>
           </select>
         </label>
-        <button disabled={!!busy} onClick={() => act("Preparing passport", share)}>
-          <Share2 size={17} /> Share or save to Files
+        <button disabled={!!busy} onClick={() => act("Preparing passport", () => share())}>
+          <Share2 size={17} /> {hasAndroidFileSave ? "Share passport" : "Share or save to Files"}
         </button>
       </div>
+      {hasAndroidFileSave && (
+        <button disabled={!!busy} onClick={() => act("Saving passport", () => share(true))}>
+          Save to Files
+        </button>
+      )}
       {busy && <p role="status">{busy}…</p>}
       {err && <p role="alert">{err}</p>}
     </section>

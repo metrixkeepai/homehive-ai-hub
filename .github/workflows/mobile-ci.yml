@@ -13,7 +13,7 @@ permissions:
   contents: read
 concurrency:
   group: mobile-verification-${{ github.event.pull_request.number }}
-  cancel-in-progress: false
+  cancel-in-progress: true
 jobs:
   android:
     runs-on: ubuntu-latest
@@ -67,6 +67,11 @@ jobs:
       - uses: actions/checkout@v4
         with:
           ref: ${{ github.event.pull_request.head.sha }}
+      - name: Start available iPhone simulator
+        run: |
+          udid=$(xcrun simctl list devices available -j | python3 -c 'import json,sys; devices=json.load(sys.stdin)["devices"]; print(next(d["udid"] for os,ds in sorted(devices.items(), reverse=True) if "iOS" in os for d in ds if d["name"].startswith("iPhone")))')
+          echo "SIMULATOR_UDID=$udid" >> "$GITHUB_ENV"
+          xcrun simctl boot "$udid"
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
@@ -88,6 +93,7 @@ jobs:
       - name: Boot simulator, launch app and exercise callback
         run: bash mobile/scripts/sim-smoke.sh ios-evidence "$RUNNER_TEMP/matrixkeep/Build/Products/Debug-iphonesimulator/App.app"
       - uses: actions/upload-artifact@v4
+        if: always()
         with:
           name: matrixkeep-staging-ios-simulator
           path: ios-evidence/
