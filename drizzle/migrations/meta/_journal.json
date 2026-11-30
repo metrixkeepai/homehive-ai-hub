@@ -456,6 +456,13 @@
       "when": 1796054900000,
       "tag": "0068_member_account_meters",
       "breakpoints": true
+    },
+    {
+      "idx": 65,
+      "version": "7",
+      "when": 1796055000000,
+      "tag": "0069_membership_invitation_identity",
+      "breakpoints": true
     }
   ]
 }

@@ -201,6 +201,7 @@ export const getSubscriber = createServerFn({ method: "GET" })
         limit: number | null;
         active: number;
         pending: number;
+        inactive: number;
       } | null,
       email: u?.email ?? "",
       lastSignIn: u?.last_sign_in_at ?? null,
