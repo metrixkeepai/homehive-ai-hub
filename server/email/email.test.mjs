@@ -71,3 +71,26 @@ test("duplicate calls, uncertain acceptance and externally-owned billing mail", 
   await assert.rejects(deliverEmail(uncertain), /timeout/);
   assert.equal(await deliverEmail(uncertain), "already-claimed");
 });
+test("workspace invitation has a branded multipart CTA on its own environment", () => {
+  const fields = {
+    role: "member",
+    inviter_name: "Alex",
+    workspace_name: "QA home",
+    invitation_token: "x".repeat(43),
+  };
+  for (const [env, origin] of [
+    ["staging", "https://matrixkeep-staging-web-893477687403.europe-west2.run.app"],
+    ["production", "https://matrixkeep.com"],
+  ]) {
+    const message = renderEmail("workspace_invitation", fields, env);
+    assert.equal(message.from, "MatrixKeep <hello@matrixkeep.com>");
+    for (const part of [message.text, message.html]) {
+      assert.ok(part.includes(origin + "/auth#membership=" + fields.invitation_token));
+      assert.ok(part.includes("Accept invitation"));
+      assert.ok(part.includes("Alex"));
+    }
+  }
+  assert.throws(() =>
+    renderEmail("workspace_invitation", { ...fields, invitation_token: "invalid" }, "staging"),
+  );
+});

@@ -1,0 +1,56 @@
+name: Membership compatibility staging
+on:
+  push:
+    branches: [staging/membership-compatibility]
+permissions:
+  contents: read
+concurrency:
+  group: matrixkeep-membership-staging
+  cancel-in-progress: false
+jobs:
+  verify:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/staging/membership-compatibility'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: '1.4.3'
+      - run: bun install --frozen-lockfile --ignore-scripts
+      - run: npm run lint && npm run typecheck && npm test && npm run test:security && npm run test:database && npm run build
+  staging:
+    needs: verify
+    if: github.event_name == 'push' && github.ref == 'refs/heads/staging/membership-compatibility'
+    runs-on: ubuntu-latest
+    environment: staging
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+      - name: Validate staging federation target
+        env:
+          PROJECT: ${{ vars.GCP_PROJECT_ID }}
+          ACCOUNT: matrixkeep-membership-deploy@matrixkeep-staging.iam.gserviceaccount.com
+        run: '[[ "$PROJECT" == matrixkeep-staging && "$ACCOUNT" == *@matrixkeep-staging.iam.gserviceaccount.com ]]'
+      - uses: google-github-actions/auth@v3
+        with:
+          workload_identity_provider: projects/893477687403/locations/global/workloadIdentityPools/matrixkeep-membership/providers/github-feature
+          service_account: matrixkeep-membership-deploy@matrixkeep-staging.iam.gserviceaccount.com
+      - uses: google-github-actions/setup-gcloud@v3
+      - name: Cache approved provider artwork
+        run: bash scripts/nango/cache-logos.sh
+      - name: Deploy staged image and verify revision
+        run: bash deploy/membership-compat.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: membership-staging-release
+          path: membership-release.json
+          if-no-files-found: error

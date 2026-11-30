@@ -1,8 +1,9 @@
-import { createHash } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import postgres from "postgres";
 import { readFileSync } from "node:fs";
 import { spawn } from "node:child_process";
 import { fileURLToPath } from "node:url";
+import { renderEmail } from "./render.mjs";
 import { deliverEmail } from "./delivery.mjs";
 
 import { billingOwners } from "./ownership.mjs";
@@ -62,6 +63,27 @@ try {
   ) {
     const { exerciseControlledDelivery } = await import("./staging-acceptance.mjs");
     await exerciseControlledDelivery({ sql, send, environment: config.APP_ENV, to: qaRecipient });
+  }
+  const invitations = await sql`select * from matrixkeep_mail.membership_queue
+    where (${qaRecipient}::text is null or email=${qaRecipient}::text) order by dispatch_id limit 50`;
+  for (const invite of invitations) {
+    const token = randomBytes(32).toString("base64url");
+    const digest = createHash("sha256").update(token).digest("hex");
+    const message = renderEmail(
+      "workspace_invitation",
+      { ...invite, invitation_token: token },
+      config.APP_ENV,
+    );
+    const [claim] =
+      await sql`select matrixkeep_mail.claim_membership_message(${invite.dispatch_id},${digest}) ok`;
+    if (!claim.ok) continue;
+    try {
+      await send({ ...message, to: invite.email, idempotencyKey: invite.dispatch_id });
+    } catch {
+      await sql`select matrixkeep_mail.finish_membership_message(${invite.dispatch_id},false)`;
+      continue;
+    }
+    await sql`select matrixkeep_mail.finish_membership_message(${invite.dispatch_id},true)`;
   }
   const messages =
     await sql`SELECT * FROM matrixkeep_mail.messages WHERE (${qaRecipient}::text IS NULL OR lower(email)=${qaRecipient}::text) ORDER BY source_id`;

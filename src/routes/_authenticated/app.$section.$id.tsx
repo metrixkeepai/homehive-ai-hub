@@ -1,6 +1,7 @@
 import { DetailHero, DetailTabs } from "@/components/hv/IntegrationDetailShell";
 import { ProviderDetail } from "@/components/hv/SpendHub";
 import { SpendPassport, RelatedSpend } from "@/components/hv/Spend";
+import { Membership } from "@/components/hv/Membership";
 import { RecordEmailReminder } from "@/components/hv/RecordEmailReminder";
 import { RecordInsight } from "@/components/hv/RecordInsight";
 import {
@@ -103,6 +104,7 @@ function Detail() {
   if (section === "integrations" && id.startsWith("app-"))
     return <ProviderDetail provider={id.slice(4)} />;
   if (section === "subscriptions") return <SpendPassport key={id} id={id} />;
+  if (section === "family" || section === "team") return <Membership section={section} id={id} />;
   if (!item && loadingRecord) return <p className="p-8">Loading record…</p>;
   if (!s || !item) {
     return (

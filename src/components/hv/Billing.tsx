@@ -1,5 +1,6 @@
 import { useFeature } from "./Feature";
 import { spendQuotaUsage } from "@/lib/spend-integrations.functions";
+import { memberUsage } from "@/lib/membership.functions";
 import { useState } from "react";
 import { toast } from "sonner";
 import { createPortalSession } from "@/lib/payments.functions";
@@ -74,10 +75,14 @@ export function BillingPage() {
     enabled: spendEnabled,
     queryFn: () => spendQuotaUsage({ data: { workspaceId: current.id } }),
   });
+  const seats = useQuery({
+    queryKey: ["members", "usage", user.id, current.ownerId, current.id],
+    queryFn: () => memberUsage({ data: { workspaceId: current.id, ownerId: current.ownerId } }),
+  });
   const meters: [string, number, number][] = [
     ["Assets & vehicles", n("assets", "vehicles"), p.limits.assets],
     ["Documents", n("documents", "warranties", "renewals", "insurance"), p.limits.docs],
-    [biz ? "Team members" : "Household members", 1 + n(biz ? "team" : "family"), p.limits.users],
+
     [
       biz ? "Locations" : "Properties",
       biz ? n("locations") : Math.max(1, n("my-home")),
@@ -92,6 +97,27 @@ export function BillingPage() {
         spend.data.subscriptionLimit ?? Infinity,
       ],
       ["Connected apps", spend.data.apps, spend.data.appLimit ?? Infinity],
+    );
+  if (seats.data)
+    meters.splice(2, 0, [
+      biz ? "Users" : "Household members",
+      seats.data.used,
+      seats.data.limit ?? Infinity,
+    ]);
+  if (current.ownerId)
+    return (
+      <section className="mx-auto max-w-5xl p-8">
+        <h1 className="font-display text-3xl">Subscription & billing</h1>
+        <p>
+          {current.name} · {current.plan}
+        </p>
+        <p>Billing is managed by your workspace owner.</p>
+        <p>
+          {seats.data
+            ? seats.data.used + " / " + (seats.data.limit ?? "unlimited") + " member seats"
+            : "Loading seat usage…"}
+        </p>
+      </section>
     );
   return (
     <div className="mx-auto max-w-5xl space-y-6 px-4 py-8 md:px-6">

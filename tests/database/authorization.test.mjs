@@ -968,3 +968,137 @@ test("passport and connected app allowances are independent and a consent lease 
     /capacity reached/,
   );
 });
+
+test("household and business seats reserve once, require the verified recipient, rotate, expire and release", async () => {
+  for (const [plan, ws] of [
+    ["home", null],
+    ["business_starter", workspace],
+  ]) {
+    const owner = ws ? b : a;
+    const email = (ws ? "office" : "family") + "@example.test";
+    await db.query("update profiles set plan=$1,plan_source='admin' where id=$2", [plan, owner]);
+    const invitee = (
+      await db.query("insert into auth.users(id,email) values(gen_random_uuid(),$1) returning id", [
+        email,
+      ])
+    ).rows[0].id;
+    const token = "1".repeat(64),
+      replacement = "2".repeat(64);
+    const issue = (hash, address = email) =>
+      db.query("select issue_member_invitation($1,$1,$2,$3,'Guest','member',null,$4) as id", [
+        owner,
+        ws,
+        address,
+        hash,
+      ]);
+    const id = (await issue(token)).rows[0].id;
+    const usage = async () =>
+      Number((await db.query("select member_seats($1) as n", [owner])).rows[0].n);
+    assert.equal(await usage(), 2);
+    assert.equal((await issue(replacement)).rows[0].id, id);
+    assert.equal(await usage(), 2);
+    await assert.rejects(asUser(invitee, "select token_hash from workspace_invitations"));
+    assert.equal(
+      (await asUser(invitee, "select id from workspace_members where id=$1", [id])).rows.length,
+      0,
+    );
+    await assert.rejects(
+      db.query("select accept_member_invitation($1,$2)", [invitee, replacement]),
+      /Invitation unavailable/,
+    );
+    await db.query("update auth.users set email_confirmed_at=now() where id=$1", [invitee]);
+    const accept = (actor, hash) =>
+      db.query("select accept_member_invitation($1,$2)", [actor, hash]);
+    await assert.rejects(accept(owner, replacement), /Invitation unavailable/);
+    await assert.rejects(accept(invitee, token), /Invitation unavailable/);
+    await db.query(
+      "update workspace_invitations set expires_at=now()-interval '1 second' where member_id=$1",
+      [id],
+    );
+    assert.equal(await usage(), 1);
+    await assert.rejects(accept(invitee, replacement), /Invitation unavailable/);
+    await issue(token);
+    await accept(invitee, token);
+    await assert.rejects(accept(invitee, token), /Invitation unavailable/);
+    assert.equal(await usage(), 2);
+    const cap = Number(
+      (await db.query("select account_entitlements($1)->'users'->>'limit' as cap", [owner])).rows[0]
+        .cap,
+    );
+    for (let n = 2; n < cap; n++) await issue(n.toString(16).padStart(64, "0"), n + "-" + email);
+    await assert.rejects(issue(replacement, "limit-" + email), /allowance reached/);
+    const manage = (actor, action) =>
+      db.query("select manage_workspace_member($1,$2,$3)", [actor, id, action]);
+    await assert.rejects(manage(invitee, "edit"), /Administrator required/);
+    await manage(owner, "deactivate");
+    assert.equal(await usage(), cap - 1);
+    await manage(owner, "reactivate");
+    assert.equal(await usage(), cap);
+    await manage(owner, "remove");
+    assert.equal(await usage(), cap - 1);
+    assert.equal(
+      (await db.query("select id from auth.users where id=$1", [invitee])).rows.length,
+      1,
+    );
+    await db.query("delete from workspace_members where owner_id=$1", [owner]);
+  }
+});
+
+test("member writes draw on the owner's document allowance and survive access revocation", async () => {
+  for (const [audience, plan] of [
+    ["individual", "home"],
+    ["business", "business_starter"],
+  ]) {
+    const makeUser = async (name) =>
+      (
+        await db.query(
+          "insert into auth.users(id,email,email_confirmed_at) values(gen_random_uuid(),$1,now()) returning id",
+          [audience + name + "@example.test"],
+        )
+      ).rows[0].id;
+    const owner = await makeUser("owner"),
+      guest = await makeUser("guest");
+    await db.query(
+      "update profiles set account_type=$2,plan=$3,plan_source='admin',limit_overrides=$4 where id=$1",
+      [owner, audience, plan, '{"docs":3}'],
+    );
+    const ws =
+      audience === "business"
+        ? (
+            await db.query("insert into workspaces(owner_id,name) values($1,'QA') returning id", [
+              owner,
+            ])
+          ).rows[0].id
+        : null;
+    const id = (
+      await db.query(
+        "select issue_member_invitation($1,$1,$2,$3,'QA','member',null,repeat('3',64)) id",
+        [owner, ws, audience + "guest@example.test"],
+      )
+    ).rows[0].id;
+    await db.query("select accept_member_invitation($1,repeat('3',64))", [guest]);
+    const add = (actor) =>
+      asUser(
+        actor,
+        "insert into home_items(user_id,workspace_id,section,title) values($1,$2,'documents','Shared') returning id,created_by",
+        [owner, ws],
+      );
+    await add(owner);
+    const written = await add(guest);
+    assert.equal(written.rows[0].created_by, guest);
+    await add(guest);
+    for (const actor of [owner, guest]) await assert.rejects(add(actor), /Plan capacity reached/);
+    const list = (actor) =>
+      asUser(actor, "select id from home_items where user_id=$1 and section='documents'", [owner]);
+    assert.equal((await list(owner)).rows.length, 3);
+    assert.equal((await list(guest)).rows.length, 3);
+    assert.equal((await list(a)).rows.length, 0);
+    await db.query("select manage_workspace_member($1,$2,'deactivate')", [owner, id]);
+    assert.equal((await list(guest)).rows.length, 0);
+    await db.query("select manage_workspace_member($1,$2,'reactivate')", [owner, id]);
+    assert.equal((await list(guest)).rows.length, 3);
+    await db.query("select manage_workspace_member($1,$2,'remove')", [owner, id]);
+    assert.equal((await list(guest)).rows.length, 0);
+    assert.equal((await list(owner)).rows.length, 3);
+  }
+});

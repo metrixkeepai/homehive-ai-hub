@@ -1,0 +1,238 @@
+import { createServerFn } from "@tanstack/react-start";
+import { z } from "zod";
+import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
+import type { SupabaseClient } from "@supabase/supabase-js";
+
+const scope = z.object({ workspaceId: z.uuid().nullable(), ownerId: z.uuid().optional() });
+const details = z.object({
+  name: z.string().trim().min(1).max(120),
+  email: z.email().max(254),
+  role: z.enum(["member", "admin"]),
+  assignment: z.uuid().nullable(),
+});
+async function database(): Promise<SupabaseClient> {
+  return (await import("@/integrations/supabase/client.server")).supabaseAdmin;
+}
+
+export const inviteMember = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((v: unknown) => scope.extend(details.shape).parse(v))
+  .handler(async ({ context, data }) => {
+    const { randomBytes } = await import("node:crypto");
+    const db = await database();
+    const { data: id, error } = await db.rpc("issue_member_invitation", {
+      _actor: context.userId,
+      _owner: data.ownerId ?? context.userId,
+      _workspace: data.workspaceId,
+      _email: data.email,
+      _name: data.name,
+      _role: data.role,
+      _assignment: data.assignment,
+      _hash: randomBytes(32).toString("hex"),
+    });
+    if (error)
+      throw Error(
+        /allowance reached/i.test(error.message)
+          ? "Your plan’s member limit has been reached."
+          : /already exists|occupies a seat/.test(error.message)
+            ? "This person already has a seat."
+            : "Invitation could not be created.",
+      );
+    return String(id);
+  });
+
+export const manageMember = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((v: unknown) =>
+    z
+      .object({
+        id: z.uuid(),
+        action: z.enum(["edit", "deactivate", "reactivate", "remove"]),
+        name: z.string().trim().min(1).max(120).optional(),
+        role: z.enum(["member", "admin"]).optional(),
+      })
+      .parse(v),
+  )
+  .handler(async ({ context, data }) => {
+    const { error } = await (
+      await database()
+    ).rpc("manage_workspace_member", {
+      _actor: context.userId,
+      _id: data.id,
+      _action: data.action,
+      _name: data.name ?? null,
+      _role: data.role ?? null,
+    });
+    if (error)
+      throw Error(
+        /allowance reached/.test(error.message)
+          ? "Your plan’s member limit has been reached."
+          : "Membership could not be changed.",
+      );
+    return true;
+  });
+
+export const acceptMembership = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((v: unknown) =>
+    z.object({ token: z.string().regex(/^[A-Za-z0-9_-]{43}$/) }).parse(v),
+  )
+  .handler(async ({ context, data }) => {
+    const { createHash } = await import("node:crypto");
+    const db = await database();
+    const result = await db.rpc("accept_member_invitation", {
+      _actor: context.userId,
+      _hash: createHash("sha256").update(data.token).digest("hex"),
+    });
+    if (result.error)
+      throw Error(
+        "This invitation has expired, was used, or belongs to another verified email address.",
+      );
+    return String(result.data);
+  });
+export type DirectoryEntry = {
+  id: string;
+  display_name: string;
+  email: string;
+  role: "member" | "admin";
+  state: string;
+  invited_at: string;
+  joined_at: string | null;
+  assignment_id: string | null;
+};
+export const membershipDirectory = createServerFn({ method: "GET" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((v: unknown) => scope.parse(v))
+  .handler(async ({ context, data }) => {
+    const db = await database(),
+      owner = data.ownerId ?? context.userId;
+    const filter = data.workspaceId ? "eq" : "is";
+    if (data.workspaceId) {
+      const ws = await db
+        .from("workspaces")
+        .select("id")
+        .eq("owner_id", owner)
+        .eq("id", data.workspaceId)
+        .maybeSingle();
+      if (ws.error || !ws.data) throw Error("Workspace unavailable.");
+    }
+    let directory = db
+      .from("workspace_members")
+      .select(
+        "id,display_name,email,role,state,invited_at,joined_at,assignment_id,workspace_invitations(expires_at,delivery_state)",
+      )
+      .eq("owner_id", owner)
+      .filter("workspace_id", filter, data.workspaceId);
+    let canManage = owner === context.userId;
+    if (!canManage) {
+      const grant = await db
+        .from("workspace_members")
+        .select("id,role,assignment_id")
+        .eq("owner_id", owner)
+        .eq("user_id", context.userId)
+        .eq("state", "active")
+        .filter("workspace_id", filter, data.workspaceId)
+        .maybeSingle();
+      if (grant.error || !grant.data) throw Error("Workspace unavailable.");
+      canManage = grant.data.role === "admin";
+      if (!canManage) directory = directory.eq("id", grant.data.id);
+      else if (grant.data.assignment_id)
+        directory = directory.eq("assignment_id", grant.data.assignment_id);
+    }
+    const [rows, seats, ent] = await Promise.all([
+      directory.order("invited_at", { ascending: false }),
+      db.rpc("member_seats", { _owner: owner }),
+      db.rpc("account_entitlements", { _user: owner }),
+    ]);
+    if (rows.error || seats.error || ent.error) throw Error("Membership directory unavailable.");
+    const entries = rows.data.map(({ workspace_invitations, ...m }) => {
+      const invite = Array.isArray(workspace_invitations)
+        ? workspace_invitations[0]
+        : workspace_invitations;
+      const state =
+        m.state !== "invited"
+          ? m.state
+          : Date.parse(invite?.expires_at) <= Date.now()
+            ? "expired"
+            : invite?.delivery_state === "uncertain"
+              ? "delivery uncertain"
+              : "invited";
+      return { ...m, state } as DirectoryEntry;
+    });
+    return {
+      canManage,
+      entries,
+      used: Number(seats.data),
+      limit: ent.data.users?.on ? (ent.data.users.limit as number | null) : 0,
+    };
+  });
+
+export const joinedWorkspaces = createServerFn({ method: "GET" })
+  .middleware([requireSupabaseAuth])
+  .handler(async ({ context }) => {
+    const db = await database();
+    const { data, error } = await db
+      .from("workspace_members")
+      .select("id,owner_id,workspace_id,role,assignment_id")
+      .eq("user_id", context.userId)
+      .eq("state", "active");
+    if (error) throw Error("Shared workspaces unavailable.");
+    if (!data.length) return [];
+    const workspaceIds = data.map((m) => m.workspace_id).filter(Boolean);
+    const [profiles, workspaces] = await Promise.all([
+      db
+        .from("profiles")
+        .select("id,org_name,household,display_name,account_type,plan")
+        .in("id", [...new Set(data.map((m) => m.owner_id))])
+        .eq("suspended", false),
+      workspaceIds.length
+        ? db.from("workspaces").select("id,name,type,owner_id").in("id", workspaceIds)
+        : Promise.resolve({ data: [], error: null }),
+    ]);
+    if (profiles.error || workspaces.error) throw Error("Shared workspaces unavailable.");
+    return data.flatMap((m) => {
+      const owner = profiles.data.find((p) => p.id === m.owner_id);
+      const ws = workspaces.data.find((w) => w.id === m.workspace_id && w.owner_id === m.owner_id);
+      if (!owner || (m.workspace_id && !ws)) return [];
+      return [
+        {
+          selection: "member-" + m.id,
+          id: m.workspace_id as string | null,
+          ownerId: String(m.owner_id),
+          role: m.role as "admin" | "member",
+          name: String(
+            ws?.name ||
+              owner.org_name ||
+              owner.household ||
+              owner.display_name ||
+              "Shared workspace",
+          ),
+          type: (ws?.type ?? owner.account_type) as "individual" | "business" | "enterprise",
+          assignment: m.assignment_id as string | null,
+          plan: String(owner.plan),
+        },
+      ];
+    });
+  });
+
+export const memberUsage = createServerFn({ method: "GET" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((v: unknown) => scope.parse(v))
+  .handler(async ({ data, context }) => {
+    const db = await database(),
+      owner = data.ownerId ?? context.userId;
+    if (owner !== context.userId) {
+      const g = await db
+        .from("workspace_members")
+        .select("id")
+        .eq("user_id", context.userId)
+        .eq("owner_id", owner)
+        .eq("state", "active")
+        .filter("workspace_id", data.workspaceId ? "eq" : "is", data.workspaceId)
+        .maybeSingle();
+      if (g.error || !g.data) throw Error("Workspace unavailable.");
+    }
+    const result = await db.rpc("membership_usage", { _owner: owner });
+    if (result.error) throw Error("Seat usage unavailable.");
+    return result.data as { used: number; limit: number | null; active: number; pending: number };
+  });
