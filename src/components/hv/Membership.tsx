@@ -190,7 +190,7 @@ export function Membership({ id, section }: { id?: string; section: "team" | "fa
           </header>
           <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
             {[
-              ["Members", active + pending],
+              ["Total members", active + pending],
               ["Active", active],
             ].map(([label, value]) => (
               <div key={label} className="rounded-2xl border bg-card p-4 shadow-soft">

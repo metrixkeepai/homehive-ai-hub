@@ -13,7 +13,7 @@ try {
       const page = await context.newPage();
       const email =
         audience === "business"
-          ? "sain.sabu@talksandtalks.ai"
+          ? "zaineluvathingal@gmail.com"
           : "zaineluvathingal+matrixkeep-public-individual@gmail.com";
       const password = process.env[audience.toUpperCase() + "_PASSWORD"];
       assert.ok(password, "Protected staging " + audience + " QA credential unavailable");
