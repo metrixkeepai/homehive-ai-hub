@@ -15,9 +15,7 @@ const handlers = {
   askSera,
   getGoogleStatus,
   msStatus,
-
   completeGoogleConnect,
-
   msFinish,
   connectorInbox,
 };
@@ -35,7 +33,21 @@ export const Route = createFileRoute("/api/mobile/v1/$operation")({
         const op = handlers[params.operation as keyof typeof handlers];
         const headers = { "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff" };
         try {
-          const data = await request.json();
+          const reader = request.body?.getReader();
+          if (!reader) return new Response(null, { status: 400 });
+          const chunks: Uint8Array<ArrayBuffer>[] = [];
+          let length = 0;
+          while (true) {
+            const part = await reader.read();
+            if (part.done) break;
+            length += part.value.byteLength;
+            if (length > 15000000) {
+              await reader.cancel();
+              return new Response(null, { status: 413 });
+            }
+            chunks.push(new Uint8Array(part.value));
+          }
+          const data = JSON.parse(await new Blob(chunks).text());
           // Each production handler validates the unknown input with its own schema.
           const result = await op({ data: data as never });
           return Response.json(result ?? {}, { headers });

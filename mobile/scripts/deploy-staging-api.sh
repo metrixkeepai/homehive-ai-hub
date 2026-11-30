@@ -6,7 +6,7 @@ region=europe-west2
 service=matrixkeep-staging-mobile-api
 scope=(--project="$project" --region="$region")
 origin="https://$service-893477687403.$region.run.app"
-repo="$region-docker.pkg.dev/$project/matrixkeep/mobile-api"
+repo="$region-docker.pkg.dev/$project/matrixkeep-mobile/mobile-api"
 gcloud auth configure-docker "$region-docker.pkg.dev" --quiet
 docker build --target runtime -t "$repo:$GITHUB_SHA" .
 docker push "$repo:$GITHUB_SHA"
@@ -27,9 +27,15 @@ if [[ -n ${MOBILE_ANDROID_CERT_SHA256:-} ]]; then
   [[ $MOBILE_ANDROID_CERT_SHA256 =~ ^([A-Fa-f0-9]{2}:){31}[A-Fa-f0-9]{2}(,([A-Fa-f0-9]{2}:){31}[A-Fa-f0-9]{2})*$ ]]
   flags+="@MOBILE_ANDROID_CERT_SHA256=$MOBILE_ANDROID_CERT_SHA256"
 fi
+bootstrap=false
+if [[ ${1:-} == bootstrap ]]; then
+ [[ ${GITHUB_ACTIONS:-false} != true ]]
+ bootstrap=true
+fi
 gcloud run deploy "$service" "${scope[@]}" --image="$repo@$digest" --command=node --args=server/mobile.mjs \
-  --service-account="matrixkeep-web@$project.iam.gserviceaccount.com" --set-secrets="$(IFS=,; echo "${bindings[*]}")" \
-  --set-env-vars="^@^$flags" --allow-unauthenticated --min=0 --max=2 --memory=512Mi --cpu=1 --timeout=120 --quiet
+  --service-account="matrixkeep-mobile-runtime@$project.iam.gserviceaccount.com" --set-secrets="$(IFS=,; echo "${bindings[*]}")" \
+  --set-env-vars="^@^$flags" --min=0 --max=2 --memory=512Mi --cpu=1 --timeout=120 --quiet
+if [[ $bootstrap == true ]]; then exit 0; fi
 curl --fail --silent "$origin/health/ready" | jq -e --arg sha "$GITHUB_SHA" '.status=="ok" and .source==$sha'
 [[ $(curl --silent --output /dev/null --write-out '%{http_code}' -X POST "$origin/api/mobile/v1/askSera") == 401 ]]
 [[ $(curl --silent --output /dev/null --write-out '%{http_code}' "$origin/app") == 404 ]]

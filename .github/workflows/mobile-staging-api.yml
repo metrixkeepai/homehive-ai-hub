@@ -27,13 +27,13 @@ jobs:
       - name: Verify staging identity
         env:
           PROJECT: ${{ vars.GCP_PROJECT_ID }}
-          DEPLOYER: ${{ vars.MOBILE_STAGING_DEPLOY_SERVICE_ACCOUNT || vars.GCP_DEPLOY_SERVICE_ACCOUNT }}
+          DEPLOYER: ${{ vars.MOBILE_STAGING_DEPLOY_SERVICE_ACCOUNT }}
         run: |
-          [[ "$PROJECT" == matrixkeep-staging && "$DEPLOYER" == *@matrixkeep-staging.iam.gserviceaccount.com ]]
+          [[ "$PROJECT" == matrixkeep-staging && "$DEPLOYER" == matrixkeep-mobile-deploy@matrixkeep-staging.iam.gserviceaccount.com ]]
       - uses: google-github-actions/auth@v2
         with:
-          workload_identity_provider: ${{ vars.MOBILE_STAGING_IDENTITY_PROVIDER || vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
-          service_account: ${{ vars.MOBILE_STAGING_DEPLOY_SERVICE_ACCOUNT || vars.GCP_DEPLOY_SERVICE_ACCOUNT }}
+          workload_identity_provider: ${{ vars.MOBILE_STAGING_IDENTITY_PROVIDER }}
+          service_account: ${{ vars.MOBILE_STAGING_DEPLOY_SERVICE_ACCOUNT }}
       - uses: google-github-actions/setup-gcloud@v2
       - name: Build and verify isolated mobile API
         env:

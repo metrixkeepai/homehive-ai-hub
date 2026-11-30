@@ -1,12 +1,22 @@
-import { useState } from "react";
-import { db, environment } from "./session";
+import { capabilities } from "./capabilities";
+import { markAuth, authOrigin, googleLogin } from "./auth-native";
+import { useState, useEffect } from "react";
+import { db } from "./session";
 import { House, LockKeyhole } from "lucide-react";
 export function Auth({ recovery = false, onDone }: { recovery?: boolean; onDone?: () => void }) {
-  const [mode, setMode] = useState<"login" | "reset">("login"),
+  const [mode, setMode] = useState<"login" | "reset" | "signup">("login"),
     [email, setEmail] = useState(""),
     [password, setPassword] = useState(""),
     [error, setError] = useState(""),
     [busy, setBusy] = useState(false);
+  const [accounts, setAccounts] = useState(false);
+  useEffect(() => {
+    let live = true;
+    void capabilities().then((c) => live && setAccounts(c.accounts));
+    return () => {
+      live = false;
+    };
+  }, []);
   return (
     <main className="auth">
       <div className="brand-mark">
@@ -18,7 +28,9 @@ export function Auth({ recovery = false, onDone }: { recovery?: boolean; onDone?
           ? "Set a new password"
           : mode === "login"
             ? "Open your workspace"
-            : "Reset your password"}
+            : mode === "signup"
+              ? "Create your account"
+              : "Reset your password"}
       </h1>
       <form
         onSubmit={async (e) => {
@@ -26,15 +38,27 @@ export function Auth({ recovery = false, onDone }: { recovery?: boolean; onDone?
           setBusy(true);
           setError("");
           try {
+            if (!recovery && mode !== "login")
+              await markAuth(mode === "reset" ? "reset" : "verify");
             const r = recovery
               ? await db.auth.updateUser({ password })
               : mode === "login"
                 ? await db.auth.signInWithPassword({ email: email.trim(), password })
-                : await db.auth.resetPasswordForEmail(email.trim(), {
-                    redirectTo: environment.origin + "/mobile/auth/reset",
-                  });
+                : mode === "signup" && accounts
+                  ? await db.auth.signUp({
+                      email: email.trim(),
+                      password,
+                      options: {
+                        emailRedirectTo: authOrigin("verify"),
+                        data: { account_type: "individual" },
+                      },
+                    })
+                  : await db.auth.resetPasswordForEmail(email.trim(), {
+                      redirectTo: authOrigin("reset"),
+                    });
             if (r.error) throw r.error;
             if (recovery) onDone?.();
+            else if (mode === "signup") setError("Check your email to verify your account.");
             else if (mode === "reset") setError("Check your email for a reset link.");
           } catch (err) {
             setError(err instanceof Error ? err.message : "Could not contact MatrixKeep.");
@@ -55,12 +79,12 @@ export function Auth({ recovery = false, onDone }: { recovery?: boolean; onDone?
             />
           </label>
         )}
-        {(recovery || mode === "login") && (
+        {(recovery || mode !== "reset") && (
           <label>
             Password
             <input
               type="password"
-              autoComplete={recovery ? "new-password" : "current-password"}
+              autoComplete={recovery || mode === "signup" ? "new-password" : "current-password"}
               value={password}
               onChange={(e) => setPassword(e.target.value)}
               required
@@ -75,7 +99,9 @@ export function Auth({ recovery = false, onDone }: { recovery?: boolean; onDone?
               ? "Save password"
               : mode === "login"
                 ? "Sign in"
-                : "Send reset email"}
+                : mode === "signup"
+                  ? "Create account"
+                  : "Send reset email"}
         </button>
       </form>
       {!recovery && (
@@ -87,6 +113,33 @@ export function Auth({ recovery = false, onDone }: { recovery?: boolean; onDone?
           }}
         >
           {mode === "login" ? "Forgot password?" : "Back to sign in"}
+        </button>
+      )}
+      {!recovery && mode === "login" && (
+        <button
+          disabled={busy}
+          onClick={async () => {
+            setBusy(true);
+            try {
+              await googleLogin();
+            } catch (e) {
+              setError((e as Error).message);
+            } finally {
+              setBusy(false);
+            }
+          }}
+        >
+          Continue with Google
+        </button>
+      )}
+      {!recovery && mode === "login" && accounts && (
+        <button
+          onClick={() => {
+            setMode("signup");
+            setError("");
+          }}
+        >
+          Create an individual account
         </button>
       )}
       {error && <p role="status">{error}</p>}

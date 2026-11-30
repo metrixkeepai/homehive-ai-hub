@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import type { Session } from "@supabase/supabase-js";
+import { capabilities } from "./capabilities";
 import { beginConsent } from "./consent";
 
 import { Capacitor } from "@capacitor/core";
@@ -32,6 +33,15 @@ export function Account({
     >([]),
     [err, setErr] = useState(""),
     [locked, setLocked] = useState(false);
+  const [accountLifecycle, setAccountLifecycle] = useState(false),
+    [deleting, setDeleting] = useState(false);
+  useEffect(() => {
+    let live = true;
+    void capabilities().then((c) => live && setAccountLifecycle(c.accounts));
+    return () => {
+      live = false;
+    };
+  }, []);
   useEffect(() => {
     let live = true;
     async function read() {
@@ -121,6 +131,38 @@ export function Account({
             >
               Save name
             </button>
+            {accountLifecycle && (
+              <>
+                <h2>Account deletion</h2>
+                <p>
+                  Request deletion of your MatrixKeep account and saved data. Export any passports
+                  you wish to keep first.
+                </p>
+                <button
+                  disabled={deleting}
+                  onClick={async () => {
+                    if (!window.confirm("Request permanent deletion of your account and records?"))
+                      return;
+                    setDeleting(true);
+                    try {
+                      const { data, error } = await db.rpc(
+                        "request_mobile_account_deletion" as never,
+                      );
+                      if (error || !data) throw Error("Could not submit your request.");
+                      setErr(
+                        "Deletion request received. MatrixKeep will verify your identity before closure.",
+                      );
+                    } catch (e) {
+                      setErr((e as Error).message);
+                    } finally {
+                      setDeleting(false);
+                    }
+                  }}
+                >
+                  Request account deletion
+                </button>
+              </>
+            )}
             <h2>Device access</h2>
             <button
               onClick={async () => {
@@ -138,6 +180,21 @@ export function Account({
             </button>
             <button
               onClick={async () => {
+                const token = await vault.getItem("push-" + user);
+                if (token) {
+                  const { error } = await db.rpc(
+                    "unregister_mobile_push" as never,
+                    { p_token: token } as never,
+                  );
+                  if (error) {
+                    setErr(
+                      "Reconnect to remove this device from push delivery before signing out.",
+                    );
+                    return;
+                  }
+                  await PushNotifications.unregister().catch(() => {});
+                  await vault.removeItem("push-" + user);
+                }
                 await vault.removeItem("oauth-" + user);
                 await db.auth.signOut({ scope: "local" });
               }}
@@ -237,7 +294,15 @@ export function Notifications({
   due: { row: Entry; value: string }[];
   open: (id: string) => void;
 }) {
-  const [msg, setMsg] = useState("");
+  const [msg, setMsg] = useState(""),
+    [available, setAvailable] = useState(false);
+  useEffect(() => {
+    let live = true;
+    void capabilities().then((c) => live && setAvailable(c.push));
+    return () => {
+      live = false;
+    };
+  }, []);
   useEffect(() => {
     let live = true;
     const a = PushNotifications.addListener("registration", async (token) => {
@@ -253,6 +318,7 @@ export function Notifications({
           p_environment: environment.env,
         } as never,
       );
+      if (!error) await vault.setItem("push-" + user, token.value);
       if (live)
         setMsg(
           error
@@ -275,7 +341,11 @@ export function Notifications({
       <h1>Notifications</h1>
       <div className="panel">
         <h2>Device reminders</h2>
+        {!available && (
+          <p>Push delivery is unavailable in this build. Upcoming reminders appear below.</p>
+        )}
         <button
+          disabled={!available}
           onClick={async () => {
             try {
               const p = await PushNotifications.requestPermissions();

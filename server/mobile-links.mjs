@@ -7,6 +7,12 @@ export function linkResponse(url, env) {
       status,
       headers: { "content-type": "application/json", "cache-control": "no-store" },
     });
+  if (url.pathname === "/mobile/capabilities")
+    return json({
+      version: 1,
+      accounts: env.MOBILE_ACCOUNT_LIFECYCLE_READY === "true",
+      push: env.MOBILE_PUSH_DELIVERY_READY === "true",
+    });
   if (url.pathname === "/.well-known/apple-app-site-association") {
     const team = env.MOBILE_APPLE_TEAM_ID;
     if (!/^[A-Z0-9]{10}$/.test(team ?? ""))
@@ -38,6 +44,18 @@ export function linkResponse(url, env) {
       },
     ]);
   }
+  if (/^\/mobile\/auth\/(reset|verify|signin)$/.test(url.pathname)) {
+    const codes = url.searchParams.getAll("code");
+    if (codes.length !== 1 || !codes[0] || codes[0].length > 2000)
+      return json({ error: "Invalid sign-in response" }, 400);
+    return landing(
+      id +
+        "://auth/" +
+        url.pathname.split("/").pop() +
+        "?" +
+        new URLSearchParams({ code: codes[0] }),
+    );
+  }
   const provider = url.pathname.slice("/mobile/oauth/".length);
   if (!url.pathname.startsWith("/mobile/oauth/") || !providers.has(provider)) return null;
   const state = url.searchParams.getAll("state"),
@@ -57,8 +75,11 @@ export function linkResponse(url, env) {
     ...(codes.length ? { code: codes[0] } : { error: "denied" }),
   });
   const href = id + "://oauth/" + provider + "?" + params.toString().replaceAll("&", "&amp;");
+  return landing(href);
+}
+function landing(href) {
   return new Response(
-    '<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Return to MatrixKeep</title><main><h1>Return to MatrixKeep</h1><p>Finish this connection in the app on this device.</p><a href="' +
+    '<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Return to MatrixKeep</title><main><h1>Return to MatrixKeep</h1><p>Continue in the app on this device.</p><a href="' +
       href +
       '">Open MatrixKeep</a></main></html>',
     {

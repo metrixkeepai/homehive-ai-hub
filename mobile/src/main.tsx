@@ -1,3 +1,4 @@
+import { completeAuth } from "./auth-native";
 import { discardAccountDrafts } from "./drafts";
 import { finishConsent } from "./consent";
 import { PushNotifications } from "@capacitor/push-notifications";
@@ -567,19 +568,7 @@ function Root() {
     });
     async function authLink(raw: string) {
       try {
-        const u = new URL(raw);
-        if (
-          u.origin !== environment.origin ||
-          u.pathname !== "/mobile/auth/reset" ||
-          u.username ||
-          u.password ||
-          u.hash ||
-          !u.searchParams.get("code")
-        )
-          return;
-        const { error } = await db.auth.exchangeCodeForSession(u.searchParams.get("code")!);
-        if (error) throw error;
-        setReset(true);
+        if ((await completeAuth(raw)) === "reset") setReset(true);
       } catch {
         setErr("This reset link expired. Request a new link.");
       }
