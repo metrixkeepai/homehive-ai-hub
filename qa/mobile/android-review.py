@@ -41,6 +41,10 @@ def wait(labels, scroll=False):
             width, height = map(int, re.findall(r'(\d+)x(\d+)', adb("shell", "wm", "size").decode())[-1])
             adb("shell", "input", "swipe", str(width//2), str(height*3//4), str(width//2), str(height//3), "400")
         time.sleep(0.6)
+    for public in ("Open your workspace", "Invalid login credentials", "Password", "Your workspace",
+                   "Passport snapshot", "Offline", "Secure session storage is unavailable.", "Dishwasher warranty",
+                   "Add anything", "Device unlock is unavailable.", "Mobile-QA-Dishwasher.pdf"):
+        if find(screen, public) is not None: print("Visible label:",public,flush=True)
     if (OUT / "home.png").exists():
         print("Active android component:", foreground(), flush=True)
         (OUT / "android-last-screen.png").write_bytes(adb("exec-out", "screencap", "-p"))
@@ -115,15 +119,9 @@ def input_text(value):
 
 
 launch()
-screen = wait(["Open your workspace"])
-fields = [n for n in screen if n.get("class") == "android.widget.EditText"]
-tap_node(fields[0])
-input_text(EMAIL)
-edits = [n for n in nodes() if n.get("class") == "android.widget.EditText"]
-tap_node(edits[1])
-input_text(os.environ["MOBILE_QA_REVIEW_PASSWORD"])
-adb("shell", "input", "keyevent", "KEYCODE_BACK")
-tap("Sign in")
+wait(["Open your workspace"])
+# Fill the installed debug app's real sign-in form without exposing the password to the IME or logs.
+subprocess.run(["node", "qa/mobile/submit-android-form.mjs"],check=True)
 snap("home", ["Your workspace", "6", "Dishwasher warranty"])
 tap("Add")
 snap("add-anything", ["Add anything", "Scan receipt", "Camera"])

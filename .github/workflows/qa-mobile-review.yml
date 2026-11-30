@@ -2,7 +2,7 @@ name: Mobile review workspace
 on:
   push:
     branches: ['feature/matrixkeep-mobile']
-    paths: ['qa/mobile/review-account.mjs', 'qa/mobile/android-review.py', 'qa/mobile/native-screens.*', 'qa/mobile/ios-open-link.yaml', 'qa/mobile/install-driver.sh', '.github/workflows/qa-mobile-review.yml']
+    paths: ['qa/mobile/review-account.mjs', 'qa/mobile/android-review.py', 'qa/mobile/submit-android-form.mjs', 'qa/mobile/native-screens.*', 'qa/mobile/ios-open-link.yaml', 'qa/mobile/install-driver.sh', '.github/workflows/qa-mobile-review.yml']
 permissions:
   contents: read
   actions: read
@@ -89,6 +89,7 @@ jobs:
           api-level: 36
           arch: x86_64
           target: google_apis
+          emulator-options: -no-window -no-snapshot -noaudio -no-boot-anim -gpu swiftshader_indirect -camera-back emulated
           profile: pixel_6
           script: |
             adb install -r native-app/app-staging-debug.apk
