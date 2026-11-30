@@ -24,6 +24,7 @@ jobs:
           sudo apt-get update -qq
           sudo apt-get install -y -qq ffmpeg espeak-ng python3-pil
           /usr/bin/python3 scripts/ai-benchmark-fixtures.py "$RUNNER_TEMP/mobile-fixtures"
+          python3 qa/mobile/human-speech.py "$RUNNER_TEMP/mobile-fixtures"
           cp src/assets/passport-tv.jpg "$RUNNER_TEMP/mobile-fixtures/photo.jpg"
       - name: Exercise authenticated staging operations
         env:

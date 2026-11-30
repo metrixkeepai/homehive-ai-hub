@@ -88,18 +88,24 @@ for (const [name, file, mime, mode] of [
     if (name !== "photo") assert.match(JSON.stringify(r.records), /TWK7203|65/);
   });
 }
-for (const lang of ["en", "ml"])
-  await test("automatic speech " + lang + " (synthetic audio)", async () => {
-    const audio = readFileSync(
-      process.env.RUNNER_TEMP + "/mobile-fixtures/" + lang + ".wav",
-    ).toString("base64");
-    const r = await call("transcribeToEnglish", { workspaceId: null, mime: "audio/wav", audio });
-    assert.ok(r.original?.length > 4);
-    if (lang === "ml") {
-      assert.match(r.original, /[\u0d00-\u0d7f]/);
-      assert.match(r.english, /[a-z]{3}/i);
-    }
-  });
+for (const lang of ["en", "ml-human"])
+  await test(
+    "automatic speech " +
+      lang +
+      (lang === "en" ? " (synthetic audio)" : " (FLEURS human recording)"),
+    async () => {
+      const audio = readFileSync(
+        process.env.RUNNER_TEMP + "/mobile-fixtures/" + lang + ".wav",
+      ).toString("base64");
+      const r = await call("transcribeToEnglish", { workspaceId: null, mime: "audio/wav", audio });
+      assert.ok(r.original?.length > 4);
+      if (lang === "ml-human") {
+        assert.match(r.original, /[\u0d00-\u0d7f]/);
+        assert.match(r.english, /highway|driving|road/i);
+        assert.match(r.english, /Buffalo|Pittsburgh|Fairmont|Marion/i);
+      }
+    },
+  );
 for (const [provider, host, path] of [
   ["google_mail", "accounts.google.com", "google"],
   ["outlook", "login.microsoftonline.com", "microsoft"],
@@ -110,7 +116,18 @@ for (const [provider, host, path] of [
     assert.equal(u.hostname, host);
     assert.equal(u.searchParams.get("redirect_uri"), api + "/mobile/oauth/" + path);
     assert.equal(u.searchParams.get("code_challenge_method"), "S256");
-    assert.ok(u.searchParams.get("state")?.length >= 32);
+    const state = u.searchParams.get("state");
+    assert.ok(state?.length >= 32);
+    const cancel = new URL(u.searchParams.get("redirect_uri"));
+    cancel.searchParams.set("state", state);
+    cancel.searchParams.set("error", "access_denied");
+    const back = await fetch(cancel, { redirect: "error" });
+    assert.equal(back.status, 200);
+    assert.ok(
+      (await back.text()).includes(
+        "com.matrixkeep.app.staging://oauth/" + path + "?state=" + state + "&amp;error=denied",
+      ),
+    );
   });
 }
 await db.auth.signOut({ scope: "local" });
