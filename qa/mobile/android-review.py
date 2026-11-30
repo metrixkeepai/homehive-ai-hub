@@ -41,6 +41,9 @@ def wait(labels, scroll=False):
             width, height = map(int, re.findall(r'(\d+)x(\d+)', adb("shell", "wm", "size").decode())[-1])
             adb("shell", "input", "swipe", str(width//2), str(height*3//4), str(width//2), str(height//3), "400")
         time.sleep(0.6)
+    if (OUT / "home.png").exists():
+        print("Active android component:", foreground(), flush=True)
+        (OUT / "android-last-screen.png").write_bytes(adb("exec-out", "screencap", "-p"))
     raise RuntimeError("Expected native content did not appear: " + ", ".join(labels))
 
 
@@ -62,6 +65,43 @@ def snap(name, labels, external=False):
     wait(labels)
     (OUT / (name + ".png")).write_bytes(image)
     print("Verified " + name, flush=True)
+
+
+def foreground():
+    lines = adb("shell", "dumpsys", "activity", "activities").decode()
+    return next((line.strip()[:200] for line in lines.splitlines() if "mResumedActivity:" in line or "topResumedActivity=" in line), "")
+
+
+def chooser(kind, pattern):
+    for _ in range(22):
+        state = foreground()
+        if re.search(pattern, state, re.I):
+            print("Verified system " + kind, flush=True)
+            return
+        time.sleep(0.5)
+    raise RuntimeError("Could not verify " + kind + " in foreground: " + foreground())
+
+
+def back():
+    adb("shell", "input", "keyevent", "KEYCODE_BACK")
+
+
+def reveal(label):
+    # WebView accessibility can expose buttons that sit beneath the fixed tab bar.
+    for _ in range(8):
+        screen = nodes()
+        match = find(screen, label)
+        if match is not None:
+            x1,y1,x2,y2 = map(int,re.findall(r'\d+',match.get("bounds")))
+            tabs = find(screen, "Activity")
+            if tabs is not None:
+                top = int(re.findall(r'\d+',tabs.get("bounds"))[1])
+                if y2 > y1 and y2 < top-10 and y1 > 150:
+                    tap_node(match)
+                    return
+        w,h = map(int,re.findall(r'(\d+)x(\d+)',adb("shell","wm","size").decode())[-1])
+        adb("shell","input","swipe",str(w//2),str(h*7//10),str(w//2),str(h//3),"500")
+    raise RuntimeError("Could not expose the button above the tab bar: " + label)
 
 
 def launch():
@@ -93,9 +133,12 @@ snap("property-passport", ["Cedar House", "Record details", "Detached house"])
 tap("Activity")
 tap("Everyday dishwasher", True)
 snap("asset-passport", ["Everyday dishwasher", "Record details", "DW-60"])
-tap("Share passport", True)
-# Android's system sharesheet displays the exported PDF's filename.
-snap("digital-passport-share", ["MatrixKeep-passport.pdf"], external=True)
+reveal("Share passport")
+chooser("share sheet", r"ChooserActivity")
+files = adb("shell", "run-as", PACKAGE, "find", "cache/passports", "-name", "MatrixKeep-passport.pdf").decode().splitlines()
+assert len(files)==1 and re.fullmatch(r"cache/passports/[a-f0-9-]+/MatrixKeep-passport.pdf",files[0])
+assert adb("exec-out","run-as",PACKAGE,"cat",files[0]).startswith(b"%PDF-")
+(OUT / "digital-passport-share.png").write_bytes(adb("exec-out","screencap","-p"))
 adb("shell", "input", "keyevent", "KEYCODE_BACK")
 adb("shell", "am", "force-stop", PACKAGE)
 launch()
@@ -104,3 +147,31 @@ tap("Dishwasher warranty")
 snap("warranty-passport", ["Dishwasher warranty", "Record details", "Kitchen appliance cover"])
 tap("Sera")
 snap("sera", ["Ask about your records", "Ask Sera"])
+
+tap("Add")
+tap("Upload document")
+reveal("Files")
+chooser("document picker", r"documentsui|DocumentsActivity")
+back()
+wait(["Add anything"])
+tap("Take photo")
+reveal("Photos")
+chooser("photo library", r"PhotoPickerActivity|photopicker")
+back()
+wait(["Add anything"])
+tap("Speak")
+adb("shell","pm","grant",PACKAGE,"android.permission.RECORD_AUDIO")
+reveal("Record")
+wait(["Stop"])
+time.sleep(2)
+tap("Stop")
+wait(["Recording ready for transcription."])
+print("Verified native audio record and stop",flush=True)
+adb("shell","svc","wifi","disable")
+adb("shell","svc","data","disable")
+try:
+    wait(["Offline"])
+finally:
+    adb("shell","svc","wifi","enable")
+    adb("shell","svc","data","enable")
+print("Verified offline notice and restored networking",flush=True)
