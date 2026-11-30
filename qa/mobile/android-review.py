@@ -180,10 +180,25 @@ tap("Add")
 tap("Upload document")
 pdf = Path(os.environ["RUNNER_TEMP"]) / "Mobile-QA-Dishwasher.pdf"
 # Render a real single-page PDF with its xref table, independent of any customer data.
-from PIL import Image, ImageDraw
-page = Image.new("RGB", (500, 300), "white")
-ImageDraw.Draw(page).text((30, 30), "MATRIXKEEP QA   Dishwasher receipt   GBP 425.00", fill="black")
-page.save(pdf, "PDF")
+stream = b"BT /F1 16 Tf 30 140 Td (MatrixKeep QA Dishwasher receipt GBP 425.00) Tj ET"
+objects = [
+    b"<< /Type /Catalog /Pages 2 0 R >>",
+    b"<< /Type /Pages /Count 1 /Kids [3 0 R] >>",
+    b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 500 300] /Resources << /Font << /F1 4 0 R >> >> /Contents 5 0 R >>",
+    b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
+    b"<< /Length %d >>\nstream\n" % len(stream) + stream + b"\nendstream",
+]
+data = bytearray(b"%PDF-1.4\n")
+offsets = []
+for number, obj in enumerate(objects, 1):
+    offsets.append(len(data))
+    data.extend(b"%d 0 obj\n" % number + obj + b"\nendobj\n")
+xref = len(data)
+data.extend(b"xref\n0 6\n0000000000 65535 f \n")
+for offset in offsets:
+    data.extend(b"%010d 00000 n \n" % offset)
+data.extend(b"trailer\n<< /Size 6 /Root 1 0 R >>\nstartxref\n%d\n%%%%EOF\n" % xref)
+pdf.write_bytes(data)
 adb("push", str(pdf), "/sdcard/Download/Mobile-QA-Dishwasher.pdf")
 adb("shell","am","broadcast","-a","android.intent.action.MEDIA_SCANNER_SCAN_FILE","-d","file:///sdcard/Download/Mobile-QA-Dishwasher.pdf")
 reveal("Files")
