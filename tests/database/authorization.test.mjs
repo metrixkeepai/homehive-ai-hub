@@ -1041,7 +1041,22 @@ test("household and business seats reserve once, require the verified recipient,
     assert.equal(await usage(), 1);
     await assert.rejects(accept(invitee, replacement), /Invitation unavailable/);
     await issue(token);
-    await accept(invitee, token);
+    const reference = (await db.query("select membership_link_reference($1) as ref", [token]))
+      .rows[0].ref;
+    const join = async (actor) =>
+      (
+        await db.query("select join_member_invitation($1,$2)->>'state' as state", [
+          actor,
+          reference,
+        ])
+      ).rows[0].state;
+    assert.equal(await join(owner), "wrong_account");
+    assert.equal(await join(invitee), "joined");
+    assert.equal(await join(invitee), "already_joined");
+    assert.equal(
+      (await db.query("select membership_link_reference($1) as ref", [token])).rows[0].ref,
+      reference,
+    );
     await assert.rejects(accept(invitee, token), /Invitation unavailable/);
     assert.equal(await usage(), 2);
     const cap = Number(

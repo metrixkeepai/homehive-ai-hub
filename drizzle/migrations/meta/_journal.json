@@ -505,6 +505,13 @@
       "when": 1796055000000,
       "tag": "0071_membership_invitation_identity",
       "breakpoints": true
+    },
+    {
+      "idx": 72,
+      "version": "7",
+      "when": 1796055100000,
+      "tag": "0072_membership_invitation_resume",
+      "breakpoints": true
     }
   ]
 }
