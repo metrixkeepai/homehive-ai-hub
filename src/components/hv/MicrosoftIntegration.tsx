@@ -44,8 +44,12 @@ function consent(popup: Window, url: string) {
   });
 }
 export function MicrosoftIntegration({ provider }: { provider: Provider }) {
+  const { current } = useStore();
   const qc = useQueryClient(),
-    status = useQuery({ queryKey: ["ms-status"], queryFn: () => msStatus() });
+    status = useQuery({
+      queryKey: ["ms-status", current.ownerId, current.id],
+      queryFn: () => msStatus({ data: { ownerId: current.ownerId, workspaceId: current.id } }),
+    });
   const [busy, setBusy] = useState(false);
   const grant = status.data?.connections.find((c) => c.connector_id === provider);
   async function run(fn: () => Promise<void>) {
@@ -70,7 +74,14 @@ export function MicrosoftIntegration({ provider }: { provider: Provider }) {
     }
     void run(async () => {
       try {
-        const url = await msStart({ data: { provider, origin: location.origin } });
+        const url = await msStart({
+          data: {
+            provider,
+            origin: location.origin,
+            ownerId: current.ownerId,
+            workspaceId: current.id,
+          },
+        });
         const { code, state } = await consent(p, url);
         await msFinish({ data: { provider, state, code } });
       } finally {
@@ -130,8 +141,11 @@ export function MicrosoftIntegration({ provider }: { provider: Provider }) {
   );
 }
 export function MicrosoftOverviewFields({ provider }: { provider: Provider }) {
-  const status = useQuery({ queryKey: ["ms-status"], queryFn: () => msStatus() });
   const { current } = useStore();
+  const status = useQuery({
+    queryKey: ["ms-status", current.ownerId, current.id],
+    queryFn: () => msStatus({ data: { ownerId: current.ownerId, workspaceId: current.id } }),
+  });
   const grant = status.data?.connections.find((c) => c.connector_id === provider);
   const access =
     provider === "outlook"

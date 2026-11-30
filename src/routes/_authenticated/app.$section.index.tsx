@@ -55,20 +55,20 @@ function SectionPage() {
   const { section } = Route.useParams();
   const search = Route.useSearch();
   const s = getSection(section);
-  const { added, remove } = useStore();
+  const { added, remove, current } = useStore();
   const [open, setOpen] = useState(!!search.add);
   const [filter, setFilter] = useState("");
   const [docType, setDocType] = useState("All");
   const [showArchived, setShowArchived] = useState(false);
   const [view, setView] = useViewMode(section);
   const google = useQuery({
-    queryKey: ["google-status"],
-    queryFn: () => getGoogleStatus(),
+    queryKey: ["google-status", current.ownerId, current.id],
+    queryFn: () => getGoogleStatus({ data: { ownerId: current.ownerId, workspaceId: current.id } }),
     enabled: section === "integrations",
   });
   const microsoft = useQuery({
-    queryKey: ["ms-status"],
-    queryFn: () => msStatus(),
+    queryKey: ["ms-status", current.ownerId, current.id],
+    queryFn: () => msStatus({ data: { ownerId: current.ownerId, workspaceId: current.id } }),
     enabled: section === "integrations",
   });
   if (section === "family" || section === "team") return <Membership section={section} />;

@@ -1070,6 +1070,46 @@ test("owner and accepted members share one Sera ledger, with scope changes and r
         ]);
       const used = async (account) =>
         (await db.query("select membership_usage($1) usage", [account])).rows[0].usage.sera_used;
+      // A native OAuth request holds capacity through code exchange. Consent remains user-bound.
+      const hold = (actor, provider) =>
+        db.query(
+          "insert into connector_oauth_requests(state_hash,user_id,account_id,workspace_id,provider,verifier,redirect_uri) values(gen_random_uuid()::text,$1,$2,$3,$4,'qa-only','https://example.test/return')",
+          [actor, owner.id, ws, provider],
+        );
+      for (const table of ["plan_defaults", "plan_versions"]) {
+        await db.query(
+          `update ${table} set entitlements=jsonb_set(entitlements,'{connected_apps}',jsonb_build_object('on',true,'limit',2)) where plan_key=$1` +
+            (table === "plan_versions" ? " and status='approved'" : ""),
+          [plan],
+        );
+      }
+      await hold(owner.id, "outlook");
+      await hold(guest.id, "onedrive");
+      const capacity = async (id) =>
+        Number((await db.query("select connected_app_usage($1) n", [id])).rows[0].n);
+      assert.equal(await capacity(owner.id), 2);
+      assert.equal(await capacity(guest.id), 0);
+      for (const [actor, provider] of [
+        [owner.id, "onedrive"],
+        [guest.id, "outlook"],
+      ]) {
+        await db.query("savepoint cap");
+        await assert.rejects(hold(actor, provider), /Connected app allowance reached/);
+        await db.query("rollback to savepoint cap");
+      }
+      await db.query(
+        "update connector_oauth_requests set claimed=true where user_id=$1 and account_id=$2",
+        [guest.id, owner.id],
+      );
+      await db.query(
+        "insert into app_user_connections(user_id,account_id,workspace_id,connector_id,connection_key_ciphertext) values($1,$2,$3,'onedrive','qa-only')",
+        [guest.id, owner.id, ws],
+      );
+      assert.equal(await capacity(owner.id), 2);
+      await db.query("select disconnect_connector($1,'onedrive')", [guest.id]);
+      assert.equal(await capacity(owner.id), 1);
+      await db.query("delete from connector_oauth_requests where account_id=$1", [owner.id]);
+      assert.equal(await capacity(owner.id), 0);
       await charge(owner.id, owner.id, ws);
       await charge(guest.id, owner.id, ws);
       assert.equal(await used(owner.id), 2);
