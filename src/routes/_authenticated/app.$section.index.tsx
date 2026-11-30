@@ -59,20 +59,20 @@ function SectionPage() {
   const search = Route.useSearch();
   const spend = useFeature("subscription_intelligence");
   const s = getSection(section);
-  const { added, remove } = useStore();
+  const { added, remove, current } = useStore();
   const [open, setOpen] = useState(!!search.add);
   const [filter, setFilter] = useState("");
   const [docType, setDocType] = useState("All");
   const [showArchived, setShowArchived] = useState(false);
   const [view, setView] = useViewMode(section);
   const google = useQuery({
-    queryKey: ["google-status"],
-    queryFn: () => getGoogleStatus(),
+    queryKey: ["google-status", current.ownerId, current.id],
+    queryFn: () => getGoogleStatus({ data: { ownerId: current.ownerId, workspaceId: current.id } }),
     enabled: section === "integrations",
   });
   const microsoft = useQuery({
-    queryKey: ["ms-status"],
-    queryFn: () => msStatus(),
+    queryKey: ["ms-status", current.ownerId, current.id],
+    queryFn: () => msStatus({ data: { ownerId: current.ownerId, workspaceId: current.id } }),
     enabled: section === "integrations",
   });
   if (spendSections.includes(section)) return <SpendPage key={section} section={section} />;

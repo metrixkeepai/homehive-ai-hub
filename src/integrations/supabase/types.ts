@@ -272,6 +272,8 @@ export type Database = {
       };
       app_user_connections: {
         Row: {
+          account_id: string;
+          workspace_id: string | null;
           connection_key_ciphertext: string;
           connector_id: string;
           created_at: string;
@@ -284,6 +286,8 @@ export type Database = {
           user_id: string;
         };
         Insert: {
+          account_id?: string;
+          workspace_id?: string | null;
           connection_key_ciphertext: string;
           connector_id: string;
           created_at?: string;
@@ -296,6 +300,8 @@ export type Database = {
           user_id: string;
         };
         Update: {
+          account_id?: string;
+          workspace_id?: string | null;
           connection_key_ciphertext?: string;
           connector_id?: string;
           created_at?: string;
