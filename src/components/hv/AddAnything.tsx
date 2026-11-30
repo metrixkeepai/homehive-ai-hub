@@ -516,16 +516,14 @@ export function AddAnything({
             toast.error("Records saved, but the attachment upload failed. Add it from Evidence.");
             continue;
           }
-          const metadata = await supabase
-            .from("evidence_files")
-            .insert({
-              user_id: current.ownerId ?? u.user.id,
-              item_id: rec.id,
-              path,
-              name: file.name,
-              mime: file.type,
-              size: file.size,
-            });
+          const metadata = await supabase.from("evidence_files").insert({
+            user_id: current.ownerId ?? u.user.id,
+            item_id: rec.id,
+            path,
+            name: file.name,
+            mime: file.type,
+            size: file.size,
+          });
           if (metadata.error) {
             const cleanup = await supabase.storage.from("evidence").remove([path]);
             toast.error(
