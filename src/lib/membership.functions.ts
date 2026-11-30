@@ -9,6 +9,7 @@ const details = z.object({
   email: z.email().max(254),
   role: z.enum(["member", "admin"]),
   assignment: z.uuid().nullable(),
+  resend: z.boolean().optional(),
 });
 async function database(): Promise<SupabaseClient> {
   return (await import("@/integrations/supabase/client.server")).supabaseAdmin;
@@ -28,6 +29,7 @@ export const inviteMember = createServerFn({ method: "POST" })
       _name: data.name,
       _role: data.role,
       _assignment: data.assignment,
+      _resend: data.resend === true,
       _hash: randomBytes(32).toString("hex"),
     });
     if (error)

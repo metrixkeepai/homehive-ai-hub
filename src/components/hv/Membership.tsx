@@ -1,3 +1,5 @@
+import { ViewToggle, useViewMode } from "./ViewToggle";
+import { Plus, Users } from "lucide-react";
 import { useState } from "react";
 import { useQuery, useQueryClient, useMutation } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
@@ -19,9 +21,11 @@ export function Membership({ id, section }: { id?: string; section: "team" | "fa
   const [open, setOpen] = useState(false);
   const [edit, setEdit] = useState<DirectoryEntry | null>(null);
   const [filter, setFilter] = useState("");
+  const [mode, setMode] = useViewMode(section);
   const key = ["members", email, current.ownerId, current.id];
   const q = useQuery({
     queryKey: key,
+    refetchInterval: 20_000,
     queryFn: () =>
       membershipDirectory({ data: { ownerId: current.ownerId, workspaceId: current.id } }),
   });
@@ -63,9 +67,20 @@ export function Membership({ id, section }: { id?: string; section: "team" | "fa
   if (q.error || !q.data)
     return <p className="p-8">{q.error?.message ?? "Members unavailable."}</p>;
   if (id && !member) return <p className="p-8">Member unavailable.</p>;
+  const entries = q.data.entries.filter((m) => m.state !== "removed");
+  const visible = entries.filter((m) =>
+    (m.display_name + " " + m.email).toLowerCase().includes(filter.trim().toLowerCase()),
+  );
+  const active = 1 + entries.filter((m) => m.state === "active").length;
+  const pending = entries.filter((m) => ["invited", "delivery uncertain"].includes(m.state)).length;
+  const empty = filter.trim()
+    ? "No matching members."
+    : section === "family"
+      ? "No family members yet."
+      : "No team members yet.";
   return (
-    <main className="mx-auto max-w-6xl space-y-6 px-6 py-8">
-      <nav>
+    <main className="mx-auto max-w-6xl space-y-6 px-4 py-8 md:px-6">
+      <nav className="text-sm text-muted-foreground">
         <Link to="/app">Home</Link> /{" "}
         <Link to="/app/$section" params={{ section }}>
           {title}
@@ -111,6 +126,7 @@ export function Membership({ id, section }: { id?: string; section: "team" | "fa
                           name: member.display_name,
                           email: member.email,
                           role: member.role,
+                          resend: true,
                           assignment: member.assignment_id,
                         },
                       })
@@ -150,39 +166,114 @@ export function Membership({ id, section }: { id?: string; section: "team" | "fa
         </>
       ) : (
         <>
-          <header className="flex flex-wrap items-center justify-between gap-4">
-            <h1 className="font-display text-4xl">{title}</h1>
-            {q.data.canManage && <Button onClick={start}>Invite member</Button>}
+          <header className="flex flex-wrap items-end justify-between gap-4">
+            <div>
+              <h1 className="flex items-center gap-3 font-display text-4xl">
+                <Users className="h-7 w-7 text-primary" />
+                {title}
+              </h1>
+              <p className="mt-2 text-muted-foreground">
+                {section === "family"
+                  ? "Share your home with the people who live in it."
+                  : "Manage the people who share your workspace."}
+              </p>
+            </div>
+            {q.data.canManage && (
+              <button
+                onClick={start}
+                className="flex items-center gap-2 rounded-full bg-aurora px-5 py-2.5 text-sm font-semibold text-primary-foreground shadow-glow"
+              >
+                <Plus className="h-4 w-4" />
+                Invite member
+              </button>
+            )}
           </header>
-          <p>
+          <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
+            {[
+              ["Members", active + pending],
+              ["Active", active],
+            ].map(([label, value]) => (
+              <div key={label} className="rounded-2xl border bg-card p-4 shadow-soft">
+                <p className="font-display text-2xl">{value}</p>
+                <p className="text-sm text-muted-foreground">{label}</p>
+              </div>
+            ))}
+          </div>
+          <p className="text-sm text-muted-foreground">
             {q.data.used} / {q.data.limit ?? "unlimited"} seats · Owner, active members and pending
             invitations
           </p>
-          <input
-            aria-label="Filter members"
-            placeholder="Filter members…"
-            className="w-full rounded-full border bg-card px-4 py-2"
-            value={filter}
-            onChange={(e) => setFilter(e.target.value)}
-          />
-          <div className="grid gap-4 sm:grid-cols-2">
-            {q.data.entries
-              .filter((m) =>
-                (m.display_name + " " + m.email).toLowerCase().includes(filter.toLowerCase()),
-              )
-              .map((m) => (
+          <div className="flex items-center gap-3">
+            <input
+              aria-label="Filter members"
+              placeholder="Filter members…"
+              className="min-w-0 flex-1 rounded-full border bg-card px-4 py-2"
+              value={filter}
+              onChange={(e) => setFilter(e.target.value)}
+            />
+            <ViewToggle mode={mode} onChange={setMode} />
+          </div>
+          {mode === "table" ? (
+            <div className="overflow-x-auto rounded-2xl border bg-card shadow-soft">
+              <table className="w-full text-left text-sm">
+                <thead className="bg-muted/50 text-xs uppercase text-muted-foreground">
+                  <tr>
+                    {["Name", "Email", "Status", "Role"].map((label) => (
+                      <th key={label} className="p-4">
+                        {label}
+                      </th>
+                    ))}
+                  </tr>
+                </thead>
+                <tbody>
+                  {visible.map((m) => (
+                    <tr key={m.id} className="border-t">
+                      <td className="p-4">
+                        <Link
+                          to="/app/$section/$id"
+                          params={{ section, id: m.id }}
+                          className="font-semibold"
+                        >
+                          {m.display_name}
+                        </Link>
+                      </td>
+                      <td className="p-4">{m.email}</td>
+                      <td className="p-4 capitalize">{m.state}</td>
+                      <td className="p-4 capitalize">{m.role}</td>
+                    </tr>
+                  ))}
+                  {!visible.length && (
+                    <tr>
+                      <td colSpan={4} className="p-8 text-center text-muted-foreground">
+                        {empty}
+                      </td>
+                    </tr>
+                  )}
+                </tbody>
+              </table>
+            </div>
+          ) : visible.length ? (
+            <div className="grid gap-4 sm:grid-cols-2">
+              {visible.map((m) => (
                 <Link
                   key={m.id}
                   to="/app/$section/$id"
                   params={{ section, id: m.id }}
-                  className="rounded-2xl border bg-card p-5"
+                  className="rounded-2xl border bg-card p-5 shadow-soft"
                 >
                   <strong>{m.display_name}</strong>
-                  <p>{m.email}</p>
-                  <span className="capitalize">{m.state}</span>
+                  <p className="text-sm text-muted-foreground">{m.email}</p>
+                  <span className="mt-2 inline-block rounded-full bg-primary/10 px-2 py-1 text-xs font-semibold capitalize text-primary">
+                    {m.state}
+                  </span>
                 </Link>
               ))}
-          </div>
+            </div>
+          ) : (
+            <div className="rounded-2xl border bg-card p-8 text-center text-muted-foreground shadow-soft">
+              {empty}
+            </div>
+          )}
         </>
       )}
       <Dialog open={open} onOpenChange={setOpen}>

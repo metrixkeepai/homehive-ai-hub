@@ -992,6 +992,29 @@ test("household and business seats reserve once, require the verified recipient,
         hash,
       ]);
     const id = (await issue(token)).rows[0].id;
+    const dispatch = async () =>
+      (
+        await db.query(
+          "select dispatch_id,token_hash from workspace_invitations where member_id=$1",
+          [id],
+        )
+      ).rows[0];
+    const firstDispatch = await dispatch();
+    await db.query("select issue_member_invitation($1,$1,$2,$3,'Guest','member',null,$4,false)", [
+      owner,
+      ws,
+      email,
+      replacement,
+    ]);
+    assert.deepEqual(await dispatch(), firstDispatch);
+    assert.equal(
+      (
+        await db.query(
+          "select has_function_privilege('authenticated','public.member_email_matches(uuid,text,boolean)','execute') allowed",
+        )
+      ).rows[0].allowed,
+      false,
+    );
     const usage = async () =>
       Number((await db.query("select member_seats($1) as n", [owner])).rows[0].n);
     assert.equal(await usage(), 2);

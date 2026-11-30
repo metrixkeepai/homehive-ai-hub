@@ -254,7 +254,9 @@ function Detail() {
                   (value.limit?.toLocaleString("en-GB") ?? "unlimited") +
                   (value.unit === "bytes" ? " bytes" : ""),
               ]),
-              ["Active members", String(data.seats?.active ?? "—")],
+              ["Workspace owner", data.email ?? "—"],
+              ["Inactive members", String(data.seats?.inactive ?? "—")],
+              ["Active invited members", String(data.seats?.active ?? "—")],
               ["Pending invites", String(data.seats?.pending ?? "—")],
               ["Workspaces", data.workspaces.map((w) => w.name).join(", ")],
             ].map(([k, v]) => (
