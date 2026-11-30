@@ -6,9 +6,8 @@ type Operation =
   | "askSera"
   | "getGoogleStatus"
   | "msStatus"
-  | "startGoogleConnect"
+  | "mobileConnect"
   | "completeGoogleConnect"
-  | "msStart"
   | "msFinish"
   | "connectorInbox";
 export async function invoke<T>(operation: Operation, data: unknown = {}): Promise<T> {

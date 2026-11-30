@@ -74,5 +74,16 @@
 	<string>Record a description to transcribe and review before saving.</string>
 	<key>NSFaceIDUsageDescription</key>
 	<string>Unlock your signed-in MatrixKeep session on this device.</string>
+	<key>CFBundleURLTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleURLName</key>
+			<string>MatrixKeep consent return</string>
+			<key>CFBundleURLSchemes</key>
+			<array>
+				<string>$(PRODUCT_BUNDLE_IDENTIFIER)</string>
+			</array>
+		</dict>
+	</array>
 </dict>
 </plist>

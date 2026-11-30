@@ -1,21 +1,23 @@
+import { mobileConnect } from "@/lib/mobile-consent.functions";
 import { createFileRoute } from "@tanstack/react-router";
 import { extractRecords } from "@/lib/capture.functions";
 import { transcribeToEnglish } from "@/lib/speech.functions";
 import { askSera } from "@/lib/sera.functions";
-import { getGoogleStatus, startGoogleConnect, completeGoogleConnect } from "@/lib/google.functions";
-import { msStatus, msStart, msFinish } from "@/lib/ms.functions";
+import { getGoogleStatus, completeGoogleConnect } from "@/lib/google.functions";
+import { msStatus, msFinish } from "@/lib/ms.functions";
 import { connectorInbox } from "@/lib/connector-checks.functions";
 // Each allowlisted function runs its existing bearer authentication, validation,
 // entitlement and workspace checks in the request context. Cookies confer no access.
 const handlers = {
+  mobileConnect,
   extractRecords,
   transcribeToEnglish,
   askSera,
   getGoogleStatus,
   msStatus,
-  startGoogleConnect,
+
   completeGoogleConnect,
-  msStart,
+
   msFinish,
   connectorInbox,
 };

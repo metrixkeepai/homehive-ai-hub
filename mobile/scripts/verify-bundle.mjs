@@ -5,7 +5,7 @@ const meta = JSON.parse(await readFile(new URL("mobile-build.json", root), "utf8
 assert.equal(meta.environment, process.env.MOBILE_ENV);
 const expected =
   meta.environment === "staging"
-    ? "https://matrixkeep-staging-web-893477687403.europe-west2.run.app"
+    ? "https://matrixkeep-staging-mobile-api-893477687403.europe-west2.run.app"
     : "https://matrixkeep.com";
 assert.equal(meta.origin, expected);
 const paths = await readdir(new URL("assets/", root));

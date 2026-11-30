@@ -1,3 +1,5 @@
+import { finishConsent } from "./consent";
+import { PushNotifications } from "@capacitor/push-notifications";
 import React, { useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import type { Session } from "@supabase/supabase-js";
@@ -74,20 +76,43 @@ function Workspace({ session, onLock }: { session: Session; onLock: () => void }
   }, [user]);
   useEffect(() => {
     let live = true;
-    const handle = (raw: string) => {
+    const seen = new Set<string>();
+    const handle = async (raw: string) => {
+      try {
+        await finishConsent(raw);
+      } catch {
+        if (live) window.dispatchEvent(new Event("matrixkeep-connector-updated"));
+      }
       const target = recordLink(raw, environment.origin);
       if (live && target) {
+        const { data } = await db
+          .from("home_items")
+          .select("workspace_id")
+          .eq("user_id", user)
+          .eq("section", target.section)
+          .eq("id", target.id)
+          .maybeSingle();
+        if (!live) return;
+        if (data) setWorkspace(data.workspace_id ?? null);
         setLink(target);
         setStart("passports");
       }
     };
     const listener = App.addListener("appUrlOpen", (e) => handle(e.url));
+    const pushes = PushNotifications.addListener("pushNotificationActionPerformed", (event) => {
+      const id = event.notification.id,
+        url = event.notification.data?.url;
+      if (seen.has(id) || typeof url !== "string" || !recordLink(url, environment.origin)) return;
+      seen.add(id);
+      void handle(url);
+    }).catch(() => null);
     void App.getLaunchUrl().then((r) => r && handle(r.url));
     return () => {
       live = false;
       void listener.then((l) => l.remove());
+      void pushes.then((l) => l?.remove());
     };
-  }, []);
+  }, [user]);
   return (
     <Board
       key={workspace ?? "personal"}

@@ -1,0 +1,42 @@
+name: Mobile staging API
+on:
+  push:
+    branches: ['feature/matrixkeep-mobile']
+    paths:
+      - 'server/mobile*.mjs'
+      - 'src/routes/api/mobile/**'
+      - 'src/lib/mobile*.ts'
+      - 'src/lib/google-consent.server.ts'
+      - 'src/lib/ms-connector.server.ts'
+      - 'mobile/scripts/deploy-staging-api.sh'
+      - '.github/workflows/mobile-staging-api.yml'
+permissions:
+  contents: read
+  id-token: write
+concurrency:
+  group: matrixkeep-mobile-staging-api
+  cancel-in-progress: false
+jobs:
+  deploy:
+    if: github.repository == 'metrixkeepai/homehive-ai-hub' && github.ref == 'refs/heads/feature/matrixkeep-mobile'
+    runs-on: ubuntu-latest
+    environment: staging
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify staging identity
+        env:
+          PROJECT: ${{ vars.GCP_PROJECT_ID }}
+          DEPLOYER: ${{ vars.MOBILE_STAGING_DEPLOY_SERVICE_ACCOUNT || vars.GCP_DEPLOY_SERVICE_ACCOUNT }}
+        run: |
+          [[ "$PROJECT" == matrixkeep-staging && "$DEPLOYER" == *@matrixkeep-staging.iam.gserviceaccount.com ]]
+      - uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: ${{ vars.MOBILE_STAGING_IDENTITY_PROVIDER || vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
+          service_account: ${{ vars.MOBILE_STAGING_DEPLOY_SERVICE_ACCOUNT || vars.GCP_DEPLOY_SERVICE_ACCOUNT }}
+      - uses: google-github-actions/setup-gcloud@v2
+      - name: Build and verify isolated mobile API
+        env:
+          MOBILE_APPLE_TEAM_ID: ${{ vars.MOBILE_APPLE_TEAM_ID }}
+          MOBILE_ANDROID_CERT_SHA256: ${{ vars.MOBILE_ANDROID_CERT_SHA256 }}
+        run: bash mobile/scripts/deploy-staging-api.sh

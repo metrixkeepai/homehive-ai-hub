@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import type { Session } from "@supabase/supabase-js";
-import { App } from "@capacitor/app";
-import { Browser } from "@capacitor/browser";
+import { beginConsent } from "./consent";
+
 import { Capacitor } from "@capacitor/core";
 import { PushNotifications } from "@capacitor/push-notifications";
 import { db, vault, verifyDevice, environment } from "./session";
@@ -176,51 +176,11 @@ export function Integrations() {
         });
     }
     void read().catch((e) => live && setMsg(e.message));
-    async function handle(url: string) {
-      try {
-        const u = new URL(url),
-          {
-            data: { session },
-          } = await db.auth.getSession();
-        if (
-          !session ||
-          u.origin !== environment.origin ||
-          u.username ||
-          u.password ||
-          u.hash ||
-          !["/api/oauth/google/return", "/api/oauth/microsoft/return"].includes(u.pathname)
-        )
-          return;
-        const key = "oauth-" + session.user.id,
-          raw = await vault.getItem(key);
-        if (!raw) return;
-        const p = JSON.parse(raw);
-        const isGoogle = p.provider.startsWith("google_");
-        if (
-          Date.now() > p.expires ||
-          u.searchParams.get("state") !== p.state ||
-          u.pathname !== "/api/oauth/" + (isGoogle ? "google" : "microsoft") + "/return"
-        )
-          return;
-        await vault.removeItem(key);
-        await Browser.close().catch(() => {});
-        const code = u.searchParams.get("code");
-        if (!code) throw Error("Connection cancelled.");
-        await invoke(isGoogle ? "completeGoogleConnect" : "msFinish", {
-          [isGoogle ? "connector" : "provider"]: p.provider,
-          state: p.state,
-          code,
-        });
-        if (live) setRevision((v) => v + 1);
-      } catch (e) {
-        if (live) setMsg((e as Error).message);
-      }
-    }
-    const l = App.addListener("appUrlOpen", (e) => handle(e.url));
-    void App.getLaunchUrl().then((x) => x && handle(x.url));
+    const changed = () => setRevision((n) => n + 1);
+    window.addEventListener("matrixkeep-connector-updated", changed);
     return () => {
       live = false;
-      void l.then((x) => x.remove());
+      window.removeEventListener("matrixkeep-connector-updated", changed);
     };
   }, [revision]);
   async function connect(provider: string) {
@@ -228,30 +188,7 @@ export function Integrations() {
       const {
         data: { session },
       } = await db.auth.getSession();
-      if (!session) return;
-      const google = provider.startsWith("google_");
-      const opts = google
-        ? { connector: provider, origin: environment.origin }
-        : { provider, origin: environment.origin };
-      const result = await invoke<{ authorizationUrl: string; state: string } | string>(
-        google ? "startGoogleConnect" : "msStart",
-        opts,
-      );
-      const u = new URL(typeof result === "string" ? result : result.authorizationUrl);
-      if (
-        u.protocol !== "https:" ||
-        u.hostname !== (google ? "accounts.google.com" : "login.microsoftonline.com") ||
-        u.username ||
-        u.password
-      )
-        throw Error("Unrecognised consent address.");
-      const state = u.searchParams.get("state");
-      if (!state || state.length < 32) throw Error("Invalid consent state.");
-      await vault.setItem(
-        "oauth-" + session.user.id,
-        JSON.stringify({ provider, state, expires: Date.now() + 600000 }),
-      );
-      await Browser.open({ url: u.href });
+      if (session) await beginConsent(provider, session.user.id);
     } catch (e) {
       setMsg((e as Error).message);
     }

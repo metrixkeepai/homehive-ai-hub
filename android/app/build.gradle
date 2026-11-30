@@ -21,7 +21,7 @@ android {
         staging {
             dimension "environment"
             applicationIdSuffix ".staging"
-            manifestPlaceholders = [appHost: "matrixkeep-staging-web-893477687403.europe-west2.run.app"]
+            manifestPlaceholders = [appHost: "matrixkeep-staging-mobile-api-893477687403.europe-west2.run.app"]
         }
         candidate {
             dimension "environment"

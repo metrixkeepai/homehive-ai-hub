@@ -9,8 +9,12 @@ const targets = {
   candidate: ["https://matrixkeep.com", "caqtifaytqukimdkyahv"],
 };
 if (!Object.hasOwn(targets, env)) throw Error("Select MOBILE_ENV=staging or candidate.");
-const [origin, ref] = targets[env];
-const response = await fetch(origin + "/matrixkeep-config.js", {
+const [configOrigin, ref] = targets[env];
+const origin =
+  env === "staging"
+    ? "https://matrixkeep-staging-mobile-api-893477687403.europe-west2.run.app"
+    : configOrigin;
+const response = await fetch(configOrigin + "/matrixkeep-config.js", {
   redirect: "error",
   signal: AbortSignal.timeout(30000),
 });
@@ -26,7 +30,7 @@ const claims =
     ? JSON.parse(Buffer.from(key.split(".")[1], "base64url").toString())
     : {};
 if (
-  cfg.VITE_APP_ORIGIN !== origin ||
+  cfg.VITE_APP_ORIGIN !== configOrigin ||
   cfg.VITE_SUPABASE_URL !== "https://" + ref + ".supabase.co" ||
   !(
     typeof key === "string" &&

@@ -319,7 +319,7 @@
 				MATRIXKEEP_ENV = staging;
 				CODE_SIGN_ENTITLEMENTS = App/App.entitlements;
 				MATRIXKEEP_APNS = development;
-				MATRIXKEEP_HOST = matrixkeep-staging-web-893477687403.europe-west2.run.app;
+				MATRIXKEEP_HOST = matrixkeep-staging-mobile-api-893477687403.europe-west2.run.app;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG;
 				SWIFT_VERSION = 5.0;
