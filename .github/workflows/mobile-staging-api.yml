@@ -30,6 +30,8 @@ jobs:
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       - name: Test the digest and serving evidence gates
         run: python3 qa/mobile/staging-deploy-test.py
       - name: Verify staging identity
@@ -53,7 +55,13 @@ jobs:
             (.service_account_impersonation_url | endswith("/matrixkeep-mobile-deploy@matrixkeep-staging.iam.gserviceaccount.com:generateAccessToken"))
           ' "$GOOGLE_APPLICATION_CREDENTIALS" >/dev/null
           gcloud auth print-access-token --quiet >/dev/null
+      - name: Verify the existing mobile release without rebuilding
+        if: github.event.head_commit.message == 'Verify existing mobile staging release'
+        env:
+          MOBILE_EVIDENCE_DIR: ${{ runner.temp }}/mobile-staging-evidence
+        run: bash mobile/scripts/audit-staging-api.sh
       - name: Submit Cloud Build, deploy the verified digest and check the serving revision
+        if: github.event.head_commit.message != 'Verify existing mobile staging release'
         env:
           MOBILE_EVIDENCE_DIR: ${{ runner.temp }}/mobile-staging-evidence
           MOBILE_APPLE_TEAM_ID: ${{ vars.MOBILE_APPLE_TEAM_ID }}

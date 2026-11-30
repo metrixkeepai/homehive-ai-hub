@@ -9,8 +9,12 @@ region=europe-west2
 repo="$region-docker.pkg.dev/$project/matrixkeep-mobile/mobile-api"
 builder="projects/$project/serviceAccounts/matrixkeep-mobile-build@$project.iam.gserviceaccount.com"
 scope=(--project="$project" --region="$region")
-id=$(gcloud builds submit --no-source "${scope[@]}" --config=mobile/cloudbuild-staging-api.yaml \
-  --service-account="$builder" --substitutions="_SOURCE_SHA=$sha" --async --quiet --format='value(id)')
+if (( $# == 2 )); then
+  id=$2
+else
+  id=$(gcloud builds submit --no-source "${scope[@]}" --config=mobile/cloudbuild-staging-api.yaml \
+    --service-account="$builder" --substitutions="_SOURCE_SHA=$sha" --async --quiet --format='value(id)')
+fi
 [[ $id =~ ^[[:xdigit:]]{8}(-[[:xdigit:]]{4}){3}-[[:xdigit:]]{12}$ ]]
 echo "Cloud Build: https://console.cloud.google.com/cloud-build/builds;region=$region/$id?project=$project" >&2
 end=$((SECONDS + 1800))

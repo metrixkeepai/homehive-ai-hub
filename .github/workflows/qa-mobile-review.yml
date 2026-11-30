@@ -46,6 +46,19 @@ jobs:
       SOURCE_SHA: '23d8f8e2ecd83fa0ec5a9f22708d9558594385dc'
     steps:
       - uses: actions/checkout@v4
+      - name: Wait for the exact staging artifact
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ARTIFACT: ${{ matrix.artifact }}
+        run: |
+          for attempt in {1..60}; do
+            found=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$SOURCE_RUN/artifacts" --jq "[.artifacts[] | select(.name==\"$ARTIFACT\" and .expired==false)] | length")
+            if [[ $found == 1 ]]; then exit 0; fi
+            state=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$SOURCE_RUN" --jq .status)
+            if [[ $state == completed ]]; then echo "The source run finished without this artifact."; exit 1; fi
+            sleep 20
+          done
+          exit 1
       - uses: actions/download-artifact@v4
         with:
           run-id: ${{ env.SOURCE_RUN }}

@@ -70,6 +70,13 @@ class ReleaseGate(unittest.TestCase):
         self.assertEqual(self.verify(), 0)
         self.assertEqual(json.loads((self.dir / "evidence").read_text())["revision"], REV)
 
+    def test_existing_build_uses_no_submit(self):
+        self.mock("gcloud", f"""case "$1 $2 $3" in
+'builds describe {ID}') cat "$FIXTURES/build" ;;
+'artifacts docker images') echo {DIGEST} ;;
+*) exit 70 ;; esac""")
+        self.assertEqual(self.execute("build-staging-api.sh", self.dir / "receipt", ID), 0)
+
     def test_registry_mismatch(self):
         self.env["REGISTRY_DIGEST"] = "sha256:" + "c" * 64
         self.assertNotEqual(self.execute("build-staging-api.sh", self.dir / "output"), 0)
@@ -94,7 +101,7 @@ class ReleaseGate(unittest.TestCase):
         self.assertNotEqual(self.verify(), 0)
 
     def test_wrong_health_source(self):
-        self.write("health", {"source": SHA[::-1].replace("a", "b"), "status": "ok"})
+        self.write("health", {"source": "c" * 40, "status": "ok"})
         self.assertNotEqual(self.verify(), 0)
 
 
