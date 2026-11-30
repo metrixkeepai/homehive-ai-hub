@@ -2,7 +2,7 @@ name: Mobile staging live API QA
 on:
   push:
     branches: [feature/matrixkeep-mobile]
-    paths: ['qa/mobile/live-api.mjs', '.github/workflows/qa-mobile-live.yml']
+    paths: ['qa/mobile/live-api.mjs', 'qa/mobile/human-speech.py', '.github/workflows/qa-mobile-live.yml']
 permissions:
   contents: read
 jobs:

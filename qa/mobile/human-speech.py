@@ -9,6 +9,7 @@ import subprocess
 import sys
 import tarfile
 import urllib.request
+import wave
 
 url = "https://huggingface.co/datasets/google/fleurs/resolve/70bb2e84b976b7e960aa89f1c648e09c59f894dd/data/ml_in/audio/dev.tar.gz"
 size = 4 * 1024 * 1024
@@ -23,4 +24,10 @@ with tarfile.open(fileobj=io.BytesIO(header), mode="r|gz") as tar:
         raise ValueError("FLEURS test recording unavailable")
 if hashlib.sha256(wav).hexdigest() != "753a291d4eff703be48176ecb4b988075e62df570d8167b7727075da1633d681":
     raise ValueError("FLEURS recording checksum mismatch")
-subprocess.run(["ffmpeg","-nostdin","-loglevel","error","-y","-i","pipe:0","-c:a","pcm_s16le","-ar","16000","-ac","1",str(Path(sys.argv[1])/"ml-human.wav")],input=wav,check=True)
+pcm = subprocess.run(
+    ["ffmpeg","-nostdin","-loglevel","error","-i","pipe:0","-f","s16le","-ar","16000","-ac","1","pipe:1"],
+    input=wav,check=True,capture_output=True
+).stdout
+with wave.open(str(Path(sys.argv[1]) / "ml-human.wav"), "wb") as output:
+    output.setparams((1,2,16000,0,"NONE","not compressed"))
+    output.writeframes(pcm)
