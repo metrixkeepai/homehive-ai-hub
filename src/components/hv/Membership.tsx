@@ -90,7 +90,7 @@ export function Membership({ id, section }: { id?: string; section: "team" | "fa
             {member.joined_at && (
               <p>Joined {new Date(member.joined_at).toLocaleDateString("en-GB")}</p>
             )}
-            {member.state !== "removed" && (
+            {q.data.canManage && member.state !== "removed" && (
               <div className="mt-4 flex flex-wrap gap-2">
                 <Button
                   onClick={() => {
@@ -152,7 +152,7 @@ export function Membership({ id, section }: { id?: string; section: "team" | "fa
         <>
           <header className="flex flex-wrap items-center justify-between gap-4">
             <h1 className="font-display text-4xl">{title}</h1>
-            <Button onClick={start}>Invite member</Button>
+            {q.data.canManage && <Button onClick={start}>Invite member</Button>}
           </header>
           <p>
             {q.data.used} / {q.data.limit ?? "unlimited"} seats · Owner, active members and pending

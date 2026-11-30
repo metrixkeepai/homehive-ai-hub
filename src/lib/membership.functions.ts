@@ -116,27 +116,31 @@ export const membershipDirectory = createServerFn({ method: "GET" })
         .maybeSingle();
       if (ws.error || !ws.data) throw Error("Workspace unavailable.");
     }
-    if (owner !== context.userId) {
+    let directory = db
+      .from("workspace_members")
+      .select(
+        "id,display_name,email,role,state,invited_at,joined_at,assignment_id,workspace_invitations(expires_at,delivery_state)",
+      )
+      .eq("owner_id", owner)
+      .filter("workspace_id", filter, data.workspaceId);
+    let canManage = owner === context.userId;
+    if (!canManage) {
       const grant = await db
         .from("workspace_members")
-        .select("id")
+        .select("id,role,assignment_id")
         .eq("owner_id", owner)
         .eq("user_id", context.userId)
-        .eq("role", "admin")
         .eq("state", "active")
         .filter("workspace_id", filter, data.workspaceId)
         .maybeSingle();
-      if (grant.error || !grant.data) throw Error("Administrator required.");
+      if (grant.error || !grant.data) throw Error("Workspace unavailable.");
+      canManage = grant.data.role === "admin";
+      if (!canManage) directory = directory.eq("id", grant.data.id);
+      else if (grant.data.assignment_id)
+        directory = directory.eq("assignment_id", grant.data.assignment_id);
     }
     const [rows, seats, ent] = await Promise.all([
-      db
-        .from("workspace_members")
-        .select(
-          "id,display_name,email,role,state,invited_at,joined_at,assignment_id,workspace_invitations(expires_at,delivery_state)",
-        )
-        .eq("owner_id", owner)
-        .filter("workspace_id", filter, data.workspaceId)
-        .order("invited_at", { ascending: false }),
+      directory.order("invited_at", { ascending: false }),
       db.rpc("member_seats", { _owner: owner }),
       db.rpc("account_entitlements", { _user: owner }),
     ]);
@@ -156,6 +160,7 @@ export const membershipDirectory = createServerFn({ method: "GET" })
       return { ...m, state } as DirectoryEntry;
     });
     return {
+      canManage,
       entries,
       used: Number(seats.data),
       limit: ent.data.users?.on ? (ent.data.users.limit as number | null) : 0,
@@ -173,16 +178,16 @@ export const joinedWorkspaces = createServerFn({ method: "GET" })
       .eq("state", "active");
     if (error) throw Error("Shared workspaces unavailable.");
     if (!data.length) return [];
+    const workspaceIds = data.map((m) => m.workspace_id).filter(Boolean);
     const [profiles, workspaces] = await Promise.all([
       db
         .from("profiles")
         .select("id,org_name,household,display_name,account_type,plan")
         .in("id", [...new Set(data.map((m) => m.owner_id))])
         .eq("suspended", false),
-      db
-        .from("workspaces")
-        .select("id,name,type,owner_id")
-        .in("id", data.map((m) => m.workspace_id).filter(Boolean)),
+      workspaceIds.length
+        ? db.from("workspaces").select("id,name,type,owner_id").in("id", workspaceIds)
+        : Promise.resolve({ data: [], error: null }),
     ]);
     if (profiles.error || workspaces.error) throw Error("Shared workspaces unavailable.");
     return data.flatMap((m) => {

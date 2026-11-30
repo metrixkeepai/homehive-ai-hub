@@ -33,3 +33,5 @@
 !scripts/connector-worker.ts
 !scripts/connector-fixture-qa.mjs
 !scripts/configure-connector-cron.mjs
+
+!scripts/billing-reconciliation-acceptance.mjs
