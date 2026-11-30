@@ -237,6 +237,12 @@ function Detail() {
                 p.trial_ends_at && new Date(p.trial_ends_at).toLocaleDateString("en-GB"),
               ],
               ["Joined", new Date(p.created_at).toLocaleDateString("en-GB")],
+              [
+                "Member seats",
+                data.seats ? data.seats.used + " / " + (data.seats.limit ?? "unlimited") : "—",
+              ],
+              ["Active members", String(data.seats?.active ?? "—")],
+              ["Pending invites", String(data.seats?.pending ?? "—")],
               ["Workspaces", data.workspaces.map((w) => w.name).join(", ")],
             ].map(([k, v]) => (
               <Fragment key={String(k)}>

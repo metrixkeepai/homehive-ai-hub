@@ -1,3 +1,4 @@
+import { Membership } from "@/components/hv/Membership";
 import { RecordEmailReminder } from "@/components/hv/RecordEmailReminder";
 import { RecordInsight } from "@/components/hv/RecordInsight";
 import {
@@ -97,6 +98,7 @@ function Detail() {
   const saved = useRecordLinks(
     own && section !== "integrations" ? id : "00000000-0000-0000-0000-000000000000",
   );
+  if (section === "family" || section === "team") return <Membership section={section} id={id} />;
   if (!item && loadingRecord) return <p className="p-8">Loading record…</p>;
   if (!s || !item) {
     return (

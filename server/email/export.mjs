@@ -10,6 +10,8 @@ const fields = {
   first_name: "Alex",
   email: "alex@example.com",
   inviter_name: "Morgan",
+  role: "member",
+  invitation_token: "x".repeat(43),
   workspace_name: "Family home",
   plan_name: "Family",
   billing_interval: "Monthly",

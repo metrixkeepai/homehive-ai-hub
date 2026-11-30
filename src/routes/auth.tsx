@@ -1,3 +1,4 @@
+import { acceptMembership } from "@/lib/membership.functions";
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 import { z } from "zod";
@@ -87,6 +88,15 @@ const schema = z.object({
 
 function AuthPage() {
   const navigate = useNavigate();
+  const [inviteSession, setInviteSession] = useState(false);
+  const [inviteError, setInviteError] = useState("");
+  useEffect(() => {
+    const token = new URLSearchParams(window.location.hash.slice(1)).get("membership");
+    if (token && /^[A-Za-z0-9_-]{43}$/.test(token)) {
+      sessionStorage.setItem("membership-invitation", token);
+      window.history.replaceState(null, "", window.location.pathname + "?membership=1");
+    }
+  }, []);
   const [mode, setMode] = useState<"in" | "up">("in");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -120,6 +130,18 @@ function AuthPage() {
 
   useEffect(() => {
     let active = true;
+    function goToWorkspace() {
+      if (sessionStorage.getItem("membership-invitation")) {
+        setInviteSession(true);
+        return;
+      }
+      if (new URLSearchParams(location.search).has("membership")) {
+        setInviteSession(true);
+        setInviteError("Open the invitation email again in this browser to join the workspace.");
+        return;
+      }
+      void navigate({ to: "/app", replace: true });
+    }
     (async () => {
       const params = new URLSearchParams(window.location.search);
       const code = params.get("code");
@@ -128,14 +150,14 @@ function AuthPage() {
         const { error } = await supabase.auth.exchangeCodeForSession(code);
         if (!active) return;
         if (!error || (await supabase.auth.getSession()).data.session) {
-          navigate({ to: "/app", replace: true });
+          goToWorkspace();
           return;
         }
       }
       const { data } = await supabase.auth.getSession();
       if (!active) return;
       if (data.session) {
-        navigate({ to: "/app", replace: true });
+        goToWorkspace();
         return;
       }
     })()
@@ -148,7 +170,7 @@ function AuthPage() {
     const { data } = supabase.auth.onAuthStateChange((_e, s) => {
       if (s)
         setTimeout(() => {
-          if (active) void navigate({ to: "/app", replace: true });
+          if (active) void goToWorkspace();
         }, 0);
     });
     return () => {
@@ -175,7 +197,9 @@ function AuthPage() {
       const { error } = await supabase.auth.signUp({
         ...p.data,
         options: {
-          emailRedirectTo: window.location.origin + "/app/plans",
+          emailRedirectTo:
+            window.location.origin +
+            (sessionStorage.getItem("membership-invitation") ? "/auth?membership=1" : "/app/plans"),
           data: {
             full_name: name.trim().slice(0, 100),
             account_type: kind,
@@ -201,11 +225,54 @@ function AuthPage() {
     const r = await supabase.auth.signInWithOAuth({
       provider: "google",
       // Land on the app shell so a successful SSO never paints the login form.
-      options: { redirectTo: window.location.origin + "/app" },
+      options: {
+        redirectTo:
+          window.location.origin +
+          (sessionStorage.getItem("membership-invitation") ? "/auth?membership=1" : "/app"),
+      },
     });
     if (r.error) toast.error(r.error.message ?? "Google sign-in failed");
   };
 
+  if (inviteSession)
+    return (
+      <main className="mx-auto max-w-md space-y-5 px-6 py-16">
+        <Logo />
+        <h1 className="font-display text-3xl">Join your shared workspace</h1>
+        <p>Your workspace owner provides the subscription.</p>
+        {inviteError && <p role="alert">{inviteError}</p>}
+        <Button
+          disabled={busy || !sessionStorage.getItem("membership-invitation")}
+          onClick={async () => {
+            setBusy(true);
+            try {
+              const id = await acceptMembership({
+                data: { token: sessionStorage.getItem("membership-invitation") ?? "" },
+              });
+              sessionStorage.removeItem("membership-invitation");
+              localStorage.setItem("hv-ws", "member-" + id);
+              await navigate({ to: "/app", replace: true });
+            } catch (e) {
+              setInviteError(e instanceof Error ? e.message : "Invitation unavailable.");
+            } finally {
+              setBusy(false);
+            }
+          }}
+        >
+          Accept invitation
+        </Button>
+        <Button
+          variant="outline"
+          onClick={async () => {
+            await supabase.auth.signOut();
+            setInviteSession(false);
+            setInviteError("");
+          }}
+        >
+          Use another login
+        </Button>
+      </main>
+    );
   if (checkingSession) {
     return (
       <div className="auth-experience flex min-h-screen items-center justify-center bg-background px-6">

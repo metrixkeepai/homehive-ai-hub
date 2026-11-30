@@ -59,6 +59,18 @@ export const catalogue = {
       "For your security, we recommend reviewing your account details if this change was unexpected.",
     ],
   },
+  workspace_invitation: {
+    subject: "You’ve been invited to MatrixKeep",
+    preview: "{inviter_name} invited you to {workspace_name}.",
+    title: "Join your shared workspace",
+    action: "Accept invitation",
+    before: [
+      "{inviter_name} invited you to join {workspace_name} as a {role}. Sign in or create your login to use the workspace’s existing plan.",
+    ],
+    after: [
+      "This invitation expires in seven days. If you did not expect it, you can ignore this email.",
+    ],
+  },
   invite: {
     subject: "You’ve been invited to MatrixKeep",
     preview: "{inviter_name} has invited you to access {workspace_name}.",
