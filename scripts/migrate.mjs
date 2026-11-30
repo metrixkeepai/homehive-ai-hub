@@ -88,12 +88,22 @@ try {
     migrations = [feature, catalogue, setup, exports];
   }
   if (process.env.ONLY_MEMBERSHIP_COMPAT === "true") {
-    if (process.env.APP_ENV !== "staging" || process.env.EXPECTED_SUPABASE_REF !== "cdfpupivjjamhvmfcvry")
+    if (
+      process.env.APP_ENV !== "staging" ||
+      process.env.EXPECTED_SUPABASE_REF !== "cdfpupivjjamhvmfcvry"
+    )
       throw Error("Unexpected membership compatibility database");
-    const [last] = await sql`select created_at,hash from drizzle.__drizzle_migrations order by created_at desc limit 1`;
-    const prior = migrations.find(m => m.folderMillis === 1795903000000);
-    const target = migrations.find(m => m.folderMillis === 1796054400000);
-    if (!prior || !target || ![prior,target].some(m => m.folderMillis === Number(last?.created_at) && m.hash === last.hash))
+    const [last] =
+      await sql`select created_at,hash from drizzle.__drizzle_migrations order by created_at desc limit 1`;
+    const prior = migrations.find((m) => m.folderMillis === 1795903000000);
+    const target = migrations.find((m) => m.folderMillis === 1796054400000);
+    if (
+      !prior ||
+      !target ||
+      ![prior, target].some(
+        (m) => m.folderMillis === Number(last?.created_at) && m.hash === last.hash,
+      )
+    )
       throw Error("Unexpected staging schema before membership");
     migrations = [target];
   }
