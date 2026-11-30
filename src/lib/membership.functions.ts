@@ -74,23 +74,38 @@ export const manageMember = createServerFn({ method: "POST" })
     return true;
   });
 
-export const acceptMembership = createServerFn({ method: "POST" })
-  .middleware([requireSupabaseAuth])
+export const resolveMembershipLink = createServerFn({ method: "POST" })
   .inputValidator((v: unknown) =>
     z.object({ token: z.string().regex(/^[A-Za-z0-9_-]{43}$/) }).parse(v),
   )
-  .handler(async ({ context, data }) => {
+  .handler(async ({ data }) => {
     const { createHash } = await import("node:crypto");
-    const db = await database();
-    const result = await db.rpc("accept_member_invitation", {
-      _actor: context.userId,
+    const result = await (
+      await database()
+    ).rpc("membership_link_reference", {
       _hash: createHash("sha256").update(data.token).digest("hex"),
     });
+    if (result.error) throw Error("The invitation could not be checked. Please try again.");
+    return result.data as string | null;
+  });
+
+export const acceptMembership = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((v: unknown) => z.object({ reference: z.uuid() }).parse(v))
+  .handler(async ({ context, data }) => {
+    const result = await (
+      await database()
+    ).rpc("join_member_invitation", { _actor: context.userId, _reference: data.reference });
     if (result.error)
       throw Error(
-        "This invitation has expired, was used, or belongs to another verified email address.",
+        /allowance reached/i.test(result.error.message)
+          ? "The workspace has reached its member limit."
+          : "The invitation could not be accepted. Please try again.",
       );
-    return String(result.data);
+    return result.data as {
+      state: "joined" | "already_joined" | "revoked" | "expired" | "wrong_account";
+      id?: string;
+    };
   });
 export type DirectoryEntry = {
   id: string;

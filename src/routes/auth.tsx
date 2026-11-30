@@ -1,6 +1,6 @@
-import { acceptMembership } from "@/lib/membership.functions";
+import { acceptMembership, resolveMembershipLink } from "@/lib/membership.functions";
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { z } from "zod";
 import { toast } from "sonner";
 import { Toaster } from "@/components/ui/sonner";
@@ -90,12 +90,45 @@ function AuthPage() {
   const navigate = useNavigate();
   const [inviteSession, setInviteSession] = useState(false);
   const [inviteError, setInviteError] = useState("");
+  const [inviteReady, setInviteReady] = useState(false);
+  const [reference, setReference] = useState<string | null>(null);
+  const attempt = useRef("");
   useEffect(() => {
-    const token = new URLSearchParams(window.location.hash.slice(1)).get("membership");
-    if (token && /^[A-Za-z0-9_-]{43}$/.test(token)) {
-      sessionStorage.setItem("membership-invitation", token);
-      window.history.replaceState(null, "", window.location.pathname + "?membership=1");
+    let active = true;
+    const url = new URL(window.location.href);
+    const token =
+      new URLSearchParams(url.hash.slice(1)).get("membership") ||
+      (url.searchParams.get("membership") === "1"
+        ? sessionStorage.getItem("membership-invitation")
+        : null);
+    async function initialise() {
+      let ref = url.searchParams.get("membership");
+      if (token) {
+        ref = await resolveMembershipLink({ data: { token } });
+        if (!active) return;
+        url.searchParams.set("membership", ref ?? "invalid");
+        url.hash = "";
+        window.history.replaceState(null, "", url.pathname + url.search);
+        sessionStorage.removeItem("membership-invitation");
+      }
+      if (
+        (ref && !/^[0-9a-f-]{36}$/i.test(ref)) ||
+        (!ref && (token || url.searchParams.has("membership")))
+      ) {
+        setInviteSession(true);
+        setInviteError("This invitation is no longer valid.");
+      } else setReference(ref);
+      setInviteReady(true);
     }
+    void initialise().catch(() => {
+      if (active) {
+        setInviteSession(true);
+        setInviteError("The invitation could not be checked. Reopen the email to retry.");
+      }
+    });
+    return () => {
+      active = false;
+    };
   }, []);
   const [mode, setMode] = useState<"in" | "up">("in");
   const [email, setEmail] = useState("");
@@ -129,18 +162,45 @@ function AuthPage() {
   }, []);
 
   useEffect(() => {
+    if (!inviteReady) return;
     let active = true;
-    function goToWorkspace() {
-      if (sessionStorage.getItem("membership-invitation")) {
-        setInviteSession(true);
+    async function goToWorkspace(userId: string) {
+      if (!reference) {
+        if (!new URLSearchParams(location.search).has("membership"))
+          void navigate({ to: "/app", replace: true });
         return;
       }
-      if (new URLSearchParams(location.search).has("membership")) {
-        setInviteSession(true);
-        setInviteError("Open the invitation email again in this browser to join the workspace.");
-        return;
+      setInviteSession(true);
+      const key = userId + reference;
+      if (attempt.current === key) return;
+      attempt.current = key;
+      try {
+        const result = await acceptMembership({ data: { reference } });
+        if (!active) return;
+        if (result.id && (result.state === "joined" || result.state === "already_joined")) {
+          localStorage.setItem("hv-ws", "member-" + result.id);
+          if (result.state === "already_joined") {
+            setInviteError("You have already joined this workspace.");
+            return;
+          }
+          window.location.replace("/app");
+        } else {
+          setInviteError(
+            result.state === "wrong_account"
+              ? "This invitation was sent to another email address."
+              : result.state === "expired"
+                ? "This invitation has expired. Ask the workspace owner to resend it."
+                : "This invitation is no longer valid.",
+          );
+        }
+      } catch (e) {
+        if (active)
+          setInviteError(
+            e instanceof Error
+              ? e.message
+              : "The invitation could not be accepted. Please try again.",
+          );
       }
-      void navigate({ to: "/app", replace: true });
     }
     (async () => {
       const params = new URLSearchParams(window.location.search);
@@ -149,15 +209,13 @@ function AuthPage() {
         setCheckingSession(true);
         const { error } = await supabase.auth.exchangeCodeForSession(code);
         if (!active) return;
-        if (!error || (await supabase.auth.getSession()).data.session) {
-          goToWorkspace();
-          return;
-        }
+        if (error && !(await supabase.auth.getSession()).data.session)
+          toast.error("Please sign in to continue.");
       }
       const { data } = await supabase.auth.getSession();
       if (!active) return;
       if (data.session) {
-        goToWorkspace();
+        void goToWorkspace(data.session.user.id);
         return;
       }
     })()
@@ -170,14 +228,15 @@ function AuthPage() {
     const { data } = supabase.auth.onAuthStateChange((_e, s) => {
       if (s)
         setTimeout(() => {
-          if (active) void goToWorkspace();
+          if (active) void goToWorkspace(s.user.id);
         }, 0);
     });
     return () => {
       active = false;
+      attempt.current = "";
       data.subscription.unsubscribe();
     };
-  }, [navigate]);
+  }, [navigate, reference, inviteReady]);
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -199,7 +258,7 @@ function AuthPage() {
         options: {
           emailRedirectTo:
             window.location.origin +
-            (sessionStorage.getItem("membership-invitation") ? "/auth?membership=1" : "/app/plans"),
+            (reference ? "/auth?membership=" + encodeURIComponent(reference) : "/app/plans"),
           data: {
             full_name: name.trim().slice(0, 100),
             account_type: kind,
@@ -228,7 +287,7 @@ function AuthPage() {
       options: {
         redirectTo:
           window.location.origin +
-          (sessionStorage.getItem("membership-invitation") ? "/auth?membership=1" : "/app"),
+          (reference ? "/auth?membership=" + encodeURIComponent(reference) : "/app"),
       },
     });
     if (r.error) toast.error(r.error.message ?? "Google sign-in failed");
@@ -241,30 +300,15 @@ function AuthPage() {
         <h1 className="font-display text-3xl">Join your shared workspace</h1>
         <p>Your workspace owner provides the subscription.</p>
         {inviteError && <p role="alert">{inviteError}</p>}
-        <Button
-          disabled={busy || !sessionStorage.getItem("membership-invitation")}
-          onClick={async () => {
-            setBusy(true);
-            try {
-              const id = await acceptMembership({
-                data: { token: sessionStorage.getItem("membership-invitation") ?? "" },
-              });
-              sessionStorage.removeItem("membership-invitation");
-              localStorage.setItem("hv-ws", "member-" + id);
-              await navigate({ to: "/app", replace: true });
-            } catch (e) {
-              setInviteError(e instanceof Error ? e.message : "Invitation unavailable.");
-            } finally {
-              setBusy(false);
-            }
-          }}
-        >
-          Accept invitation
-        </Button>
+        {!inviteError && <p role="status">Joining your workspace…</p>}
+        {inviteError === "You have already joined this workspace." && (
+          <Button onClick={() => window.location.replace("/app")}>Open workspace</Button>
+        )}
         <Button
           variant="outline"
           onClick={async () => {
             await supabase.auth.signOut();
+            attempt.current = "";
             setInviteSession(false);
             setInviteError("");
           }}
@@ -273,7 +317,7 @@ function AuthPage() {
         </Button>
       </main>
     );
-  if (checkingSession) {
+  if (!inviteReady || checkingSession) {
     return (
       <div className="auth-experience flex min-h-screen items-center justify-center bg-background px-6">
         <div className="text-center">
