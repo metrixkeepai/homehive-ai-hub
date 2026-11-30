@@ -174,10 +174,13 @@ finally:
     adb("shell","svc","data","enable")
 print("Verified offline notice and restored networking",flush=True)
 
-# Reset the transient recording before selecting a new capture mode.
-tap("Home")
-tap("Add")
-tap("Upload document")
+# The app deliberately asks before replacing an unsent recording or attachment.
+def change_capture(label):
+    tap(label)
+    prompt = wait(["Discard this capture and start again?", "OK"])
+    tap_node(find(prompt, "OK"))
+
+change_capture("Upload document")
 pdf = Path(os.environ["RUNNER_TEMP"]) / "Mobile-QA-Dishwasher.pdf"
 # Render a real single-page PDF with its xref table, independent of any customer data.
 stream = b"BT /F1 16 Tf 30 140 Td (MatrixKeep QA Dishwasher receipt GBP 425.00) Tj ET"
@@ -209,9 +212,7 @@ if find(nodes(),pdf.name) is None:
 tap(pdf.name,True)
 wait([pdf.name,"Add anything"])
 print("Verified native PDF selection and attachment preview",flush=True)
-tap("Home")
-tap("Add")
-tap("Take photo")
+change_capture("Take photo")
 reveal("Camera")
 time.sleep(1)
 # Handle only the camera permission or first-run prompts on the isolated emulator.
