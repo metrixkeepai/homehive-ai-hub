@@ -9,6 +9,14 @@ final class ReviewTests: XCTestCase {
 
     func assertScreen(_ label: String) throws {
         guard named(label).waitForExistence(timeout: 35) else {
+            if label == "Passport snapshot" {
+                for issue in ["Invalid login credentials","missing entitlement","-34018","Network request failed","Failed to fetch","secure storage"] {
+                    if app.descendants(matching: .any).matching(NSPredicate(format:"label CONTAINS[c] %@",issue)).firstMatch.exists {
+                        print("Staging sign-in diagnostic: " + issue)
+                    }
+                }
+                if named("Open your workspace").exists { print("Open your workspace remains") }
+            }
             throw NSError(domain: "MobileReview", code: 1, userInfo: [NSLocalizedDescriptionKey: "Missing screen: " + label])
         }
     }
@@ -33,8 +41,12 @@ final class ReviewTests: XCTestCase {
         email.tap()
         email.typeText("metrixkeepai+mobile-review-v1@gmail.com")
         let credential = try String(contentsOf: XCTUnwrap(Bundle(for: type(of: self)).url(forResource: "review", withExtension: "txt")), encoding: .utf8)
+        XCTAssertEqual(email.value as? String,"metrixkeepai+mobile-review-v1@gmail.com","Email entry mismatch")
         password.tap()
         password.typeText(credential)
+        if let masked = password.value as? String {
+            XCTAssertTrue(masked.count == credential.count, "Password entry length mismatch")
+        }
         named("Open your workspace").tap()
         named("Sign in").tap()
         try capture("home", "Passport snapshot")

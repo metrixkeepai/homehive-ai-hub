@@ -13,17 +13,34 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
+      - uses: actions/setup-node@v4
         with:
-          run-id: 46330123299
-          github-token: ${{ github.token }}
-          name: matrixkeep-staging-ios-simulator
-          path: package
-      - name: Install verified staging simulator package
+          node-version: '24'
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: '1.4.3'
+      - name: Build the staging simulator app with a local Keychain identity
+        env:
+          MOBILE_ENV: staging
+        run: |
+          bun install --frozen-lockfile --ignore-scripts
+          npm ci --prefix mobile --legacy-peer-deps
+          (cd mobile && npm run build && node scripts/verify-bundle.mjs && npx cap sync ios)
+          python3 - "$RUNNER_TEMP/simulator.plist" <<'PYLIST'
+          import plistlib,sys
+          app="com.matrixkeep.app.staging"
+          with open(sys.argv[1],"wb") as f: plistlib.dump({"application-identifier":app,"keychain-access-groups":[app]},f)
+          PYLIST
+          xcodebuild -project ios/App/App.xcodeproj -scheme 'MatrixKeep Staging' -configuration Debug -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' -derivedDataPath "$RUNNER_TEMP/mobile" CODE_SIGN_IDENTITY=- CODE_SIGN_ENTITLEMENTS="$RUNNER_TEMP/simulator.plist" CODE_SIGNING_ALLOWED=YES build > "$RUNNER_TEMP/build.log" || { tail -40 "$RUNNER_TEMP/build.log"; exit 1; }
+          mkdir package
+          cd package
+          app="$RUNNER_TEMP/mobile/Build/Products/Debug-iphonesimulator/App.app"
+          ditto -c -k --keepParent "$app" MatrixKeep-Staging-Simulator.zip
+          shasum -a 256 *.zip > SHA256SUMS
+          git rev-parse HEAD > source-sha.txt
+      - name: Install staging simulator package
         run: |
           cd package
-          test "$(cat source-sha.txt)" = 23d8f8e2ecd83fa0ec5a9f22708d9558594385dc
-          echo 'd9ebdb896e78f46d434bea233090b7dd9639d6c4082643e4d4f117b0e717b22a  MatrixKeep-Staging-Simulator.zip' | shasum -a 256 -c -
           udid=$(xcrun simctl list devices available -j | python3 -c 'import sys,json;print(next(d["udid"] for runtime,ds in sorted(json.load(sys.stdin)["devices"].items(),reverse=True) if "iOS" in runtime for d in ds if d["name"].startswith("iPhone")))')
           echo "UDID=$udid" >> "$GITHUB_ENV"
           xcrun simctl boot "$udid"
@@ -51,7 +68,7 @@ jobs:
           data=open(sys.argv[1]).read()
           for label in ["Open your workspace","Passport snapshot","Scan receipt","Cedar House","Record details","Ask Sera"]:
               if "Missing screen: "+label in data: print("Missing screen:",label)
-          for stage in ["Build input file cannot be found","requires a development team","Testing failed","XCTAssertTrue failed","Unable to find","Failed to tap","No matches found","Test Suite","testStagingSession"]:
+          for stage in ["Invalid login credentials","missing entitlement","-34018","Network request failed","Failed to fetch","Email entry mismatch","Password entry length mismatch","Open your workspace remains","secure storage","Build input file cannot be found","requires a development team","Testing failed","XCTAssertTrue failed","Unable to find","Failed to tap","No matches found","Test Suite","testStagingSession"]:
               if stage in data: print("XCTest diagnostic:",stage)
           PY
             exit 1
@@ -72,3 +89,11 @@ jobs:
           name: ios-xctest-staging
           path: ios-review/*.png
           if-no-files-found: ignore
+      - uses: actions/upload-artifact@v4
+        if: success()
+        with:
+          name: matrixkeep-keychain-staging-ios-simulator
+          path: |
+            package/MatrixKeep-Staging-Simulator.zip
+            package/SHA256SUMS
+            package/source-sha.txt
