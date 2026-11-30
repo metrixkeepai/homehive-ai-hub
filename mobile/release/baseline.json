@@ -1,0 +1,18 @@
+{
+  "source": "06fec6cfd2dc4bb8ec408b6ad086d4d31957d049",
+  "releaseRun": 46200821789,
+  "stagingRun": 46199913539,
+  "liveAuditRun": 46325063903,
+  "liveAuditJob": 141541833730,
+  "revision": "matrixkeep-production-web-00027-rez",
+  "trafficPercent": 100,
+  "image": "sha256:3aa008dbd9111b3449ae0ed9d4ae371803935d8f64c705a2454d7cc42f9de9ce",
+  "artifact": 15285273157,
+  "artifactSha256": "da31df414d1ce06823355abe4cbcf173c44070aa8cc5f29d0102661cbe7a0867",
+  "auditResult": "The audit printed the serving SHA and traffic before the existing assertion against revision 00014-raw failed. Every deployment, configuration and acceptance job skipped.",
+  "publicHealth": {
+    "live": "ok",
+    "ready": "ok"
+  },
+  "mobileVersion": "1.0.0"
+}

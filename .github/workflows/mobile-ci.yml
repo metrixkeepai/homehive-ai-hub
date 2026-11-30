@@ -1,0 +1,215 @@
+name: Mobile verification
+on:
+  pull_request:
+    paths:
+      - 'mobile/**'
+      - 'ios/**'
+      - 'android/**'
+      - '.github/workflows/mobile*.yml'
+      - 'src/routes/api/mobile/**'
+      - 'src/lib/mobile*.ts'
+      - 'server/mobile*.mjs'
+permissions:
+  contents: read
+concurrency:
+  group: mobile-verification-${{ github.event.pull_request.number }}
+  cancel-in-progress: false
+jobs:
+  scope:
+    runs-on: ubuntu-latest
+    outputs:
+      native: ${{ steps.paths.outputs.native }}
+      simulator: ${{ steps.paths.outputs.simulator }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0
+      - id: paths
+        env:
+          OLD: ${{ github.event.before }}
+          CURRENT: ${{ github.event.pull_request.head.sha }}
+        run: |
+          echo 'simulator=false' >> "$GITHUB_OUTPUT"
+          if [[ "$OLD" =~ ^[a-f0-9]{40}$ ]] && git cat-file -e "$OLD^{commit}" &&
+            ! git diff --quiet "$OLD" "$CURRENT" -- mobile/scripts/sim-smoke.sh mobile/scripts/recognize-screen.swift qa/mobile/ios-open-link.yaml; then
+            echo 'simulator=true' >> "$GITHUB_OUTPUT"
+          fi
+          if [[ "$OLD" =~ ^[a-f0-9]{40}$ ]] && git cat-file -e "$OLD^{commit}" &&
+            git diff --quiet "$OLD" "$CURRENT" -- ios android 'mobile/src' 'mobile/assets' 'mobile/*.ts' 'mobile/*.html' 'mobile/package*.json' 'mobile/scripts/build.mjs' 'mobile/scripts/verify-bundle.mjs' 'mobile/scripts/emulator-smoke.sh' 'mobile/scripts/ui-qa.mjs' 'src/lib' 'src/routes' 'bun.lock' 'package.json'; then
+            echo 'native=false' >> "$GITHUB_OUTPUT"
+          else
+            echo 'native=true' >> "$GITHUB_OUTPUT"
+          fi
+  android:
+    needs: scope
+    if: needs.scope.outputs.native == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      MOBILE_ENV: staging
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: '1.4.3'
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - run: bun install --frozen-lockfile --ignore-scripts
+      - run: npm ci --prefix mobile --legacy-peer-deps
+      - run: npm test && npm run typecheck && npm run build
+      - run: npm run lint --prefix mobile && npm run typecheck --prefix mobile && npm test --prefix mobile
+      - run: npm run build && node scripts/verify-bundle.mjs && npx cap sync android
+        working-directory: mobile
+      - name: Verify the isolated API and accessible mobile journeys
+        run: |
+          node mobile/scripts/api-smoke.mjs
+          CHROMIUM_PATH="$(command -v google-chrome)" node mobile/scripts/ui-qa.mjs
+      - uses: actions/upload-artifact@v4
+        with:
+          name: matrixkeep-mobile-accessibility
+          path: mobile-ui-evidence/
+      - run: ./gradlew :app:testStagingDebugUnitTest :app:assembleStagingDebug --console=plain
+        working-directory: android
+      - run: |
+          cd android/app/build/outputs/apk/staging/debug
+          sha256sum *.apk > SHA256SUMS
+          git rev-parse HEAD > source-sha.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: matrixkeep-staging-android
+          path: android/app/build/outputs/apk/staging/debug/
+  ios:
+    needs: scope
+    if: needs.scope.outputs.native == 'true' || needs.scope.outputs.simulator == 'true'
+    runs-on: macos-26
+    timeout-minutes: 45
+    env:
+      MOBILE_ENV: staging
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+      - name: Start available iPhone simulator
+        run: |
+          udid=$(xcrun simctl list devices available -j | python3 -c 'import json,sys; devices=json.load(sys.stdin)["devices"]; print(next(d["udid"] for os,ds in sorted(devices.items(), reverse=True) if "iOS" in os for d in ds if d["name"].startswith("iPhone")))')
+          echo "SIMULATOR_UDID=$udid" >> "$GITHUB_ENV"
+          xcrun simctl boot "$udid"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: '1.4.3'
+      - run: bun install --frozen-lockfile --ignore-scripts && npm ci --prefix mobile --legacy-peer-deps
+      - run: npm run build && node scripts/verify-bundle.mjs && npx cap sync ios
+        working-directory: mobile
+      - run: |
+          xcodebuild -version
+          xcodebuild -showsdks
+          bash mobile/scripts/build-staging-simulator.sh "$RUNNER_TEMP/matrixkeep"
+          mkdir -p ios-evidence
+          ditto -c -k --keepParent "$RUNNER_TEMP/matrixkeep/Build/Products/Debug-iphonesimulator/App.app" ios-evidence/MatrixKeep-Staging-Simulator.zip
+          git rev-parse HEAD > ios-evidence/source-sha.txt
+          xcodebuild -version > ios-evidence/toolchain.txt
+          shasum -a 256 ios-evidence/*.zip > ios-evidence/SHA256SUMS
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - run: bash qa/mobile/install-driver.sh
+      - name: Boot simulator, launch app and exercise callback
+        run: bash mobile/scripts/sim-smoke.sh ios-evidence "$RUNNER_TEMP/matrixkeep/Build/Products/Debug-iphonesimulator/App.app"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: matrixkeep-staging-ios-simulator
+          path: ios-evidence/
+
+  emulator:
+    needs: android
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: matrixkeep-staging-android
+          path: android/app/build/outputs/apk/staging/debug
+      - name: Enable hardware acceleration
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 36
+          arch: x86_64
+          target: google_apis
+          profile: pixel_6
+          script: bash mobile/scripts/emulator-smoke.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: matrixkeep-staging-android-emulator
+          path: android-evidence/
+
+  unsigned-candidates:
+    needs: scope
+    if: needs.scope.outputs.native == 'true'
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-26]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    env:
+      MOBILE_ENV: candidate
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: '1.4.3'
+      - run: bun install --frozen-lockfile --ignore-scripts && npm ci --prefix mobile --legacy-peer-deps
+      - run: npm run build && node scripts/verify-bundle.mjs && npx cap sync
+        working-directory: mobile
+      - uses: actions/setup-java@v4
+        if: runner.os == 'Linux'
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Assemble unsigned Play bundle
+        if: runner.os == 'Linux'
+        run: |
+          mkdir unsigned
+          (cd android && ./gradlew :app:bundleCandidateRelease)
+          cp android/app/build/outputs/bundle/candidateRelease/*.aab unsigned/
+          sha256sum unsigned/*.aab > unsigned/SHA256SUMS
+          (cd android && ./gradlew --version) > unsigned/toolchain.txt
+      - name: Archive unsigned iOS device candidate
+        if: runner.os == 'macOS'
+        run: |
+          mkdir unsigned
+          xcodebuild -project ios/App/App.xcodeproj -scheme MatrixKeep -destination 'generic/platform=iOS' -archivePath "$RUNNER_TEMP/MatrixKeep.xcarchive" CODE_SIGNING_ALLOWED=NO archive
+          ditto -c -k --keepParent "$RUNNER_TEMP/MatrixKeep.xcarchive" unsigned/MatrixKeep-unsigned.xcarchive.zip
+          shasum -a 256 unsigned/*.zip > unsigned/SHA256SUMS
+          xcodebuild -version > unsigned/toolchain.txt
+      - run: git rev-parse HEAD > unsigned/source-sha.txt && node -v >> unsigned/toolchain.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: matrixkeep-unsigned-candidate-${{ runner.os }}
+          path: unsigned/

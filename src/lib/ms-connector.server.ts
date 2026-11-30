@@ -25,9 +25,17 @@ const config = () => {
   if (!client_id || !client_secret) throw Error("Microsoft connector registration is required.");
   return { client_id, client_secret };
 };
-export async function start(user: string, p: MS, origin: string) {
+export async function start(
+  user: string,
+  p: MS,
+  origin: string,
+  channel: "web" | "mobile" = "web",
+) {
   await requireConnectorPlan(user, p);
-  const redirect_uri = new URL("/api/oauth/microsoft/return", trustedReturnUrl(origin, "/")).href;
+  const redirect_uri = new URL(
+    channel === "mobile" ? "/mobile/oauth/microsoft" : "/api/oauth/microsoft/return",
+    trustedReturnUrl(origin, "/"),
+  ).href;
   const state = randomBytes(32).toString("base64url"),
     verifier = randomBytes(48).toString("base64url");
   const { client_id } = config();

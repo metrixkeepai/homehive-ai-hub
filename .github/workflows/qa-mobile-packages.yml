@@ -1,0 +1,62 @@
+name: Mobile internal device packages
+on:
+  push:
+    branches: [feature/matrixkeep-mobile]
+    paths: ['.github/workflows/qa-mobile-packages.yml']
+permissions:
+  contents: read
+jobs:
+  staging:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {os: ubuntu-latest, platform: android}
+          - {os: macos-26, platform: ios}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
+    env:
+      MOBILE_ENV: staging
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: '1.4.3'
+      - uses: actions/setup-java@v4
+        if: runner.os == 'Linux'
+        with:
+          distribution: temurin
+          java-version: '21'
+      - run: bun install --frozen-lockfile --ignore-scripts && npm ci --prefix mobile --legacy-peer-deps
+      - run: npm run build && node scripts/verify-bundle.mjs && npx cap sync ${{ matrix.platform }}
+        working-directory: mobile
+      - run: mkdir -p internal && git rev-parse HEAD > internal/source-sha.txt
+      - name: Build staging Play internal bundle
+        if: runner.os == 'Linux'
+        run: |
+          (cd android && ./gradlew :app:bundleStagingRelease)
+          cp android/app/build/outputs/bundle/stagingRelease/*.aab internal/MatrixKeep-staging-unsigned.aab
+          unzip -tq internal/*.aab
+          grep -q com.matrixkeep.app.staging android/app/build/outputs/logs/manifest-merger-staging-release-report.txt || grep -Rl 'package="com.matrixkeep.app.staging"' android/app/build/intermediates/merged_manifests/stagingRelease/
+          (cd internal && sha256sum *.aab > SHA256SUMS)
+      - name: Archive staging device build without distribution credentials
+        if: runner.os == 'macOS'
+        run: |
+          archive="$RUNNER_TEMP/MatrixKeep-Staging.xcarchive"
+          xcodebuild -project ios/App/App.xcodeproj -scheme 'MatrixKeep Staging' -configuration Release \
+            PRODUCT_BUNDLE_IDENTIFIER=com.matrixkeep.app.staging 'MATRIXKEEP_NAME=MatrixKeep Staging' \
+            MATRIXKEEP_ENV=staging MATRIXKEEP_HOST=matrixkeep-staging-mobile-api-893477687403.europe-west2.run.app MATRIXKEEP_APNS=production \
+            -destination 'generic/platform=iOS' -archivePath "$archive" CODE_SIGNING_ALLOWED=NO archive
+          app="$archive/Products/Applications/App.app"
+          test "$(/usr/libexec/PlistBuddy -c 'Print CFBundleIdentifier' "$app/Info.plist")" = com.matrixkeep.app.staging
+          test "$(/usr/libexec/PlistBuddy -c 'Print CFBundleSupportedPlatforms:0' "$app/Info.plist")" = iPhoneOS
+          lipo "$app/App" -verify_arch arm64
+          ditto -c -k --keepParent "$archive" internal/MatrixKeep-staging-unsigned.xcarchive.zip
+          (cd internal && shasum -a 256 *.zip > SHA256SUMS)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: matrixkeep-internal-${{ matrix.platform }}-unsigned
+          path: internal/

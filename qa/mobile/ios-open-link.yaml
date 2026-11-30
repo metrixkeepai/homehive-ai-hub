@@ -1,0 +1,10 @@
+appId: com.matrixkeep.app.staging
+---
+- runFlow:
+    when:
+      visible: 'Open in .*MatrixKeep Staging.*'
+    commands:
+      - tapOn: "Open"
+- extendedWaitUntil:
+    visible: "Open your workspace"
+    timeout: 60000

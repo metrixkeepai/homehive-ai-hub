@@ -21,8 +21,12 @@ export async function beginConsent(
   user: string,
   provider: GoogleConnector,
   origin: string | undefined,
+  channel: "web" | "mobile" = "web",
 ) {
-  const redirect_uri = new URL("/api/oauth/google/return", trustedReturnUrl(origin, "/")).href;
+  const redirect_uri = new URL(
+    channel === "mobile" ? "/mobile/oauth/google" : "/api/oauth/google/return",
+    trustedReturnUrl(origin, "/"),
+  ).href;
   const { client_id } = config(),
     state = randomBytes(32).toString("base64url"),
     verifier = randomBytes(48).toString("base64url");

@@ -1,0 +1,75 @@
+name: Mobile staging API
+on:
+  push:
+    branches: ['feature/matrixkeep-mobile']
+    paths:
+      - 'server/mobile*.mjs'
+      - 'src/routes/api/mobile/**'
+      - 'src/lib/mobile*.ts'
+      - 'src/lib/google-consent.server.ts'
+      - 'src/lib/ms-connector.server.ts'
+      - 'mobile/scripts/*staging-api.sh'
+      - 'mobile/scripts/bootstrap-staging-identity.sh'
+      - 'mobile/cloudbuild-staging-api.yaml'
+      - 'Dockerfile'
+      - '.dockerignore'
+      - 'bun.lock'
+      - 'package.json'
+      - '.github/workflows/mobile-staging-api.yml'
+permissions:
+  contents: read
+  id-token: write
+concurrency:
+  group: matrixkeep-mobile-staging-api
+  cancel-in-progress: false
+jobs:
+  deploy:
+    if: github.repository == 'metrixkeepai/homehive-ai-hub' && github.ref == 'refs/heads/feature/matrixkeep-mobile'
+    runs-on: ubuntu-latest
+    environment: staging
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Test the digest and serving evidence gates
+        run: python3 qa/mobile/staging-deploy-test.py
+      - name: Verify staging identity
+        env:
+          PROJECT: ${{ vars.GCP_PROJECT_ID }}
+          PROVIDER: ${{ vars.MOBILE_STAGING_IDENTITY_PROVIDER }}
+          DEPLOYER: ${{ vars.MOBILE_STAGING_DEPLOY_SERVICE_ACCOUNT }}
+        run: |
+          [[ "$PROVIDER" == projects/893477687403/locations/global/workloadIdentityPools/matrixkeep-mobile-staging/providers/github ]]
+          [[ "$PROJECT" == matrixkeep-staging && "$DEPLOYER" == matrixkeep-mobile-deploy@matrixkeep-staging.iam.gserviceaccount.com ]]
+      - uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: ${{ vars.MOBILE_STAGING_IDENTITY_PROVIDER }}
+          service_account: ${{ vars.MOBILE_STAGING_DEPLOY_SERVICE_ACCOUNT }}
+      - uses: google-github-actions/setup-gcloud@v2
+      - name: Check federated credentials target the mobile staging deployer
+        run: |
+          jq -e '
+            .type == "external_account" and
+            .audience == "//iam.googleapis.com/projects/893477687403/locations/global/workloadIdentityPools/matrixkeep-mobile-staging/providers/github" and
+            (.service_account_impersonation_url | endswith("/matrixkeep-mobile-deploy@matrixkeep-staging.iam.gserviceaccount.com:generateAccessToken"))
+          ' "$GOOGLE_APPLICATION_CREDENTIALS" >/dev/null
+          gcloud auth print-access-token --quiet >/dev/null
+      - name: Verify the existing mobile release without rebuilding
+        if: github.event.head_commit.message == 'Verify existing mobile staging release'
+        env:
+          MOBILE_EVIDENCE_DIR: ${{ runner.temp }}/mobile-staging-evidence
+        run: bash mobile/scripts/audit-staging-api.sh
+      - name: Submit Cloud Build, deploy the verified digest and check the serving revision
+        if: github.event.head_commit.message != 'Verify existing mobile staging release'
+        env:
+          MOBILE_EVIDENCE_DIR: ${{ runner.temp }}/mobile-staging-evidence
+          MOBILE_APPLE_TEAM_ID: ${{ vars.MOBILE_APPLE_TEAM_ID }}
+          MOBILE_ANDROID_CERT_SHA256: ${{ vars.MOBILE_ANDROID_CERT_SHA256 }}
+        run: bash mobile/scripts/deploy-staging-api.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: matrixkeep-mobile-staging-deployment
+          path: ${{ runner.temp }}/mobile-staging-evidence/*.json
+          if-no-files-found: ignore

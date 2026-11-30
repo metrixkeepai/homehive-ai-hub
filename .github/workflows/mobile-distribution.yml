@@ -1,0 +1,91 @@
+name: Mobile signed candidates
+on:
+  push:
+    tags: ['mobile-internal-staging-*', 'mobile-internal-candidate-*']
+  workflow_dispatch:
+    inputs:
+      target:
+        type: choice
+        options: [staging, candidate]
+        required: true
+      build_number:
+        type: string
+        required: true
+permissions:
+  contents: read
+jobs:
+  sign:
+    if: github.repository == 'metrixkeepai/homehive-ai-hub' && (github.ref == 'refs/heads/feature/matrixkeep-mobile' || startsWith(github.ref, 'refs/tags/mobile-internal-'))
+    environment: mobile-distribution
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-26]
+    runs-on: ${{ matrix.os }}
+    env:
+      MOBILE_ENV: ${{ inputs.target }}
+      MOBILE_BUILD_NUMBER: ${{ inputs.build_number }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Resolve approved mobile tag
+        if: github.event_name == 'push'
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$GITHUB_REF_NAME" =~ ^mobile-internal-(staging|candidate)-([1-9][0-9]{0,8})$ ]]
+          echo "MOBILE_ENV=${BASH_REMATCH[1]}" >> "$GITHUB_ENV"
+          echo "MOBILE_BUILD_NUMBER=${BASH_REMATCH[2]}" >> "$GITHUB_ENV"
+          git merge-base --is-ancestor HEAD origin/feature/matrixkeep-mobile
+      - name: Validate candidate identity
+        shell: bash
+        run: '[[ "$MOBILE_BUILD_NUMBER" =~ ^[1-9][0-9]{0,8}$ && ( "$MOBILE_ENV" == staging || "$MOBILE_ENV" == candidate ) ]]'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: '1.4.3'
+      - uses: actions/setup-java@v4
+        if: runner.os == 'Linux'
+        with:
+          distribution: temurin
+          java-version: '21'
+      - run: bun install --frozen-lockfile --ignore-scripts && npm ci --prefix mobile --legacy-peer-deps
+      - run: npm run build && node scripts/verify-bundle.mjs && npx cap sync
+        working-directory: mobile
+      - name: Sign Android upload bundle
+        if: runner.os == 'Linux'
+        env:
+          UPLOAD_KEY: ${{ secrets.ANDROID_UPLOAD_KEY_BASE64 }}
+          STORE_PASS: ${{ secrets.ANDROID_UPLOAD_STORE_PASSWORD }}
+          KEY_PASS: ${{ secrets.ANDROID_UPLOAD_KEY_PASSWORD }}
+          KEY_ALIAS: ${{ vars.ANDROID_UPLOAD_KEY_ALIAS }}
+        run: |
+          set -euo pipefail
+          umask 077
+          : "${UPLOAD_KEY:?}" "${STORE_PASS:?}" "${KEY_PASS:?}" "${KEY_ALIAS:?}"
+          trap 'rm -f "$RUNNER_TEMP/upload.jks"' EXIT
+          printf '%s' "$UPLOAD_KEY" | base64 -d > "$RUNNER_TEMP/upload.jks"
+          cd android
+          ./gradlew ":app:bundle${MOBILE_ENV^}Release"
+          cd ..
+          mkdir signed-android
+          bundle="android/app/build/outputs/bundle/${MOBILE_ENV}Release/app-${MOBILE_ENV}-release.aab"
+          jarsigner -keystore "$RUNNER_TEMP/upload.jks" -storepass:env STORE_PASS -keypass:env KEY_PASS -signedjar signed-android/MatrixKeep.aab "$bundle" "$KEY_ALIAS"
+          jarsigner -verify signed-android/MatrixKeep.aab
+          sha256sum signed-android/*.aab > signed-android/SHA256SUMS
+      - name: Sign and export internal iOS archive
+        if: runner.os == 'macOS'
+        env:
+          APPLE_TEAM_ID: ${{ vars.APPLE_TEAM_ID }}
+          IOS_P12_BASE64: ${{ secrets.IOS_DISTRIBUTION_P12_BASE64 }}
+          IOS_P12_PASSWORD: ${{ secrets.IOS_DISTRIBUTION_P12_PASSWORD }}
+          IOS_PROFILE_BASE64: ${{ env.MOBILE_ENV == 'staging' && secrets.IOS_STAGING_PROFILE_BASE64 || secrets.IOS_CANDIDATE_PROFILE_BASE64 }}
+        run: bash mobile/scripts/distribution-ios.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: signed-${{ runner.os }}-${{ env.MOBILE_ENV }}-${{ env.MOBILE_BUILD_NUMBER }}
+          path: signed-*/
+          retention-days: 7

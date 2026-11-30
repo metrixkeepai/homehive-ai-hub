@@ -1,0 +1,94 @@
+name: Mobile iOS native accessibility and session
+on:
+  push:
+    branches: [feature/matrixkeep-mobile]
+    paths: ['qa/mobile/ios-ui/**', '.github/workflows/qa-mobile-ios-xctest.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  session:
+    environment: staging
+    runs-on: macos-26
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: '1.4.3'
+      - name: Build the staging simulator app with a local Keychain identity
+        env:
+          MOBILE_ENV: staging
+        run: |
+          bun install --frozen-lockfile --ignore-scripts
+          npm ci --prefix mobile --legacy-peer-deps
+          (cd mobile && npm run build && node scripts/verify-bundle.mjs && npx cap sync ios)
+          bash mobile/scripts/build-staging-simulator.sh "$RUNNER_TEMP/mobile" > "$RUNNER_TEMP/build.log" || { tail -40 "$RUNNER_TEMP/build.log"; exit 1; }
+          mkdir package
+          cd package
+          app="$RUNNER_TEMP/mobile/Build/Products/Debug-iphonesimulator/App.app"
+          ditto -c -k --keepParent "$app" MatrixKeep-Staging-Simulator.zip
+          shasum -a 256 *.zip > SHA256SUMS
+          git rev-parse HEAD > source-sha.txt
+      - name: Install staging simulator package
+        run: |
+          cd package
+          udid=$(xcrun simctl list devices available -j | python3 -c 'import sys,json;print(next(d["udid"] for runtime,ds in sorted(json.load(sys.stdin)["devices"].items(),reverse=True) if "iOS" in runtime for d in ds if d["name"].startswith("iPhone")))')
+          echo "UDID=$udid" >> "$GITHUB_ENV"
+          xcrun simctl boot "$udid"
+          ditto -xk MatrixKeep-Staging-Simulator.zip .
+          xcrun simctl bootstatus "$udid" -b
+          xcrun simctl install "$udid" App.app
+      - name: Exercise staging Keychain session and signed-in screens using XCTest
+        env:
+          REVIEW_PASSWORD: ${{ secrets.MOBILE_QA_REVIEW_PASSWORD }}
+        run: |
+          set -eu
+          umask 077
+          dir=$(mktemp -d)
+          trap 'rm -rf "$dir"' EXIT
+          cp qa/mobile/ios-ui/* "$dir/"
+          cd "$dir"
+          : "${REVIEW_PASSWORD:?}"
+          printf '%s' "$REVIEW_PASSWORD" > review.txt
+          unset REVIEW_PASSWORD
+          command -v xcodegen >/dev/null || brew install xcodegen
+          xcodegen generate
+          if ! xcodebuild test -project ReviewRunner.xcodeproj -scheme Review -destination "id=$UDID" -parallel-testing-enabled NO -derivedDataPath "$dir/derived" -resultBundlePath "$dir/result.xcresult" > "$dir/private.log" 2>&1; then
+            python3 - "$dir/private.log" <<'PY'
+          import sys
+          data=open(sys.argv[1]).read()
+          for label in ["Open your workspace","Passport snapshot","Scan receipt","Cedar House","Record details","Ask Sera"]:
+              if "Missing screen: "+label in data: print("Missing screen:",label)
+          for stage in ["Invalid login credentials","missing entitlement","-34018","Network request failed","Failed to fetch","Email entry mismatch","Password entry length mismatch","Open your workspace remains","secure storage","Build input file cannot be found","requires a development team","Testing failed","XCTAssertTrue failed","Unable to find","Failed to tap","No matches found","Test Suite","testStagingSession"]:
+              if stage in data: print("XCTest diagnostic:",stage)
+          PY
+            exit 1
+          fi
+          mkdir -p "$GITHUB_WORKSPACE/ios-review"
+          xcrun xcresulttool export attachments --path "$dir/result.xcresult" --output-path "$dir/export"
+          python3 - "$dir/export" "$GITHUB_WORKSPACE/ios-review" <<'PY'
+          import json,pathlib,sys,shutil
+          src,out=map(pathlib.Path,sys.argv[1:])
+          expected={"home","add-anything","property-passport","sera"}
+          for t in json.loads((src/"manifest.json").read_text()):
+              for a in t.get("attachments",[]):
+                  name=a.get("suggestedHumanReadableName","").split("_")[0].removesuffix(".png")
+                  if name in expected:shutil.copy(src/a["exportedFileName"],out/(name+".png"))
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ios-xctest-staging
+          path: ios-review/*.png
+          if-no-files-found: ignore
+      - uses: actions/upload-artifact@v4
+        if: success()
+        with:
+          name: matrixkeep-keychain-staging-ios-simulator
+          path: |
+            package/MatrixKeep-Staging-Simulator.zip
+            package/SHA256SUMS
+            package/source-sha.txt

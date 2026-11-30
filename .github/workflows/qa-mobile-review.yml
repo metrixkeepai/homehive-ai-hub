@@ -1,0 +1,123 @@
+name: Mobile review workspace
+on:
+  push:
+    branches: ['feature/matrixkeep-mobile']
+    paths: ['qa/mobile/review-account.mjs', 'qa/mobile/android-review.py', 'qa/mobile/submit-android-form.mjs', 'qa/mobile/native-screens.*', 'qa/mobile/ios-open-link.yaml', 'qa/mobile/install-driver.sh', '.github/workflows/qa-mobile-review.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  account:
+    if: github.repository == 'metrixkeepai/homehive-ai-hub' && github.ref == 'refs/heads/feature/matrixkeep-mobile'
+    runs-on: ubuntu-latest
+    environment: staging
+    concurrency:
+      group: mobile-staging-review-account
+      cancel-in-progress: false
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: '1.4.3'
+      - run: bun install --frozen-lockfile --ignore-scripts
+      - name: Verify staging review account and sample records
+        env:
+          MOBILE_QA_REVIEW_PASSWORD: ${{ secrets.MOBILE_QA_REVIEW_PASSWORD }}
+        run: node qa/mobile/review-account.mjs
+  native-review:
+    needs: account
+    if: github.repository == 'metrixkeepai/homehive-ai-hub' && github.ref == 'refs/heads/feature/matrixkeep-mobile'
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {os: ubuntu-latest, platform: android, artifact: matrixkeep-staging-android}
+          - {os: macos-26, platform: ios, artifact: matrixkeep-keychain-staging-ios-simulator}
+    runs-on: ${{ matrix.os }}
+    environment: staging
+    concurrency:
+      group: matrixkeep-mobile-review-${{ matrix.platform }}
+      cancel-in-progress: false
+    timeout-minutes: 45
+    env:
+      # These immutable staging packages are the same ones handed to QA.
+      SOURCE_RUN: ${{ matrix.platform == 'ios' && '46337747077' || '46330123299' }}
+      SOURCE_SHA: ${{ matrix.platform == 'ios' && 'a6026f6f2c8a92d158b5a4a476cd22ce5237e3c7' || '23d8f8e2ecd83fa0ec5a9f22708d9558594385dc' }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Wait for the exact staging artifact
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ARTIFACT: ${{ matrix.artifact }}
+        run: |
+          for attempt in {1..60}; do
+            found=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$SOURCE_RUN/artifacts" --jq "[.artifacts[] | select(.name==\"$ARTIFACT\" and .expired==false)] | length")
+            if [[ $found == 1 ]]; then exit 0; fi
+            state=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$SOURCE_RUN" --jq .status)
+            if [[ $state == completed ]]; then echo "The source run finished without this artifact."; exit 1; fi
+            sleep 20
+          done
+          exit 1
+      - uses: actions/download-artifact@v4
+        with:
+          run-id: ${{ env.SOURCE_RUN }}
+          github-token: ${{ github.token }}
+          name: ${{ matrix.artifact }}
+          path: native-app
+      - name: Check package source and checksum
+        run: |
+          test "$(cat native-app/source-sha.txt)" = "$SOURCE_SHA"
+          cd native-app
+          # The iOS producer records the original working directory in its checksum entry.
+          sed 's|  ios-evidence/|  |' SHA256SUMS | shasum -a 256 -c -
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - if: runner.os == 'macOS'
+        run: bash qa/mobile/install-driver.sh
+      - name: Enable Android virtualization
+        if: runner.os == 'Linux'
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        if: runner.os == 'Linux'
+        with:
+          api-level: 36
+          arch: x86_64
+          target: google_apis
+          emulator-options: -no-window -no-snapshot -noaudio -no-boot-anim -gpu swiftshader_indirect -camera-back emulated
+          profile: pixel_6
+          script: |
+            adb install -r native-app/app-staging-debug.apk
+            python3 qa/mobile/android-review.py
+        env:
+          MOBILE_QA_REVIEW_PASSWORD: ${{ secrets.MOBILE_QA_REVIEW_PASSWORD }}
+      - name: Sign in and reopen review passports on iPhone
+        if: runner.os == 'macOS'
+        env:
+          MOBILE_QA_REVIEW_PASSWORD: ${{ secrets.MOBILE_QA_REVIEW_PASSWORD }}
+        run: |
+          udid=$(xcrun simctl list devices available -j | python3 -c 'import json,sys; ds=json.load(sys.stdin)["devices"];print(next(d["udid"] for os,devs in sorted(ds.items(),reverse=True) if "iOS" in os for d in devs if d["name"].startswith("iPhone")))')
+          xcrun simctl boot "$udid"
+          ditto -xk native-app/MatrixKeep-Staging-Simulator.zip native-app/
+          xcrun simctl bootstatus "$udid" -b
+          xcrun simctl install "$udid" native-app/App.app
+          export SIMULATOR_UDID="$udid"
+          mkdir -p "$RUNNER_TEMP/callback-evidence"
+          bash mobile/scripts/sim-smoke.sh "$RUNNER_TEMP/callback-evidence" native-app/App.app
+          mkdir -p native-review-evidence
+          cp "$RUNNER_TEMP/callback-evidence/ios-unmatched-callback.png" native-review-evidence/callback.png
+          bash qa/mobile/native-screens.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: matrixkeep-review-${{ matrix.platform }}
+          path: native-review-evidence/*.png
+          if-no-files-found: ignore
