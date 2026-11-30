@@ -1170,6 +1170,37 @@ test("owner and accepted members share one Sera ledger, with scope changes and r
         await assert.rejects(fn(), message);
         await db.query("rollback to savepoint denied");
       };
+      await db.query(
+        "update plan_versions set entitlements=jsonb_set(entitlements,'{connected_apps}',jsonb_build_object('on',true,'limit',2)) where plan_key=$1 and status='approved'",
+        [plan],
+      );
+      await db.query(
+        "update plan_defaults set entitlements=jsonb_set(entitlements,'{connected_apps}',jsonb_build_object('on',true,'limit',2)) where plan_key=$1",
+        [plan],
+      );
+      const reserve = (actor, account, space, provider) =>
+        db.query("select reserve_workspace_connection($1,$2,$3,$4) id", [
+          actor,
+          account,
+          space,
+          provider,
+        ]);
+      const apps = async (account) =>
+        Number((await db.query("select connected_app_usage($1) total", [account])).rows[0].total);
+      const first = await reserve(owner.id, owner.id, ws, "test-one");
+      await reserve(guest.id, owner.id, ws, "test-one");
+      assert.equal(await apps(owner.id), 2);
+      assert.equal(await apps(guest.id), 0);
+      for (const actor of [owner.id, guest.id])
+        await denied(
+          () => reserve(actor, owner.id, ws, "test-two"),
+          /Connected app allowance reached/,
+        );
+      await db.query("delete from spend_connections where id=$1", [first.rows[0].id]);
+      assert.equal(await apps(owner.id), 1);
+      await reserve(guest.id, guest.id, null, "test-one");
+      assert.equal(await apps(guest.id), 1);
+      await reserve(owner.id, owner.id, ws, "test-two");
       for (const actor of [owner.id, guest.id])
         await denied(() => charge(actor, owner.id, ws), /Monthly quota reached/);
       await charge(guest.id, guest.id, null);
@@ -1177,8 +1208,10 @@ test("owner and accepted members share one Sera ledger, with scope changes and r
       assert.equal(await used(owner.id), 2);
       for (const action of ["deactivate", "reactivate", "remove"]) {
         await db.query("select manage_workspace_member($1,$2,$3)", [owner.id, grant, action]);
-        if (action !== "reactivate")
+        if (action !== "reactivate") {
           await denied(() => charge(guest.id, owner.id, ws), /Workspace unavailable/);
+          await denied(() => reserve(guest.id, owner.id, ws, "test-two"), /Workspace unavailable/);
+        }
       }
     } finally {
       await db.query("rollback");

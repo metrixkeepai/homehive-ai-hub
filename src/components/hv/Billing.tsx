@@ -71,9 +71,9 @@ export function BillingPage() {
   const biz = current.type !== "individual";
   const spendEnabled = useFeature("subscription_intelligence");
   const spend = useQuery({
-    queryKey: ["spend", "quota", user.id, current.id],
+    queryKey: ["spend", "quota", user.id, current.ownerId, current.id],
     enabled: spendEnabled,
-    queryFn: () => spendQuotaUsage({ data: { workspaceId: current.id } }),
+    queryFn: () => spendQuotaUsage({ data: { workspaceId: current.id, ownerId: current.ownerId } }),
   });
   const seats = useQuery({
     queryKey: ["members", "usage", user.id, current.ownerId, current.id],
@@ -118,6 +118,17 @@ export function BillingPage() {
             Sera questions this month · {seats.data.sera_used} /{" "}
             {seats.data.sera_limit ?? "unlimited"}
           </p>
+        )}
+        {spend.data && (
+          <>
+            <p>
+              Connected apps · {spend.data.apps} / {spend.data.appLimit ?? "unlimited"}
+            </p>
+            <p>
+              Subscriptions · {spend.data.subscriptions} /{" "}
+              {spend.data.subscriptionLimit ?? "unlimited"}
+            </p>
+          </>
         )}
         <p>Billing is managed by your workspace owner.</p>
         <p>

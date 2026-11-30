@@ -14,7 +14,7 @@ const native = [
   "microsoft-one-drive",
 ];
 
-const scope = z.object({ workspaceId: z.uuid().nullable() });
+const scope = z.object({ workspaceId: z.uuid().nullable(), ownerId: z.uuid().optional() });
 const filters = z.object({
   search: z.string().regex(/^[\p{L}\p{N} ._-]{0,80}$/u),
   category: z.string().max(50),
@@ -90,33 +90,24 @@ async function connectionRoom(
 }
 async function usedConnections(user: string) {
   const { spendDb } = await import("./spend.server");
-  const [native, apps] = await Promise.all([
-    spendDb
-      .from("app_user_connections")
-      .select("id", { count: "exact", head: true })
-      .eq("user_id", user),
-    spendDb
-      .from("spend_connections")
-      .select("id", { count: "exact", head: true })
-      .eq("user_id", user)
-      .or("status.neq.pending,expires_at.gt." + new Date().toISOString()),
-  ]);
-  if (native.error || apps.error) throw Error("Could not verify connected-app allowance.");
-  return (native.count ?? 0) + (apps.count ?? 0);
+  const result = await spendDb.rpc("connected_app_usage", { _account: user });
+  if (result.error) throw Error("Could not verify connected-app allowance.");
+  return Number(result.data);
 }
 export const spendQuotaUsage = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
   .inputValidator((d: unknown) => scope.parse(d))
   .handler(async ({ data, context }) => {
     const { spendDb, spendAccess } = await import("./spend.server");
-    const ent = await spendAccess(context.userId, data.workspaceId, null);
+    const account = data.ownerId ?? context.userId;
+    const ent = await spendAccess(context.userId, data.workspaceId, null, account);
     const [passports, apps] = await Promise.all([
       spendDb
         .from("home_items")
         .select("id", { count: "exact", head: true })
-        .eq("user_id", context.userId)
+        .eq("user_id", account)
         .eq("section", "subscriptions"),
-      usedConnections(context.userId),
+      usedConnections(account),
     ]);
     if (passports.error) throw Error("Usage unavailable.");
     const limit = (k: string): number | null => (ent[k]?.on === true ? (ent[k].limit ?? null) : 0);
@@ -132,11 +123,13 @@ export const hub = createServerFn({ method: "GET" })
   .inputValidator((d: unknown) => scope.extend(filters.shape).parse(d))
   .handler(async ({ data, context }) => {
     const { spendDb, spendAccess } = await import("./spend.server");
-    const entitlements = await spendAccess(context.userId, data.workspaceId);
+    const account = data.ownerId ?? context.userId;
+    const entitlements = await spendAccess(context.userId, data.workspaceId, null, account);
     let q = spendDb
       .from("spend_connections")
       .select("id,provider,status,created_at,synced_at,records_found")
       .or("status.neq.pending,expires_at.gt." + new Date().toISOString())
+      .eq("account_id", account)
       .eq("user_id", context.userId);
     q = data.workspaceId ? q.eq("workspace_id", data.workspaceId) : q.is("workspace_id", null);
     const connections = await q;
@@ -168,7 +161,7 @@ export const hub = createServerFn({ method: "GET" })
     ]);
     if (facets.error || available.error) throw Error("Catalogue details unavailable.");
     return {
-      canAdd: await connectionRoom(context.userId, entitlements.connected_apps),
+      canAdd: await connectionRoom(account, entitlements.connected_apps),
       ...catalog,
       categories: (facets.data ?? []).map((v) => String(v.category)),
       available: available.count ?? 0,
@@ -183,6 +176,7 @@ export const connectApp = createServerFn({ method: "POST" })
       context.userId,
       data.workspaceId,
       data.provider,
+      data.ownerId,
     ),
   );
 export const manageApp = createServerFn({ method: "POST" })
@@ -196,6 +190,7 @@ export const manageApp = createServerFn({ method: "POST" })
       data.workspaceId,
       data.id,
       data.action,
+      data.ownerId,
     ),
   );
 export const adminCatalogue = createServerFn({ method: "GET" })
@@ -332,11 +327,13 @@ export const getProvider = createServerFn({ method: "GET" })
   .inputValidator((d: unknown) => scope.extend({ provider: z.string().max(100) }).parse(d))
   .handler(async ({ data, context }) => {
     const { spendDb, spendAccess } = await import("./spend.server");
-    const entitlements = await spendAccess(context.userId, data.workspaceId);
+    const account = data.ownerId ?? context.userId;
+    const entitlements = await spendAccess(context.userId, data.workspaceId, null, account);
     let c = spendDb
       .from("spend_connections")
       .select("id,status,synced_at,created_at,records_found")
       .or("status.neq.pending,expires_at.gt." + new Date().toISOString())
+      .eq("account_id", account)
       .eq("user_id", context.userId)
       .eq("provider", data.provider);
     c = data.workspaceId ? c.eq("workspace_id", data.workspaceId) : c.is("workspace_id", null);
@@ -418,7 +415,7 @@ export const getProvider = createServerFn({ method: "GET" })
       }
     }
     return {
-      canAdd: await connectionRoom(context.userId, entitlements.connected_apps),
+      canAdd: await connectionRoom(account, entitlements.connected_apps),
       provider: r.data as Provider,
       connection: conn.data,
       related,

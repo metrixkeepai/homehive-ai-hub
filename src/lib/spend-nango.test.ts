@@ -70,7 +70,6 @@ describe("staging provider mappings", () => {
       ["id", e.tags.matrixkeep_lease],
       ["user_id", e.tags.end_user_id],
       ["config_key", "github-qa"],
-      ["workspace_id", e.tags.organization_id],
     ]);
     expect(database.from.mock.calls).toEqual([["spend_connections"]]);
   });
