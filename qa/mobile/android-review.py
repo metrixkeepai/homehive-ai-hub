@@ -175,3 +175,46 @@ finally:
     adb("shell","svc","wifi","enable")
     adb("shell","svc","data","enable")
 print("Verified offline notice and restored networking",flush=True)
+
+# Reset the transient recording before selecting a new capture mode.
+tap("Home")
+tap("Add")
+tap("Upload document")
+pdf = Path(os.environ["RUNNER_TEMP"]) / "Mobile-QA-Dishwasher.pdf"
+# Render a real single-page PDF with its xref table, independent of any customer data.
+from PIL import Image, ImageDraw
+page = Image.new("RGB", (500, 300), "white")
+ImageDraw.Draw(page).text((30, 30), "MATRIXKEEP QA   Dishwasher receipt   GBP 425.00", fill="black")
+page.save(pdf, "PDF")
+adb("push", str(pdf), "/sdcard/Download/Mobile-QA-Dishwasher.pdf")
+adb("shell","am","broadcast","-a","android.intent.action.MEDIA_SCANNER_SCAN_FILE","-d","file:///sdcard/Download/Mobile-QA-Dishwasher.pdf")
+reveal("Files")
+chooser("Files",r"documentsui|DocumentsActivity")
+if find(nodes(),pdf.name) is None:
+    tap("Show roots")
+    tap("Downloads")
+tap(pdf.name,True)
+wait([pdf.name,"Add anything"])
+print("Verified native PDF selection and attachment preview",flush=True)
+tap("Home")
+tap("Add")
+tap("Take photo")
+reveal("Camera")
+time.sleep(1)
+# Handle only the camera permission or first-run prompts on the isolated emulator.
+for _ in range(6):
+    current = nodes()
+    action = next((find(current, label) for label in ["While using the app","Only this time","Next","Got it"]
+                   if find(current,label) is not None), None)
+    if action is None:break
+    tap_node(action)
+    time.sleep(.5)
+adb("shell","input","keyevent","KEYCODE_CAMERA")
+for _ in range(10):
+    current=nodes()
+    if find(current,"Capture preview 1") is not None:break
+    options=["Done","Use photo","Confirm","OK","Save","Crop","Shutter"]
+    n=next((find(current,v) for v in options if find(current,v) is not None),None)
+    if n is not None:tap_node(n)
+    time.sleep(.6)
+snap("camera-preview",["Capture preview 1","Retake"])
