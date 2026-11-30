@@ -5,12 +5,16 @@ assert.equal(process.env.GITHUB_REF, "refs/heads/staging/membership-compatibilit
 const origin = "https://matrixkeep-staging-web-893477687403.europe-west2.run.app";
 const recipient = "metrixkeepai+membership-qa-nov30@gmail.com";
 const browser = await chromium.launch();
+const failures = [];
 try {
   for (const audience of ["individual", "business"]) {
     const context = await browser.newContext();
     try {
       const page = await context.newPage();
-      const email = "zaineluvathingal+matrixkeep-public-" + audience + "@gmail.com";
+      const email =
+        audience === "business"
+          ? "sain.sabu@talksandtalks.ai"
+          : "zaineluvathingal+matrixkeep-public-individual@gmail.com";
       const password = process.env[audience.toUpperCase() + "_PASSWORD"];
       assert.ok(password, "Protected staging " + audience + " QA credential unavailable");
       await page.goto(origin + "/auth");
@@ -44,10 +48,13 @@ try {
           console.log(audience + " owner invite passed");
         }
       }
+    } catch (error) {
+      failures.push(audience + ": " + error.message.split("\n")[0]);
     } finally {
       await context.close();
     }
   }
+  assert.equal(failures.length, 0, failures.join(" | "));
 } finally {
   await browser.close();
 }
