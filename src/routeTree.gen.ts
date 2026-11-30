@@ -64,6 +64,7 @@ import { Route as SuperAdminSubscribersIdRouteImport } from './routes/super-admi
 import { Route as SuperAdminVouchersCodeRouteImport } from './routes/super-admin.vouchers_.$code'
 import { Route as AuthenticatedAppSectionIndexRouteImport } from './routes/_authenticated/app.$section.index'
 import { Route as AuthenticatedAppSectionIdRouteImport } from './routes/_authenticated/app.$section.$id'
+import { Route as ApiMobileV1OperationRouteImport } from './routes/api/mobile/v1/$operation'
 import { Route as ApiOauthGoogleReturnRouteImport } from './routes/api/oauth/google/return'
 import { Route as ApiOauthMicrosoftReturnRouteImport } from './routes/api/oauth/microsoft/return'
 import { Route as ApiPublicPaymentsWebhookRouteImport } from './routes/api/public/payments/webhook'
@@ -348,6 +349,11 @@ const AuthenticatedAppSectionIdRoute =
     path: '/$section/$id',
     getParentRoute: () => AuthenticatedAppRoute,
   } as any)
+const ApiMobileV1OperationRoute = ApiMobileV1OperationRouteImport.update({
+  id: '/api/mobile/v1/$operation',
+  path: '/api/mobile/v1/$operation',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ApiOauthGoogleReturnRoute = ApiOauthGoogleReturnRouteImport.update({
   id: '/api/oauth/google/return',
   path: '/api/oauth/google/return',
@@ -419,6 +425,7 @@ export interface FileRoutesByFullPath {
   '/super-admin/reports/': typeof SuperAdminReportsIndexRoute
   '/super-admin/subscribers/': typeof SuperAdminSubscribersIndexRoute
   '/app/$section/$id': typeof AuthenticatedAppSectionIdRoute
+  '/api/mobile/v1/$operation': typeof ApiMobileV1OperationRoute
   '/api/oauth/google/return': typeof ApiOauthGoogleReturnRoute
   '/api/oauth/microsoft/return': typeof ApiOauthMicrosoftReturnRoute
   '/api/public/payments/webhook': typeof ApiPublicPaymentsWebhookRoute
@@ -475,6 +482,7 @@ export interface FileRoutesByTo {
   '/super-admin/reports': typeof SuperAdminReportsIndexRoute
   '/super-admin/subscribers': typeof SuperAdminSubscribersIndexRoute
   '/app/$section/$id': typeof AuthenticatedAppSectionIdRoute
+  '/api/mobile/v1/$operation': typeof ApiMobileV1OperationRoute
   '/api/oauth/google/return': typeof ApiOauthGoogleReturnRoute
   '/api/oauth/microsoft/return': typeof ApiOauthMicrosoftReturnRoute
   '/api/public/payments/webhook': typeof ApiPublicPaymentsWebhookRoute
@@ -536,6 +544,7 @@ export interface FileRoutesById {
   '/super-admin/reports/': typeof SuperAdminReportsIndexRoute
   '/super-admin/subscribers/': typeof SuperAdminSubscribersIndexRoute
   '/_authenticated/app/$section/$id': typeof AuthenticatedAppSectionIdRoute
+  '/api/mobile/v1/$operation': typeof ApiMobileV1OperationRoute
   '/api/oauth/google/return': typeof ApiOauthGoogleReturnRoute
   '/api/oauth/microsoft/return': typeof ApiOauthMicrosoftReturnRoute
   '/api/public/payments/webhook': typeof ApiPublicPaymentsWebhookRoute
@@ -597,6 +606,7 @@ export interface FileRouteTypes {
     | '/super-admin/reports/'
     | '/super-admin/subscribers/'
     | '/app/$section/$id'
+    | '/api/mobile/v1/$operation'
     | '/api/oauth/google/return'
     | '/api/oauth/microsoft/return'
     | '/api/public/payments/webhook'
@@ -653,6 +663,7 @@ export interface FileRouteTypes {
     | '/super-admin/reports'
     | '/super-admin/subscribers'
     | '/app/$section/$id'
+    | '/api/mobile/v1/$operation'
     | '/api/oauth/google/return'
     | '/api/oauth/microsoft/return'
     | '/api/public/payments/webhook'
@@ -713,6 +724,7 @@ export interface FileRouteTypes {
     | '/super-admin/reports/'
     | '/super-admin/subscribers/'
     | '/_authenticated/app/$section/$id'
+    | '/api/mobile/v1/$operation'
     | '/api/oauth/google/return'
     | '/api/oauth/microsoft/return'
     | '/api/public/payments/webhook'
@@ -747,6 +759,7 @@ export interface RootRouteChildren {
   IndustriesIndexRoute: typeof IndustriesIndexRoute
   UseCasesIndexRoute: typeof UseCasesIndexRoute
   ApiInternalConnectorTickRoute: typeof ApiInternalConnectorTickRoute
+  ApiMobileV1OperationRoute: typeof ApiMobileV1OperationRoute
   ApiOauthGoogleReturnRoute: typeof ApiOauthGoogleReturnRoute
   ApiOauthMicrosoftReturnRoute: typeof ApiOauthMicrosoftReturnRoute
   ApiPublicPaymentsWebhookRoute: typeof ApiPublicPaymentsWebhookRoute
@@ -1139,6 +1152,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedAppSectionIdRouteImport
       parentRoute: typeof AuthenticatedAppRoute
     }
+    '/api/mobile/v1/$operation': {
+      id: '/api/mobile/v1/$operation'
+      path: '/api/mobile/v1/$operation'
+      fullPath: '/api/mobile/v1/$operation'
+      preLoaderRoute: typeof ApiMobileV1OperationRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/api/oauth/google/return': {
       id: '/api/oauth/google/return'
       path: '/api/oauth/google/return'
@@ -1284,6 +1304,7 @@ const rootRouteChildren: RootRouteChildren = {
   IndustriesIndexRoute: IndustriesIndexRoute,
   UseCasesIndexRoute: UseCasesIndexRoute,
   ApiInternalConnectorTickRoute: ApiInternalConnectorTickRoute,
+  ApiMobileV1OperationRoute: ApiMobileV1OperationRoute,
   ApiOauthGoogleReturnRoute: ApiOauthGoogleReturnRoute,
   ApiOauthMicrosoftReturnRoute: ApiOauthMicrosoftReturnRoute,
   ApiPublicPaymentsWebhookRoute: ApiPublicPaymentsWebhookRoute,

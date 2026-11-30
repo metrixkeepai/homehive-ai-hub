@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">MatrixKeep</string>
+    <string name="title_activity_main">MatrixKeep</string>
+    <string name="package_name">com.matrixkeep.app</string>
+    <string name="custom_url_scheme">com.matrixkeep.app</string>
+</resources>
