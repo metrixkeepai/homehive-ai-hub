@@ -75,7 +75,8 @@ jobs:
         with:
           distribution: temurin
           java-version: '21'
-      - run: bash qa/mobile/install-driver.sh
+      - if: runner.os == 'macOS'
+        run: bash qa/mobile/install-driver.sh
       - name: Enable Android virtualization
         if: runner.os == 'Linux'
         run: |
@@ -91,7 +92,7 @@ jobs:
           profile: pixel_6
           script: |
             adb install -r native-app/app-staging-debug.apk
-            bash qa/mobile/native-screens.sh
+            python3 qa/mobile/android-review.py
         env:
           MOBILE_QA_REVIEW_PASSWORD: ${{ secrets.MOBILE_QA_REVIEW_PASSWORD }}
       - name: Sign in and reopen review passports on iPhone
