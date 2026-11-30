@@ -1,4 +1,3 @@
-import { mobileConnect } from "@/lib/mobile-consent.functions";
 import { createFileRoute } from "@tanstack/react-router";
 import { extractRecords } from "@/lib/capture.functions";
 import { transcribeToEnglish } from "@/lib/speech.functions";
@@ -9,7 +8,6 @@ import { connectorInbox } from "@/lib/connector-checks.functions";
 // Each allowlisted function runs its existing bearer authentication, validation,
 // entitlement and workspace checks in the request context. Cookies confer no access.
 const handlers = {
-  mobileConnect,
   extractRecords,
   transcribeToEnglish,
   askSera,
@@ -25,7 +23,8 @@ export const Route = createFileRoute("/api/mobile/v1/$operation")({
       POST: async ({ request, params }) => {
         if (process.env["MOBILE_API_ENABLED"] !== "true")
           return new Response(null, { status: 404 });
-        if (!Object.hasOwn(handlers, params.operation)) return new Response(null, { status: 404 });
+        if (params.operation !== "mobileConnect" && !Object.hasOwn(handlers, params.operation))
+          return new Response(null, { status: 404 });
         if (!request.headers.get("authorization")?.startsWith("Bearer "))
           return new Response(null, { status: 401 });
         if (request.headers.get("content-type")?.split(";")[0] !== "application/json")
@@ -49,7 +48,12 @@ export const Route = createFileRoute("/api/mobile/v1/$operation")({
           }
           const data = JSON.parse(await new Blob(chunks).text());
           // Each production handler validates the unknown input with its own schema.
-          const result = await op({ data: data as never });
+          const result =
+            params.operation === "mobileConnect"
+              ? await (
+                  await import("@/lib/mobile-consent.functions")
+                ).startMobileConsent(request, data)
+              : await op({ data: data as never });
           return Response.json(result ?? {}, { headers });
         } catch {
           return Response.json(
