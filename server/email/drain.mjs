@@ -6,6 +6,7 @@ import { fileURLToPath } from "node:url";
 import { renderEmail } from "./render.mjs";
 import { deliverEmail } from "./delivery.mjs";
 
+import { openInvitationPassword } from "./invitation-envelope.mjs";
 import { billingOwners } from "./ownership.mjs";
 
 const config = process.env;
@@ -64,20 +65,30 @@ try {
     const { exerciseControlledDelivery } = await import("./staging-acceptance.mjs");
     await exerciseControlledDelivery({ sql, send, environment: config.APP_ENV, to: qaRecipient });
   }
+  await sql`select matrixkeep_mail.erase_expired_invitation_credentials()`;
   const invitations = await sql`select * from matrixkeep_mail.membership_queue
     where (${qaRecipient}::text is null or email=${qaRecipient}::text) order by dispatch_id limit 50`;
   for (const invite of invitations) {
     const token = randomBytes(32).toString("base64url");
     const digest = createHash("sha256").update(token).digest("hex");
-    const message = renderEmail(
-      "workspace_invitation",
-      { ...invite, invitation_token: token },
-      config.APP_ENV,
-    );
     const [claim] =
-      await sql`select matrixkeep_mail.claim_membership_message(${invite.dispatch_id},${digest}) ok`;
-    if (!claim.ok) continue;
+      await sql`select envelope from matrixkeep_mail.claim_invitation_delivery(${invite.dispatch_id},${digest})`;
+    if (!claim) continue;
     try {
+      const temporaryPassword = claim.envelope
+        ? openInvitationPassword(
+            claim.envelope,
+            config.APP_ENV,
+            invite.email,
+            invite.dispatch_id,
+            config.MEMBERSHIP_OUTBOX_KEY,
+          )
+        : undefined;
+      const message = renderEmail(
+        "workspace_invitation",
+        { ...invite, invitation_token: token, temporaryPassword },
+        config.APP_ENV,
+      );
       await send({ ...message, to: invite.email, idempotencyKey: invite.dispatch_id });
     } catch {
       await sql`select matrixkeep_mail.finish_membership_message(${invite.dispatch_id},false)`;
