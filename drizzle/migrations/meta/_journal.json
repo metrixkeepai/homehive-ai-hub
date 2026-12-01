@@ -519,6 +519,13 @@
       "when": 1796100000000,
       "tag": "0073_invitation_delivery_secret",
       "breakpoints": true
+    },
+    {
+      "idx": 74,
+      "version": "7",
+      "when": 1796101000000,
+      "tag": "0074_member_password_onboarding",
+      "breakpoints": true
     }
   ]
 }

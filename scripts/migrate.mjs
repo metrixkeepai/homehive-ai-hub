@@ -101,11 +101,13 @@ try {
     const passports = migrations.find((m) => m.folderMillis === 1796054600000);
     const connectors = migrations.find((m) => m.folderMillis === 1796054700000);
     const native = migrations.find((m) => m.folderMillis === 1796054800000);
+    const onboarding = migrations.find((m) => m.folderMillis === 1796101000000);
     const delivery = migrations.find((m) => m.folderMillis === 1796100000000);
     const resume = migrations.find((m) => m.folderMillis === 1796055100000);
     const identity = migrations.find((m) => m.folderMillis === 1796055000000);
     const meters = migrations.find((m) => m.folderMillis === 1796054900000);
     if (
+      !onboarding ||
       !delivery ||
       !resume ||
       !identity ||
@@ -127,6 +129,7 @@ try {
         identity,
         resume,
         delivery,
+        onboarding,
       ].some((m) => m.folderMillis === Number(last?.created_at) && m.hash === last.hash)
     )
       throw Error("Unexpected staging schema before membership");
@@ -140,6 +143,7 @@ try {
       identity,
       resume,
       delivery,
+      onboarding,
     ];
   }
   const db = drizzle(sql);

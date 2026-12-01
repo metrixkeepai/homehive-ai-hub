@@ -1,4 +1,8 @@
-import { acceptMembership, resolveMembershipLink } from "@/lib/membership.functions";
+import {
+  onboardingPassword,
+  acceptMembership,
+  resolveMembershipLink,
+} from "@/lib/membership.functions";
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useEffect, useRef, useState } from "react";
 import { z } from "zod";
@@ -134,6 +138,9 @@ function AuthPage() {
   }, []);
   const [mode, setMode] = useState<"in" | "up">("in");
   const [email, setEmail] = useState("");
+  const [changing, setChanging] = useState(false);
+  const [replacement, setReplacement] = useState("");
+  const [confirmation, setConfirmation] = useState("");
   const [password, setPassword] = useState("");
   const [name, setName] = useState("");
   const [kind, setKind] = useState<"individual" | "business">("individual");
@@ -275,8 +282,30 @@ function AuthPage() {
       if (error) toast.error(error.message);
       else setSent(true);
     } else {
-      const { error } = await supabase.auth.signInWithPassword(p.data);
-      if (error) toast.error(error.message);
+      try {
+        if (reference) {
+          if (changing && (replacement !== confirmation || !replacement))
+            throw Error("Enter the same new password twice.");
+          const state = await onboardingPassword({
+            data: { reference, ...p.data, ...(changing ? { replacement } : {}) },
+          });
+          if (state === "change") {
+            setChanging(true);
+            return;
+          }
+          if (changing && state !== "changed")
+            throw Error("Reopen the latest invitation and sign in again.");
+        }
+        const { error } = await supabase.auth.signInWithPassword({
+          ...p.data,
+          password: changing ? replacement : p.data.password,
+        });
+        if (error) toast.error(error.message);
+      } catch (error) {
+        toast.error(error instanceof Error ? error.message : "Sign-in failed.");
+      } finally {
+        setBusy(false);
+      }
     }
     setBusy(false);
   };
@@ -294,6 +323,42 @@ function AuthPage() {
     });
     if (r.error) toast.error(r.error.message ?? "Google sign-in failed");
   };
+
+  if (changing && !inviteSession)
+    return (
+      <main className="mx-auto max-w-md space-y-5 px-6 py-16">
+        <Logo />
+        <h1 className="font-display text-3xl">Create your password</h1>
+        <form onSubmit={submit} className="grid gap-4">
+          <label>
+            New password
+            <input
+              required
+              minLength={8}
+              maxLength={72}
+              type="password"
+              autoComplete="new-password"
+              value={replacement}
+              onChange={(e) => setReplacement(e.target.value)}
+              className="block w-full rounded-xl border p-2"
+            />
+          </label>
+          <label>
+            Confirm password
+            <input
+              required
+              type="password"
+              autoComplete="new-password"
+              value={confirmation}
+              onChange={(e) => setConfirmation(e.target.value)}
+              className="block w-full rounded-xl border p-2"
+            />
+          </label>
+          <Button disabled={busy}>Save password &amp; continue</Button>
+        </form>
+        <Toaster />
+      </main>
+    );
 
   if (inviteSession)
     return (

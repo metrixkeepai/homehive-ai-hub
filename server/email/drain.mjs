@@ -38,7 +38,11 @@ function send(message) {
     child.once("error", reject);
     child.stdin.on("error", reject);
     child.once("close", (code) =>
-      code === 0 ? resolve() : reject(Error("Email submission did not complete")),
+      code === 0
+        ? resolve()
+        : reject(
+            Object.assign(Error("Email submission did not complete"), { retryable: code === 75 }),
+          ),
     );
     child.stdin.end(JSON.stringify(message));
   });
@@ -100,7 +104,11 @@ try {
         config.APP_ENV,
       );
       await send({ ...message, to: invite.email, idempotencyKey: invite.dispatch_id });
-    } catch {
+    } catch (error) {
+      if (error?.retryable) {
+        await sql`select matrixkeep_mail.retry_invitation_delivery(${invite.dispatch_id})`;
+        continue;
+      }
       await sql`select matrixkeep_mail.finish_membership_message(${invite.dispatch_id},false)`;
       continue;
     }

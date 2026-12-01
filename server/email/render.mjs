@@ -116,6 +116,8 @@ function render(kind, data, environment, native) {
     );
     details.push(["Email", data.email], ["Temporary password", data.temporaryPassword]);
   }
+  if (kind === "workspace_invitation" && data.temporaryPassword === undefined)
+    paragraphs.push("Sign in using your existing MatrixKeep credentials.");
   const p = (line) =>
     '<p style="margin:0 0 16px">' +
     escape(line).replaceAll(

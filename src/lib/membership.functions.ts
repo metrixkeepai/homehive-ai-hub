@@ -10,6 +10,14 @@ const details = z.object({
   role: z.enum(["member", "admin"]),
   assignment: z.uuid().nullable(),
   resend: z.boolean().optional(),
+  temporaryPassword: z
+    .string()
+    .min(8)
+    .max(72)
+    .refine((value) =>
+      Array.from(value).every((c) => c.charCodeAt(0) >= 32 && c.charCodeAt(0) !== 127),
+    )
+    .optional(),
 });
 async function database(): Promise<SupabaseClient> {
   return (await import("@/integrations/supabase/client.server")).supabaseAdmin;
@@ -21,7 +29,9 @@ export const inviteMember = createServerFn({ method: "POST" })
   .handler(async ({ context, data }) => {
     const { randomBytes } = await import("node:crypto");
     const db = await database();
-    const { data: id, error } = await db.rpc("issue_member_invitation", {
+    const { prepareCredential } = await import("./member-password.server");
+    const { data: issued, error } = await db.rpc("prepare_member_delivery", {
+      ...prepareCredential(data.email, data.resend ? undefined : data.temporaryPassword),
       _actor: context.userId,
       _owner: data.ownerId ?? context.userId,
       _workspace: data.workspaceId,
@@ -40,7 +50,25 @@ export const inviteMember = createServerFn({ method: "POST" })
             ? "This person already has a seat."
             : "Invitation could not be created.",
       );
-    return String(id);
+    if (issued.provision) {
+      // This inaccessible bootstrap password never leaves the server. The emailed
+      // credential can authenticate only to the invitation password-change endpoint.
+      const created = await db.auth.admin.createUser({
+        email: data.email.trim().toLowerCase(),
+        password: randomBytes(48).toString("base64url"),
+        email_confirm: false,
+        app_metadata: { mk_onboarding_member: issued.member },
+      });
+      if (
+        created.error &&
+        !["email_exists", "user_already_exists"].includes(created.error.code ?? "")
+      )
+        throw Error("Account provisioning could not complete. Retry the invitation.");
+      const released = await db.rpc("finish_member_provisioning", { _member: issued.member });
+      if (released.error)
+        throw Error("Invitation delivery could not be released. Retry the invitation.");
+    }
+    return String(issued.member);
   });
 
 export const manageMember = createServerFn({ method: "POST" })
@@ -95,6 +123,16 @@ export const resolveMembershipLink = createServerFn({ method: "POST" })
       .gt("expires_at", new Date().toISOString())
       .maybeSingle();
     if (invitation.error) throw Error("The invitation could not be checked. Please try again.");
+    if (invitation.data) {
+      const { setCookie } = await import("@tanstack/react-start/server");
+      setCookie("__Host-mk-invite", hash, {
+        secure: true,
+        httpOnly: true,
+        sameSite: "lax",
+        path: "/",
+        maxAge: 604800,
+      });
+    }
     const member = invitation.data?.workspace_members;
     return {
       reference,
@@ -126,6 +164,7 @@ export type DirectoryEntry = {
   email: string;
   role: "member" | "admin";
   state: string;
+  temporarySetup: boolean;
   invited_at: string;
   joined_at: string | null;
   assignment_id: string | null;
@@ -175,6 +214,12 @@ export const membershipDirectory = createServerFn({ method: "GET" })
       db.rpc("account_entitlements", { _user: owner }),
     ]);
     if (rows.error || seats.error || ent.error) throw Error("Membership directory unavailable.");
+    const setup =
+      rows.data.length && canManage
+        ? await db.rpc("member_setup_pending", { _members: rows.data.map((m) => m.id) })
+        : { error: null, data: [] };
+    if (setup.error) throw Error("Membership directory unavailable.");
+    const pendingSetup = new Set(setup.data.map((m: { id: string }) => m.id));
     const entries = rows.data.map(({ workspace_invitations, ...m }) => {
       const invite = Array.isArray(workspace_invitations)
         ? workspace_invitations[0]
@@ -187,7 +232,7 @@ export const membershipDirectory = createServerFn({ method: "GET" })
             : invite?.delivery_state === "uncertain"
               ? "delivery uncertain"
               : "invited";
-      return { ...m, state } as DirectoryEntry;
+      return { ...m, state, temporarySetup: pendingSetup.has(m.id) } as DirectoryEntry;
     });
     return {
       canManage,
@@ -273,4 +318,70 @@ export const memberUsage = createServerFn({ method: "GET" })
       active: number;
       pending: number;
     };
+  });
+
+export const onboardingPassword = createServerFn({ method: "POST" })
+  .inputValidator((v: unknown) =>
+    z
+      .object({
+        reference: z.uuid(),
+        email: z.email().max(254),
+        password: z.string().min(8).max(72),
+        replacement: z.string().min(8).max(72).optional(),
+      })
+      .parse(v),
+  )
+  .handler(async ({ data }) => {
+    const { getCookie } = await import("@tanstack/react-start/server");
+    const link = getCookie("__Host-mk-invite");
+    if (!link) return "ordinary";
+    const { verifier } = await import("./member-password.server");
+    if (data.replacement === data.password) throw Error("Choose a different private password.");
+    const db = await database();
+    const result = await db.rpc("check_member_password", {
+      _dispatch: data.reference,
+      _email: data.email,
+      _link_hash: link,
+      _verifier: verifier(data.reference, data.password),
+      _change: !!data.replacement,
+    });
+    if (result.error) throw Error("Invitation sign-in could not be checked.");
+    if (result.data.state === "ordinary") return "ordinary";
+    if (result.data.state !== "change")
+      throw Error("Invalid invitation credentials. Please try again later.");
+    if (!data.replacement) return "change";
+    const updated = await db.auth.admin.updateUserById(result.data.identity, {
+      password: data.replacement,
+      email_confirm: true,
+      app_metadata: { mk_password_change: result.data.nonce },
+    });
+    if (updated.error)
+      throw Error("Password change could not complete. Reopen the latest invitation.");
+    return "changed";
+  });
+
+export const sendMemberRecovery = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((v: unknown) => z.object({ id: z.uuid() }).parse(v))
+  .handler(async ({ context, data }) => {
+    const db = await database();
+    const origin =
+      process.env["APP_ENV"] === "staging"
+        ? "https://matrixkeep-staging-web-893477687403.europe-west2.run.app"
+        : process.env["APP_ENV"] === "production"
+          ? "https://matrixkeep.com"
+          : null;
+    if (!origin) throw Error("Recovery is unavailable.");
+    const result = await db.rpc("member_recovery_recipient", {
+      _id: data.id,
+      _actor: context.userId,
+    });
+    if (result.error || !result.data)
+      throw Error("Recovery could not be requested. Check the member status and try again later.");
+    const recovery = await db.auth.resetPasswordForEmail(result.data, {
+      redirectTo: origin + "/reset-password",
+    });
+    if (recovery.error)
+      throw Error("Recovery email could not be requested. Please try again later.");
+    return true;
   });
