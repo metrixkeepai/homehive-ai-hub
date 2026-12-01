@@ -27,7 +27,7 @@ migrator=$(build migrator migrator)
 gcloud run jobs deploy matrixkeep-staging-membership-migrate "${args[@]}" --image="$migrator" \
  --service-account="matrixkeep-migrator@$project.iam.gserviceaccount.com" --set-secrets=DATABASE_MIGRATION_URL=DATABASE_MIGRATION_URL:latest \
  --set-env-vars=APP_ENV=staging,EXPECTED_SUPABASE_REF=cdfpupivjjamhvmfcvry,ONLY_MEMBERSHIP_COMPAT=true --tasks=1 --max-retries=0 --execute-now --wait
-gcloud run services update "$service" "${args[@]}" --image="$image" --no-traffic --tag=membership-preview --update-labels="source-commit=$head_sha"
+gcloud run services update "$service" "${args[@]}" --image="$image" --update-secrets=MEMBERSHIP_OUTBOX_KEY=MEMBERSHIP_OUTBOX_KEY:1 --no-traffic --tag=membership-preview --update-labels="source-commit=$head_sha"
 state=$(gcloud run services describe "$service" "${args[@]}" --format=json)
 revision=$(jq -er '.status.traffic[]|select(.tag=="membership-preview")|.revisionName' <<<"$state")
 url=$(jq -er '.status.traffic[]|select(.tag=="membership-preview")|.url' <<<"$state")
@@ -40,7 +40,7 @@ mail_digest=$(gcloud artifacts docker images describe "$mail_tag" --project="$pr
 [[ $mail_digest =~ ^sha256:[a-f0-9]{64}$ ]]
 mail_job=matrixkeep-staging-mail-worker
 gcloud run jobs describe "$mail_job" "${args[@]}" --format=json | jq -e '.spec.template.spec.template.spec.containers[0].env | any(.name=="APP_ENV" and .value=="staging") and any(.name=="MATRIXKEEP_MAIL_QA_RECIPIENT" and (.value|length)>0)' >/dev/null
-gcloud run jobs update "$mail_job" "${args[@]}" --image="$repo/mail-worker@$mail_digest" \
+gcloud run jobs update "$mail_job" "${args[@]}" --image="$repo/mail-worker@$mail_digest" --update-secrets=MEMBERSHIP_OUTBOX_KEY=MEMBERSHIP_OUTBOX_KEY:1 \
   --update-env-vars="MATRIXKEEP_MEMBERSHIP_QA_RECIPIENTS=infomindaam@gmail.com;metrixkeepai+membership-qa-nov30@gmail.com"
 gcloud run services update-traffic "$service" "${args[@]}" --to-revisions="$revision=100"
 if ! probe "$origin"; then gcloud run services update-traffic "$service" "${args[@]}" --to-revisions="$previous=100"; exit 1; fi

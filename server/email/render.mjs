@@ -110,6 +110,12 @@ function render(kind, data, environment, native) {
     if (key === "voucher_code_masked" && v && !/^[*•]+[-\w]{0,4}$/.test(v)) v = "••••";
     return v ? [[label, v]] : [];
   });
+  if (kind === "workspace_invitation" && data.temporaryPassword !== undefined) {
+    paragraphs.push(
+      "Use this temporary password for your first sign-in. You will be asked to create your own password after signing in.",
+    );
+    details.push(["Email", data.email], ["Temporary password", data.temporaryPassword]);
+  }
   const p = (line) =>
     '<p style="margin:0 0 16px">' +
     escape(line).replaceAll(
