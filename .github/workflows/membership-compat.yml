@@ -178,3 +178,5 @@ jobs:
           INDIVIDUAL_PASSWORD: ${{ secrets.CAPTURE_QA_INDIVIDUAL_PASSWORD }}
           BUSINESS_PASSWORD: ${{ secrets.CAPTURE_QA_BUSINESS_PASSWORD }}
         run: node scripts/security-help-browser-qa.mjs
+      - name: Verify password replacement on disposable staging accounts
+        run: node scripts/security-help-password-qa.mjs
