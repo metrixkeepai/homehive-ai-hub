@@ -184,9 +184,25 @@ export const getSubscriber = createServerFn({ method: "GET" })
         .limit(30),
     ]);
     if (!profile) throw new Error("Account not found");
+    const usage = profile.suspended
+      ? null
+      : await (db as import("@supabase/supabase-js").SupabaseClient).rpc("membership_usage", {
+          _owner: data.id,
+        });
+    if (usage?.error) throw Error("Seat usage unavailable.");
     const u = user?.user;
     return {
       profile,
+      seats: usage?.data as {
+        meters: Record<string, { used: number; limit: number | null; unit: string | null }>;
+        sera_used: number;
+        sera_limit: number | null;
+        used: number;
+        limit: number | null;
+        active: number;
+        pending: number;
+        inactive: number;
+      } | null,
       email: u?.email ?? "",
       lastSignIn: u?.last_sign_in_at ?? null,
       confirmed: !!u?.email_confirmed_at,

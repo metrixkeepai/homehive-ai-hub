@@ -21,6 +21,8 @@ export async function beginConsent(
   user: string,
   provider: GoogleConnector,
   origin: string | undefined,
+  account = user,
+  ws: string | null = null,
 ) {
   const redirect_uri = new URL("/api/oauth/google/return", trustedReturnUrl(origin, "/")).href;
   const { client_id } = config(),
@@ -28,6 +30,8 @@ export async function beginConsent(
     verifier = randomBytes(48).toString("base64url");
   const r = await db.from("connector_oauth_requests").insert({
     user_id: user,
+    account_id: account,
+    workspace_id: ws,
     provider,
     state_hash: hash(state),
     verifier: encryptConnectionKey(verifier),
@@ -83,21 +87,32 @@ export async function finishGoogle(
 ) {
   const r = await db
     .from("connector_oauth_requests")
-    .delete()
+    .update({ claimed: true })
+    .eq("claimed", false)
     .eq("user_id", user)
     .eq("provider", provider)
     .eq("state_hash", hash(state))
     .gt("expires_at", new Date().toISOString())
-    .select("verifier,redirect_uri")
+    .select("verifier,redirect_uri,account_id,workspace_id")
     .single();
   if (r.error || !r.data) throw Error("Consent expired. Reconnect to try again.");
+  if (r.data.account_id)
+    await (
+      await import("./connector-review.server")
+    ).requireConnectorPlan(user, provider, r.data.account_id);
   const grant = await exchange(provider, {
     grant_type: "authorization_code",
     code,
     redirect_uri: r.data.redirect_uri,
     code_verifier: decryptConnectionKey(r.data.verifier),
   });
-  await saveConnectionKeyForUser(user, provider, JSON.stringify(grant));
+  await saveConnectionKeyForUser(
+    user,
+    provider,
+    JSON.stringify(grant),
+    r.data.account_id,
+    r.data.workspace_id,
+  );
 }
 export async function googleAccess(user: string, p: GoogleConnector) {
   const row = await db

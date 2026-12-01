@@ -428,6 +428,62 @@
       "when": 1795785232235,
       "tag": "0060_resume_voucher_upgrade",
       "breakpoints": true
+    },
+    {
+      "idx": 61,
+      "version": "7",
+      "when": 1796054400000,
+      "tag": "0065_workspace_membership",
+      "breakpoints": true
+    },
+    {
+      "idx": 62,
+      "version": "7",
+      "when": 1796054500000,
+      "tag": "0066_shared_account_usage",
+      "breakpoints": true
+    },
+    {
+      "idx": 63,
+      "version": "7",
+      "when": 1796054800000,
+      "tag": "0067_native_connection_account",
+      "breakpoints": true
+    },
+    {
+      "idx": 64,
+      "version": "7",
+      "when": 1796054900000,
+      "tag": "0068_member_account_meters",
+      "breakpoints": true
+    },
+    {
+      "idx": 65,
+      "version": "7",
+      "when": 1796055000000,
+      "tag": "0069_membership_invitation_identity",
+      "breakpoints": true
+    },
+    {
+      "idx": 66,
+      "version": "7",
+      "when": 1796055100000,
+      "tag": "0070_membership_invitation_resume",
+      "breakpoints": true
+    },
+    {
+      "idx": 67,
+      "version": "7",
+      "when": 1796100000000,
+      "tag": "0071_invitation_delivery_secret",
+      "breakpoints": true
+    },
+    {
+      "idx": 72,
+      "version": "7",
+      "when": 1796101000000,
+      "tag": "0072_member_password_onboarding",
+      "breakpoints": true
     }
   ]
 }

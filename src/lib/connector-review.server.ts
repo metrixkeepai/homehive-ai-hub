@@ -89,8 +89,13 @@ export async function queue(
   return records.length ? 1 : 0;
 }
 
-export async function requireConnectorPlan(user: string, connector: string) {
-  const { data, error } = await db.rpc("account_entitlements", { _user: user });
+export async function requireConnectorPlan(user: string, connector: string, account?: string) {
+  if (!account) {
+    const scope = await db.rpc("native_connection_account", { _actor: user, _provider: connector });
+    if (scope.error || !scope.data) throw Error("Workspace unavailable.");
+    account = String(scope.data);
+  }
+  const { data, error } = await db.rpc("account_entitlements", { _user: account });
   if (error || !connectorAllowed(data, connector))
     throw Error("This connector is unavailable on the current plan.");
 }

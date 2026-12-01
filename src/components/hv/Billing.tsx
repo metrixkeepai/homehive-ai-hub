@@ -1,3 +1,4 @@
+import { memberUsage } from "@/lib/membership.functions";
 import { useState } from "react";
 import { toast } from "sonner";
 import { createPortalSession } from "@/lib/payments.functions";
@@ -58,24 +59,75 @@ export function BillingPage() {
       setBusy(false);
     }
   };
-  const { profile, added, current } = useStore();
+  const { profile, current } = useStore();
   const p = useCurrentPlan(profile?.plan);
   const catalogue = usePublishedPlans();
   const nextKey = nextPlan(p.key)?.key;
   const up = catalogue.data?.find((item) => item.key === nextKey);
   const trial = trialInfo(profile?.trial_ends_at, profile?.plan_source);
-  const n = (...s: string[]) => s.reduce((a, k) => a + (added[k]?.length ?? 0), 0);
   const biz = current.type !== "individual";
-  const meters: [string, number, number][] = [
-    ["Assets & vehicles", n("assets", "vehicles"), p.limits.assets],
-    ["Documents", n("documents", "warranties", "renewals", "insurance"), p.limits.docs],
-    [biz ? "Team members" : "Household members", 1 + n(biz ? "team" : "family"), p.limits.users],
-    [
-      biz ? "Locations" : "Properties",
-      biz ? n("locations") : Math.max(1, n("my-home")),
-      p.limits.places,
+  const seats = useQuery({
+    queryKey: ["members", "usage", user.id, current.ownerId, current.id],
+    queryFn: () => memberUsage({ data: { workspaceId: current.id, ownerId: current.ownerId } }),
+  });
+  const labels: Record<string, string> = {
+    assets: "Assets",
+    equipment: "Equipment",
+    vehicles: "Vehicles",
+    documents: "Documents",
+    rooms: "Rooms",
+    properties: "Properties",
+    locations: "Locations",
+    departments: "Departments",
+    storage: "Storage (bytes)",
+    ai_captures: "AI captures",
+    sera_voice_minutes: "Sera voice minutes",
+    room_video_scans: "Room video scans",
+    secure_shares: "Secure shares",
+    connected_apps: "Connected apps",
+  };
+  const meters: [string, number, number][] = Object.entries(seats.data?.meters ?? {}).map(
+    ([key, m]) => [
+      labels[key] ?? key.charAt(0).toUpperCase() + key.slice(1).replaceAll("_", " "),
+      m.used,
+      m.limit ?? Infinity,
     ],
-  ];
+  );
+  if (seats.data)
+    meters.push(["Sera questions", seats.data.sera_used, seats.data.sera_limit ?? Infinity]);
+  if (seats.data)
+    meters.splice(2, 0, [
+      biz ? "Users" : "Household members",
+      seats.data.used,
+      seats.data.limit ?? Infinity,
+    ]);
+  if (current.ownerId)
+    return (
+      <section className="mx-auto max-w-5xl p-8">
+        <h1 className="font-display text-3xl">Subscription & billing</h1>
+        <p>
+          {current.name} · {current.plan}
+        </p>
+        {seats.data && (
+          <p>
+            Sera questions this month · {seats.data.sera_used} /{" "}
+            {seats.data.sera_limit ?? "unlimited"}
+          </p>
+        )}
+        {Object.entries(seats.data?.meters ?? {}).map(([key, m]) => (
+          <p key={key}>
+            {key.replaceAll("_", " ")} · {m.used.toLocaleString("en-GB")} /{" "}
+            {m.limit?.toLocaleString("en-GB") ?? "unlimited"} {m.unit === "bytes" ? "bytes" : ""}
+          </p>
+        ))}
+        <p>Billing is managed by your workspace owner.</p>
+        <p>
+          {seats.data
+            ? seats.data.used + " / " + (seats.data.limit ?? "unlimited") + " member seats"
+            : "Loading seat usage…"}
+        </p>
+      </section>
+    );
   return (
     <div className="mx-auto max-w-5xl space-y-6 px-4 py-8 md:px-6">
       <nav className="text-sm text-muted-foreground">
@@ -210,8 +262,8 @@ export function BillingPage() {
         ))}
         {usage.isError && <p>AI usage is temporarily unavailable.</p>}
         <p className="mt-4 text-xs text-muted-foreground">
-          Storage {p.cap.storage} · {p.cap.captures} · {p.cap.sera}. Counts include records you've
-          saved yourself.
+          Storage {p.cap.storage} · {p.cap.captures} · {p.cap.sera}. Usage is counted against the
+          workspace account.
         </p>
       </div>
       <div className="rounded-3xl border bg-card p-6 text-sm text-muted-foreground shadow-soft">

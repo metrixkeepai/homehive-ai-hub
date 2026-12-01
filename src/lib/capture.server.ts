@@ -15,6 +15,7 @@ const SECTIONS = [
 
 export const Input = z.object({
   mode: z.string().max(40),
+  ownerId: z.uuid().optional(),
   workspaceId: z.string().uuid().nullable().optional(),
   /** User's local calendar day (YYYY-MM-DD) so "yesterday"/"last Friday" resolve correctly. */
   referenceDate: z
@@ -109,19 +110,24 @@ export async function runExtraction(
     for (const f of data.images) content.push({ type: "input_image", image_url: f });
   }
   if (!userId) return { error: "Please sign in to extract records." };
-  const { reserveOperation, reserveQualityRetry } = await import("./operation.server");
+  const { allowanceAccount, reserveOperation, reserveQualityRetry } =
+    await import("./operation.server");
   const { responseText, AIProviderError } = await import("./openai.server");
   const { cachedOperation } = await import("./ai-cache.server");
   try {
+    const actor = userId;
+    const owner = await allowanceAccount(actor, data.ownerId, data.workspaceId ?? null);
     return await cachedOperation(
-      userId,
+      owner,
       data.workspaceId ?? null,
       data.images?.length ? "video" : "capture",
       data.mode === "Speak" ? "capture-speak-v2" : "capture-v1-luna-sol-schema1",
-      reviewAttempt ? [instructions, schema, data, reviewAttempt] : [instructions, schema, data],
+      reviewAttempt
+        ? [actor, instructions, schema, data, reviewAttempt]
+        : [actor, instructions, schema, data],
       async () => {
         const reservation = await reserveOperation(
-          userId,
+          owner,
           data.workspaceId ?? null,
           data.images?.length ? "video" : "capture",
           1,
@@ -132,6 +138,7 @@ export async function runExtraction(
               : data.image
                 ? 0.01
                 : 0.004 + data.text.length * 0.0000001,
+          actor,
         );
         if (data.image?.startsWith("data:application/pdf")) {
           const { prosePdfText } = await import("./pdf-text.server");
@@ -140,7 +147,7 @@ export async function runExtraction(
         }
         const extract = (maxOutput: number, escalate = false) =>
           responseText({
-            userId,
+            userId: owner,
             feature: "capture",
             workspaceId: data.workspaceId ?? null,
             instructions,
@@ -197,7 +204,7 @@ export async function runExtraction(
             (error instanceof Error && error.message === "unresolved_relationship");
           if (!invalid && !truncated) throw error;
           // Keep full evidence for the single corrective attempt; truncation alone does not warrant Sol.
-          await reserveQualityRetry(userId, reservation, truncated ? 0.03 : 0.65);
+          await reserveQualityRetry(owner, reservation, truncated ? 0.03 : 0.65);
           parsed = parse(await extract(6000, !truncated));
         }
         const { deriveContractDates } = await import("./contract-dates");

@@ -15,11 +15,15 @@ export async function saveConnectionKeyForUser(
   userId: string,
   connectorId: string,
   connectionAPIKey: string,
+  accountId = userId,
+  workspaceId: string | null = null,
 ) {
   const db = await admin();
   const { error } = await db.from("app_user_connections").upsert(
     {
       user_id: userId,
+      account_id: accountId,
+      workspace_id: workspaceId,
       connector_id: connectorId,
       connection_key_ciphertext: encryptConnectionKey(connectionAPIKey),
       reconnect_required: false,
@@ -43,7 +47,11 @@ export async function getConnectionKeyForUser(userId: string, connectorId: strin
   return data ? decryptConnectionKey(data.connection_key_ciphertext) : null;
 }
 
-export async function listConnectionsForUser(userId: string): Promise<ConnectionRow[]> {
+export async function listConnectionsForUser(
+  userId: string,
+  account = userId,
+  workspace: string | null = null,
+): Promise<ConnectionRow[]> {
   const db = await admin();
   const { data, error } = await db
     .from("app_user_connections")

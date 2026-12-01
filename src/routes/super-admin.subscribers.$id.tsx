@@ -237,6 +237,27 @@ function Detail() {
                 p.trial_ends_at && new Date(p.trial_ends_at).toLocaleDateString("en-GB"),
               ],
               ["Joined", new Date(p.created_at).toLocaleDateString("en-GB")],
+              [
+                "Member seats",
+                data.seats ? data.seats.used + " / " + (data.seats.limit ?? "unlimited") : "—",
+              ],
+              [
+                "Sera questions this month",
+                data.seats
+                  ? data.seats.sera_used + " / " + (data.seats.sera_limit ?? "unlimited")
+                  : "—",
+              ],
+              ...Object.entries(data.seats?.meters ?? {}).map(([key, value]) => [
+                key.replaceAll("_", " "),
+                value.used.toLocaleString("en-GB") +
+                  " / " +
+                  (value.limit?.toLocaleString("en-GB") ?? "unlimited") +
+                  (value.unit === "bytes" ? " bytes" : ""),
+              ]),
+              ["Workspace owner", data.email ?? "—"],
+              ["Inactive members", String(data.seats?.inactive ?? "—")],
+              ["Active invited members", String(data.seats?.active ?? "—")],
+              ["Pending invites", String(data.seats?.pending ?? "—")],
               ["Workspaces", data.workspaces.map((w) => w.name).join(", ")],
             ].map(([k, v]) => (
               <Fragment key={String(k)}>

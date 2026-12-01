@@ -12,10 +12,21 @@ const ctxOf = (c: unknown) => c as Ctx;
 
 export const getGoogleStatus = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
-  .handler(async ({ context }) => {
+  .inputValidator((d: unknown) =>
+    z.object({ ownerId: z.uuid().optional(), workspaceId: z.uuid().nullable() }).parse(d),
+  )
+  .handler(async ({ data, context }) => {
+    const account = data.ownerId ?? context.userId;
+    const { db: authDb } = await import("./connector-review.server");
+    const scope = await authDb.rpc("workspace_allowance_account", {
+      _actor: context.userId,
+      _owner: account,
+      _workspace: data.workspaceId,
+    });
+    if (scope.error || scope.data !== account) throw Error("Workspace unavailable.");
     const { userId } = ctxOf(context);
     const { listConnectionsForUser } = await import("@/server/appUserConnections.server");
-    const rows = await listConnectionsForUser(userId);
+    const rows = await listConnectionsForUser(userId, account, data.workspaceId);
     const out: Record<
       string,
       {
@@ -41,10 +52,10 @@ export const getGoogleStatus = createServerFn({ method: "GET" })
           ).accountEmail(userId, r.connector_id as GoogleConnector);
         }),
     );
-    const latest = await listConnectionsForUser(userId); // an account lookup may have flagged a reconnect
+    const latest = await listConnectionsForUser(userId, account, data.workspaceId); // an account lookup may have flagged a reconnect
     const { db, connectorAllowed } = await import("./connector-review.server");
     const [ent, rollout] = await Promise.all([
-      db.rpc("account_entitlements", { _user: userId }),
+      db.rpc("account_entitlements", { _user: account }),
       db.rpc("feature_enabled", { _user: userId, _key: "google_integrations" }),
     ]);
     if (ent.error || rollout.error) throw Error("Connector status unavailable");
@@ -73,18 +84,27 @@ export const getGoogleStatus = createServerFn({ method: "GET" })
 export const startGoogleConnect = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((d: unknown) =>
-    z.object({ connector: Connector, origin: z.string().url().optional() }).parse(d),
+    z
+      .object({
+        connector: Connector,
+        ownerId: z.uuid().optional(),
+        workspaceId: z.uuid().nullable().optional(),
+        origin: z.string().url().optional(),
+      })
+      .parse(d),
   )
   .handler(async ({ data, context }) => {
     const { userId } = ctxOf(context);
     const { requireFeature } = await import("./feature-access.server");
-    await requireFeature(userId, "google_integrations");
+    await requireFeature(data.ownerId ?? userId, "google_integrations");
     const { requireConnectorPlan } = await import("./connector-review.server");
-    await requireConnectorPlan(userId, data.connector);
+    await requireConnectorPlan(userId, data.connector, data.ownerId ?? userId);
     return (await import("./google-consent.server")).beginConsent(
       userId,
       data.connector,
       data.origin,
+      data.ownerId,
+      data.workspaceId,
     );
   });
 
@@ -101,7 +121,6 @@ export const completeGoogleConnect = createServerFn({ method: "POST" })
   )
   .handler(async ({ data, context }) => {
     const { userId } = ctxOf(context);
-    await (await import("./connector-review.server")).requireConnectorPlan(userId, data.connector);
     await (
       await import("./google-consent.server")
     ).finishGoogle(userId, data.connector, data.state, data.code);

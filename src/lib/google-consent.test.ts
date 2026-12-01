@@ -5,17 +5,18 @@ const f = vi.hoisted(() => ({
   deleted: false,
 }));
 vi.mock("./connector-review.server", () => ({
+  requireConnectorPlan: vi.fn(),
   db: {
     from: () => ({
       insert: async (row: Record<string, string>) => {
         f.requests.set(row["state_hash"]!, row);
         return { error: null };
       },
-      delete: () => {
+      update: () => {
         const filters: Record<string, string> = {};
         const q = {
           eq: (k: string, v: string) => {
-            filters[k] = v;
+            if (k !== "claimed") filters[k] = v;
             return q;
           },
           gt: () => q,

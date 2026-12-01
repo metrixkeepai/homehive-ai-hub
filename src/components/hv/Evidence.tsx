@@ -67,6 +67,7 @@ export function Evidence({
       });
       const r = await extract({
         data: {
+          ownerId: current.ownerId,
           workspaceId: current.id,
           mode: "Evidence",
           text: `Extract only details about "${itemTitle ?? "this record"}" (warranty provider, warranty end date, serial number, model, purchase/service dates, prices). Return one record about it.`,
@@ -139,7 +140,7 @@ export function Evidence({
         toast.error(`${f.name} is over 20 MB`);
         continue;
       }
-      const path = `${u.user.id}/${itemId}/${crypto.randomUUID()}-${f.name.replace(/[^\w.-]/g, "_")}`;
+      const path = `${current.ownerId ?? u.user.id}/${itemId}/${crypto.randomUUID()}-${f.name.replace(/[^\w.-]/g, "_")}`;
       const { error } = await supabase.storage
         .from("evidence")
         .upload(path, f, { contentType: f.type });
@@ -147,9 +148,14 @@ export function Evidence({
         toast.error(`Couldn't upload ${f.name}`);
         continue;
       }
-      const { error: metadataError } = await supabase
-        .from("evidence_files")
-        .insert({ item_id: itemId, path, name: f.name, mime: f.type, size: f.size });
+      const { error: metadataError } = await supabase.from("evidence_files").insert({
+        user_id: current.ownerId ?? u.user.id,
+        item_id: itemId,
+        path,
+        name: f.name,
+        mime: f.type,
+        size: f.size,
+      });
       if (metadataError) {
         await supabase.storage.from("evidence").remove([path]);
         toast.error(`Couldn't save ${f.name}`);

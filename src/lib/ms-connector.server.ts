@@ -25,8 +25,14 @@ const config = () => {
   if (!client_id || !client_secret) throw Error("Microsoft connector registration is required.");
   return { client_id, client_secret };
 };
-export async function start(user: string, p: MS, origin: string) {
-  await requireConnectorPlan(user, p);
+export async function start(
+  user: string,
+  p: MS,
+  origin: string,
+  account = user,
+  ws: string | null = null,
+) {
+  await requireConnectorPlan(user, p, account);
   const redirect_uri = new URL("/api/oauth/microsoft/return", trustedReturnUrl(origin, "/")).href;
   const state = randomBytes(32).toString("base64url"),
     verifier = randomBytes(48).toString("base64url");
@@ -35,6 +41,8 @@ export async function start(user: string, p: MS, origin: string) {
   const r = await db.from("connector_oauth_requests").insert({
     state_hash: hash(state),
     user_id: user,
+    account_id: account,
+    workspace_id: ws,
     provider: p,
     verifier: encryptConnectionKey(verifier),
     redirect_uri,
@@ -139,24 +147,31 @@ async function exchange(p: MS, fields: Record<string, string>) {
   } satisfies Grant;
 }
 export async function finish(user: string, p: MS, state: string, code: string) {
-  await requireConnectorPlan(user, p);
   const r = await db
     .from("connector_oauth_requests")
-    .delete()
+    .update({ claimed: true })
+    .eq("claimed", false)
     .eq("state_hash", hash(state))
     .eq("user_id", user)
     .eq("provider", p)
     .gt("expires_at", new Date().toISOString())
-    .select("redirect_uri,verifier")
+    .select("redirect_uri,verifier,account_id,workspace_id")
     .single();
   if (r.error || !r.data) throw Error("Consent expired. Reconnect to try again.");
+  await requireConnectorPlan(user, p, r.data.account_id ?? user);
   const grant = await exchange(p, {
     grant_type: "authorization_code",
     code,
     redirect_uri: r.data.redirect_uri,
     code_verifier: decryptConnectionKey(r.data.verifier),
   });
-  await saveConnectionKeyForUser(user, p, JSON.stringify(grant));
+  await saveConnectionKeyForUser(
+    user,
+    p,
+    JSON.stringify(grant),
+    r.data.account_id,
+    r.data.workspace_id,
+  );
 }
 class MicrosoftGraphError extends Error {
   constructor(readonly status: number) {
