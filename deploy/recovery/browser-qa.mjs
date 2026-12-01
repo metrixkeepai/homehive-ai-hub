@@ -239,11 +239,17 @@ try {
         });
         await save.click();
       }
-      await p.getByText(/^Saved to /).waitFor();
-      const links = await p
-        .locator("div.fixed")
-        .filter({ has: p.getByRole("button", { name: "Add more", exact: true }) })
-        .last()
+      const result = p
+        .locator("div.space-y-4")
+        .filter({
+          has: p.getByRole("button", { name: "Add more", exact: true }),
+        })
+        .filter({ has: p.locator("p.font-display").filter({ hasText: /^Saved to / }) })
+        .last();
+      phase = "save confirmation";
+      await result.waitFor({ timeout: 100000 });
+      phase = "saved record links";
+      const links = await result
         .locator('a[href^="/app/"]')
         .evaluateAll((els) =>
           els.map((e) => [e.getAttribute("href"), e.querySelector("span")?.textContent]),
