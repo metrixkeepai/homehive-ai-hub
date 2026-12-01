@@ -306,7 +306,6 @@ function Avatar() {
     ["Security", "security"],
     ["Integrations", "integrations"],
     ["Notifications", "notifications"],
-    ["Privacy", "privacy"],
     ["Settings", "settings"],
     ["Help", "help"],
   ];
