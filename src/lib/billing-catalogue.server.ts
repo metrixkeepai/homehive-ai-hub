@@ -1,3 +1,4 @@
+import { z } from "zod";
 import type Stripe from "stripe";
 import { supabaseAdmin as db } from "../integrations/supabase/client.server";
 import { resolvePlans } from "./effective-plans";
@@ -56,6 +57,20 @@ export async function publishPlanVersion(id: string, admin: string) {
   return withBillingLock("publish-catalogue", async () => {
     const { data: v, error } = await db.from("plan_versions").select("*").eq("id", id).single();
     if (error || !v) throw new Error("Plan version unavailable");
+    const policy = z.object({ connected_apps: z.unknown() }).safeParse(v.entitlements);
+    const value = policy.success ? policy.data.connected_apps : undefined;
+    if (["individual", "business"].includes(v.audience) || value !== undefined) {
+      const valid = z.discriminatedUnion("on", [
+        z.object({ on: z.literal(false) }),
+        z.object({
+          on: z.literal(true),
+          limit: z.number().int().nonnegative().nullable(),
+          unit: z.literal("count").optional(),
+        }),
+      ]);
+      if (!valid.safeParse(value).success)
+        throw new Error("Set the connected apps entitlement before publishing this plan.");
+    }
     const key = v.plan_key;
     const before = await cataloguePlan(key);
     const protectedPlan = ["free", "business_free", "enterprise", "whitelabel"].includes(key);

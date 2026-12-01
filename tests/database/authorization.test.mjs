@@ -326,7 +326,7 @@ test("expired Stripe periods fail closed without waiting for webhooks", async ()
   const actual = (await db.query("SELECT public.account_entitlements($1) AS ent", [a])).rows[0].ent;
   const free = (
     await db.query(
-      "SELECT entitlements AS ent FROM public.plan_defaults WHERE plan_key='business_free'",
+      "SELECT entitlements AS ent FROM public.effective_plan_catalogue() WHERE plan_key='business_free'",
     )
   ).rows[0].ent;
   assert.deepEqual(actual, free);
@@ -769,7 +769,7 @@ test("approved capture allowance reaches the catalogue and shared receipt/speech
   await db.exec("update runtime_limits set ai_enabled=true");
   const version =
     await db.query(`insert into plan_versions(plan_key,version,name,audience,monthly,yearly,capacity,benefits,status,entitlements)
-    values('home',999,'QA Home','individual',4.99,49,'{}','{}','draft','{"ai_captures":{"on":true,"limit":2}}') returning id`);
+    values('home',999,'QA Home','individual',4.99,49,'{}','{}','draft','{"ai_captures":{"on":true,"limit":2},"connected_apps":{"on":true,"limit":3,"unit":"count"}}') returning id`);
   await db.query("select approve_catalogue_version($1,$2)", [version.rows[0].id, b]);
   const published = await db.query(
     "select name,entitlements->'ai_captures' as capture from effective_plan_catalogue() where plan_key='home'",
@@ -1114,6 +1114,14 @@ test("owner and accepted members share one Sera ledger, with scope changes and r
           "insert into connector_oauth_requests(state_hash,user_id,account_id,workspace_id,provider,verifier,redirect_uri) values(gen_random_uuid()::text,$1,$2,$3,$4,'qa-only','https://example.test/return')",
           [actor, owner.id, ws, provider],
         );
+      await db.query("savepoint missing_policy");
+      for (const table of ["plan_defaults", "plan_versions"])
+        await db.query(
+          `update ${table} set entitlements=entitlements-'connected_apps' where plan_key=$1`,
+          [plan],
+        );
+      await assert.rejects(hold(guest.id, "onedrive"), { code: "MK001" });
+      await db.query("rollback to savepoint missing_policy");
       for (const table of ["plan_defaults", "plan_versions"]) {
         await db.query(
           `update ${table} set entitlements=jsonb_set(entitlements,'{connected_apps}',jsonb_build_object('on',true,'limit',2)) where plan_key=$1` +
