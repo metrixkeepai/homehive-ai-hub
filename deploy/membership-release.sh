@@ -17,6 +17,8 @@ validate_image mail-worker "${MEMBERSHIP_MAIL_IMAGE:?}"
 service="$GCP_PROJECT_ID-web"
 job="$GCP_PROJECT_ID-mail-worker"
 tag="membership-${GITHUB_RUN_ID:?}-${GITHUB_RUN_ATTEMPT:?}"
+if [[ $APP_ENV == production ]]; then tag="m-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"; fi
+(( ${#tag} + ${#service} <= 46 ))
 binding=MEMBERSHIP_OUTBOX_KEY=MEMBERSHIP_OUTBOX_KEY:1
 gcloud secrets versions describe 1 --secret=MEMBERSHIP_OUTBOX_KEY --project="$GCP_PROJECT_ID" --format='value(state)' | grep -qx ENABLED
 state=$(gcloud run services describe "$service" "${args[@]}" --format=json)
@@ -26,7 +28,7 @@ jq -e --arg env "$APP_ENV" --arg ref "$EXPECTED_SUPABASE_REF" '.spec.containers[
 # Updating a service inherits the latest template. Refuse to inherit another release's configuration.
 latest=$(jq -er .status.latestReadyRevisionName <<<"$state")
 if [[ $latest != "$previous" ]]; then
-  jq -e --arg rev "$latest" 'any(.status.traffic[];.revisionName==$rev and ((.tag//"")|startswith("membership-")) and (.percent//0)==0)' <<<"$state" >/dev/null
+  jq -e --arg rev "$latest" 'any(.status.traffic[];.revisionName==$rev and ((.tag//"")|test("^(membership|m)-[0-9]+-[0-9]+$")) and (.percent//0)==0)' <<<"$state" >/dev/null
   pending=$(gcloud run revisions describe "$latest" "${args[@]}" --format=json)
   # The previous membership preview may differ only in image and the explicit outbox binding.
   normalized='.spec | del(.containers[0].image) | .containers[0].env |= (map(select(.name!="MEMBERSHIP_OUTBOX_KEY")) | sort_by(.name))'
