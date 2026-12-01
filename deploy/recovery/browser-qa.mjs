@@ -17,7 +17,7 @@ const origin = prod
   : "https://matrixkeep-staging-web-893477687403.europe-west2.run.app";
 const email = prod
   ? role === "business"
-    ? "matrixkeep-qa+business@matrixkeep.com"
+    ? "sain.sabu@talksandtalks.ai"
     : "sain.sabu41@gmail.com"
   : "zaineluvathingal+matrixkeep-public-" + role + "@gmail.com";
 const password = process.env.QA_PASSWORD;
