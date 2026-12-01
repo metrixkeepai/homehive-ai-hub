@@ -24,6 +24,9 @@ else
 fi
 
 subject=$(git log -1 --format=%s)
+if [[ $subject == *"[membership-release]"* ]]; then
+  exec bash deploy/membership-release.sh
+fi
 if [[ $subject == *"[public-copy]"* || $subject == *"[connector-execution]"* ]]; then
   # This release inherits the serving template and only replaces its image.
   env_flags=""
