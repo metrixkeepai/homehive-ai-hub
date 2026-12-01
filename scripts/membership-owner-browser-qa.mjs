@@ -11,6 +11,7 @@ try {
   for (const audience of ["individual", "business"]) {
     const recipient = `metrixkeepai+membership-${audience}-${process.env.GITHUB_RUN_ID}@gmail.com`;
     const context = await browser.newContext();
+    let step = "owner sign-in";
     try {
       const page = await context.newPage();
       const email =
@@ -24,7 +25,15 @@ try {
       await form.locator('input[type="email"]').fill(email);
       await form.locator('input[type="password"]').fill(password);
       await form.getByRole("button", { name: "Sign in", exact: true }).click();
-      await page.waitForURL((url) => url.origin === origin && url.pathname.startsWith("/app"));
+      const signedIn = await Promise.race([
+        page.waitForURL((url) => url.origin === origin && url.pathname.startsWith("/app")).then(() => true),
+        page.getByText("Invalid login credentials", { exact: true }).first().waitFor().then(() => false),
+      ]);
+      if (!signedIn) {
+        failures.push(audience + ": staging Auth rejected the designated owner credentials");
+        continue;
+      }
+      step = "membership page and KPIs";
       await page.goto(origin + (audience === "individual" ? "/app/family" : "/app/team"));
       const invite = page.getByRole("button", { name: "Invite member" });
       await invite.waitFor();
@@ -37,7 +46,9 @@ try {
         await page.getByText("Invitation queued for delivery.").waitFor();
         console.log(audience + " owner resend passed");
       } else {
-        const text = await page.locator("main").innerText();
+        step = "seat availability";
+        const text = await page.getByText(/seats · Owner, active members and pending invitations/).innerText();
+        step = "invitation form";
         await invite.click();
         if (/1\s*\/\s*1 seats/.test(text)) {
           await page.getByRole("dialog").waitFor();
@@ -54,6 +65,7 @@ try {
           } else {
             await temporary.fill(randomBytes(18).toString("base64url"));
           }
+          step = "invitation submission";
           await dialog.getByRole("button", { name: "Send invitation" }).click();
           await page.getByText("Invitation queued for delivery.").waitFor();
           await page.getByText(recipient, { exact: true }).first().waitFor();
@@ -65,7 +77,7 @@ try {
         !process.env[audience.toUpperCase() + "_PASSWORD"]
           ? audience + ": protected owner credential unavailable"
           : audience +
-              ": " +
+              " " + step + ": " +
               (error.name === "TimeoutError"
                 ? "browser acceptance timed out"
                 : "browser acceptance failed"),
