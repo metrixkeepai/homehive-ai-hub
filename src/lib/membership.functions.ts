@@ -80,13 +80,26 @@ export const resolveMembershipLink = createServerFn({ method: "POST" })
   )
   .handler(async ({ data }) => {
     const { createHash } = await import("node:crypto");
-    const result = await (
-      await database()
-    ).rpc("membership_link_reference", {
-      _hash: createHash("sha256").update(data.token).digest("hex"),
-    });
+    const db = await database();
+    const hash = createHash("sha256").update(data.token).digest("hex");
+    const result = await db.rpc("membership_link_reference", { _hash: hash });
     if (result.error) throw Error("The invitation could not be checked. Please try again.");
-    return result.data as string | null;
+    const reference = result.data as string | null;
+    if (!reference) return { reference, email: null };
+    // Only the original email link can prefill the address. The resume reference alone cannot.
+    const invitation = await db
+      .from("workspace_invitations")
+      .select("workspace_members!inner(email)")
+      .eq("dispatch_id", reference)
+      .eq("token_hash", hash)
+      .gt("expires_at", new Date().toISOString())
+      .maybeSingle();
+    if (invitation.error) throw Error("The invitation could not be checked. Please try again.");
+    const member = invitation.data?.workspace_members;
+    return {
+      reference,
+      email: ((Array.isArray(member) ? member[0] : member)?.email as string | undefined) ?? null,
+    };
   });
 
 export const acceptMembership = createServerFn({ method: "POST" })

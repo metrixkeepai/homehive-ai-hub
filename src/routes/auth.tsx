@@ -104,8 +104,10 @@ function AuthPage() {
     async function initialise() {
       let ref = url.searchParams.get("membership");
       if (token) {
-        ref = await resolveMembershipLink({ data: { token } });
+        const invitation = await resolveMembershipLink({ data: { token } });
         if (!active) return;
+        ref = invitation.reference;
+        if (invitation.email) setEmail(invitation.email);
         url.searchParams.set("membership", ref ?? "invalid");
         url.hash = "";
         window.history.replaceState(null, "", url.pathname + url.search);
