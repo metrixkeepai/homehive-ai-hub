@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Publish the membership web and mail pair without replacing unrelated runtime configuration.
-set -euo pipefail
+set -Eeuo pipefail
+trap 'echo "::error::Membership release verification failed at line $LINENO" >&2' ERR
 [[ ${GITHUB_REF:?} == refs/heads/main && ${REGION:?} == europe-west2 ]]
 case "${APP_ENV:?}/${GCP_PROJECT_ID:?}/${EXPECTED_SUPABASE_REF:?}" in
   staging/matrixkeep-staging/cdfpupivjjamhvmfcvry) origin=https://matrixkeep-staging-web-893477687403.europe-west2.run.app ;;
@@ -23,7 +24,14 @@ previous=$(jq -er '[.status.traffic[]|select(.percent==100)][0].revisionName' <<
 serving=$(gcloud run revisions describe "$previous" "${args[@]}" --format=json)
 jq -e --arg env "$APP_ENV" --arg ref "$EXPECTED_SUPABASE_REF" '.spec.containers[0].env | map({key:.name,value:.value}) | from_entries | .APP_ENV==$env and .EXPECTED_SUPABASE_REF==$ref' <<<"$serving" >/dev/null
 # Updating a service inherits the latest template. Refuse to inherit another release's configuration.
-jq -e --arg rev "$previous" '.status.latestReadyRevisionName==$rev' <<<"$state" >/dev/null
+latest=$(jq -er .status.latestReadyRevisionName <<<"$state")
+if [[ $latest != "$previous" ]]; then
+  jq -e --arg rev "$latest" 'any(.status.traffic[];.revisionName==$rev and ((.tag//"")|startswith("membership-")) and (.percent//0)==0)' <<<"$state" >/dev/null
+  pending=$(gcloud run revisions describe "$latest" "${args[@]}" --format=json)
+  # The previous membership preview may differ only in image and the explicit outbox binding.
+  normalized='.spec | del(.containers[0].image) | .containers[0].env |= (map(select(.name!="MEMBERSHIP_OUTBOX_KEY")) | sort_by(.name))'
+  [[ $(jq -cS "$normalized" <<<"$serving") == "$(jq -cS "$normalized" <<<"$pending")" ]]
+fi
 mail=$(gcloud run jobs describe "$job" "${args[@]}" --format=json)
 jq -e --arg id "matrixkeep-mail@$GCP_PROJECT_ID.iam.gserviceaccount.com" '.spec.template.spec.template.spec.serviceAccountName==$id' <<<"$mail" >/dev/null
 gcloud run services update "$service" "${args[@]}" --image="$IMAGE" --no-traffic --tag="$tag" --update-secrets="$binding" --update-labels="source-commit=$GITHUB_SHA"
@@ -31,7 +39,10 @@ state=$(gcloud run services describe "$service" "${args[@]}" --format=json)
 revision=$(jq -er --arg tag "$tag" '.status.traffic[]|select(.tag==$tag)|.revisionName' <<<"$state")
 candidate=$(jq -er --arg tag "$tag" '.status.traffic[]|select(.tag==$tag)|.url' <<<"$state")
 actual=$(gcloud run revisions describe "$revision" "${args[@]}" --format='value(status.imageDigest)')
-[[ ${actual##*@} == "${IMAGE##*@}" ]]
+if [[ $actual != "$IMAGE" ]]; then
+  platform_digest=$(docker buildx imagetools inspect "$IMAGE" --raw | jq -er '[.manifests[] | select(.platform.os=="linux" and .platform.architecture=="amd64")] | select(length==1) | .[0].digest')
+  [[ $actual == "$registry/web@$platform_digest" ]]
+fi
 probe(){ for route in /health/live /health/ready; do curl -fsS --retry 3 --max-time 20 "$1$route" | jq -e '.status=="ok"' >/dev/null; done; }
 probe "$candidate"
 if [[ $APP_ENV == staging ]]; then
