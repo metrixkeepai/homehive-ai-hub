@@ -1,13 +1,15 @@
 import assert from "node:assert/strict";
+import { randomBytes } from "node:crypto";
 import { chromium } from "playwright";
 
 assert.equal(process.env.GITHUB_REF, "refs/heads/staging/membership-compatibility");
 const origin = "https://matrixkeep-staging-web-893477687403.europe-west2.run.app";
-const recipient = "metrixkeepai+membership-qa-nov30@gmail.com";
+assert.match(process.env.GITHUB_RUN_ID ?? "", /^\d+$/);
 const browser = await chromium.launch();
 const failures = [];
 try {
   for (const audience of ["individual", "business"]) {
+    const recipient = `metrixkeepai+membership-${audience}-${process.env.GITHUB_RUN_ID}@gmail.com`;
     const context = await browser.newContext();
     try {
       const page = await context.newPage();
@@ -26,6 +28,8 @@ try {
       await page.goto(origin + (audience === "individual" ? "/app/family" : "/app/team"));
       const invite = page.getByRole("button", { name: "Invite member" });
       await invite.waitFor();
+      await page.getByText("Total members", { exact: true }).waitFor();
+      await page.getByText("Active", { exact: true }).first().waitFor();
       const existing = page.getByRole("link").filter({ hasText: recipient });
       if (await existing.count()) {
         await existing.click();
@@ -38,18 +42,34 @@ try {
         if (/1\s*\/\s*1 seats/.test(text)) {
           await page.getByRole("dialog").waitFor();
           assert.equal(await page.getByRole("button", { name: "Send invitation" }).count(), 0);
-          console.log(audience + " seat limit gate passed");
+          throw Error("The designated workspace needs one available seat for new-user acceptance.");
         } else {
           const dialog = page.getByRole("dialog");
           await dialog.getByLabel("Name", { exact: true }).fill("Membership QA");
           await dialog.getByLabel("Email", { exact: true }).fill(recipient);
+          const temporary = dialog.getByLabel("Temporary password", { exact: true });
+          if (audience === "individual") {
+            await dialog.getByRole("button", { name: "Generate temporary password" }).click();
+            assert.ok((await temporary.inputValue()).length >= 16, "Generated credential missing");
+          } else {
+            await temporary.fill(randomBytes(18).toString("base64url"));
+          }
           await dialog.getByRole("button", { name: "Send invitation" }).click();
           await page.getByText("Invitation queued for delivery.").waitFor();
-          console.log(audience + " owner invite passed");
+          await page.getByText(recipient, { exact: true }).first().waitFor();
+          console.log(audience + " owner issued a pending invitation");
         }
       }
     } catch (error) {
-      failures.push(audience + ": " + error.message.split("\n")[0]);
+      failures.push(
+        !process.env[audience.toUpperCase() + "_PASSWORD"]
+          ? audience + ": protected owner credential unavailable"
+          : audience +
+              ": " +
+              (error.name === "TimeoutError"
+                ? "browser acceptance timed out"
+                : "browser acceptance failed"),
+      );
     } finally {
       await context.close();
     }
