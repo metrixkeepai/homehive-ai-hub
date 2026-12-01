@@ -68,6 +68,7 @@ if [[ $APP_ENV == staging && $subject =~ \[inspect-ms:(matrixkeep-staging-web-[0
   ((latest > pinned)) || { echo "No newer enabled version to deploy"; exit 1; }
 fi
 secrets=()
+bind MEMBERSHIP_OUTBOX_KEY
 for key in SUPABASE_URL SUPABASE_PUBLISHABLE_KEY SUPABASE_SERVICE_ROLE_KEY; do bind "$key"; done
 bind VITE_SUPABASE_URL SUPABASE_URL
 bind VITE_SUPABASE_PUBLISHABLE_KEY SUPABASE_PUBLISHABLE_KEY
