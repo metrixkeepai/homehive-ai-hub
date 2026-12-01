@@ -3,8 +3,15 @@ import { randomBytes } from "node:crypto";
 import { chromium } from "playwright";
 
 assert.equal(process.env.GITHUB_REF, "refs/heads/staging/membership-compatibility");
-const origin = process.env.MEMBERSHIP_CANDIDATE ?? "https://matrixkeep-staging-web-893477687403.europe-west2.run.app";
-assert.ok(origin === "https://matrixkeep-staging-web-893477687403.europe-west2.run.app" || /^https:\/\/membership-[0-9]+-[0-9]+---matrixkeep-staging-web-msp44mt5hq-nw\.a\.run\.app$/.test(origin));
+const origin =
+  process.env.MEMBERSHIP_CANDIDATE ??
+  "https://matrixkeep-staging-web-893477687403.europe-west2.run.app";
+assert.ok(
+  origin === "https://matrixkeep-staging-web-893477687403.europe-west2.run.app" ||
+    /^https:\/\/membership-[0-9]+-[0-9]+---matrixkeep-staging-web-msp44mt5hq-nw\.a\.run\.app$/.test(
+      origin,
+    ),
+);
 assert.match(process.env.GITHUB_RUN_ID ?? "", /^\d+$/);
 const browser = await chromium.launch();
 const failures = [];
@@ -75,8 +82,11 @@ try {
             await temporary.fill(randomBytes(18).toString("base64url"));
           }
           step = "invitation submission";
-          const invalid = await dialog.locator("form").evaluate(form =>
-            Array.from(form.elements).filter(field => field.willValidate && !field.validity.valid).map(field => field.name));
+          const invalid = await dialog.locator("form").evaluate((form) =>
+            Array.from(form.elements)
+              .filter((field) => field.willValidate && !field.validity.valid)
+              .map((field) => field.name),
+          );
           assert.deepEqual(invalid, [], "Invite fields must remain valid before submission");
           await dialog.getByRole("button", { name: "Send invitation" }).click();
           await page.getByText("Invitation queued for delivery.").waitFor();
