@@ -413,8 +413,13 @@ jobs:
         if: inputs.acceptance == 'connector-parity'
         run: bash deploy/connector-bindings.sh
       - name: Read production serving identity and mail status
-        if: inputs.acceptance != 'connector-parity'
+        if: inputs.acceptance != 'connector-parity' && inputs.acceptance != 'membership-outbox-readiness'
         run: bash deploy/recovery/read-serving.sh
+      - name: Verify production membership outbox key metadata
+        if: inputs.acceptance == 'membership-outbox-readiness'
+        run: |
+          set -euo pipefail
+          gcloud secrets versions describe 1 --secret=MEMBERSHIP_OUTBOX_KEY --project=matrixkeep-production --format='value(state)' | grep -qx ENABLED
 
   connector-browser:
     needs: [promote, audit-serving-release, recover-production, website-production, mail]

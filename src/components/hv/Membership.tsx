@@ -26,6 +26,8 @@ export function Membership({ id, section }: { id?: string; section: "team" | "fa
   const key = ["members", email, current.ownerId, current.id];
   const q = useQuery({
     queryKey: key,
+    // Opening a form against the initial empty identity can remount it mid-entry.
+    enabled: Boolean(email),
     refetchInterval: 20_000,
     queryFn: () =>
       membershipDirectory({ data: { ownerId: current.ownerId, workspaceId: current.id } }),
