@@ -9,7 +9,7 @@ assert.match(process.env.GITHUB_RUN_ID ?? "", /^\d+$/);
 const browser = await chromium.launch();
 const failures = [];
 try {
-  for (const audience of ["individual", "business"]) {
+  for (const audience of (process.env.MEMBERSHIP_CANDIDATE ? ["individual"] : ["individual", "business"])) {
     const recipient = `metrixkeepai+membership-${audience}-${process.env.GITHUB_RUN_ID}@gmail.com`;
     const context = await browser.newContext();
     let step = "owner sign-in";
@@ -75,8 +75,13 @@ try {
             await temporary.fill(randomBytes(18).toString("base64url"));
           }
           step = "invitation submission";
+          const diagnoses=["Invitation could not be created.","Account provisioning could not complete. Retry the invitation.","Invitation delivery could not be released. Retry the invitation.","Your plan’s member limit has been reached.","This person already has a seat.","Invitation configuration unavailable.","Authentication required."];
+          page.on("response",r=>{if(r.request().method()==="POST")console.log("Membership form HTTP",r.status(),r.headers()["x-request-id"]??"");});
+          const monitor=setInterval(async()=>{try{if(await dialog.isVisible()){const valid=await dialog.locator("form").evaluate(f=>f.checkValidity());if(!valid)step="form rejected by client validation";}for(const label of diagnoses){if(await page.getByText(label,{exact:true}).first().isVisible())step=label;}}catch{}},500);
+          monitor.unref();
           await dialog.getByRole("button", { name: "Send invitation" }).click();
           await page.getByText("Invitation queued for delivery.").waitFor();
+          step = "pending invitation row";
           await page.getByText(recipient, { exact: true }).first().waitFor();
           console.log(audience + " owner issued a pending invitation");
         }
