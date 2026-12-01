@@ -75,9 +75,11 @@ try {
             await temporary.fill(randomBytes(18).toString("base64url"));
           }
           step = "invitation submission";
+          const validity = () => dialog.locator("form").evaluate(f=>Array.from(f.elements).filter(x=>x.willValidate&&!x.validity.valid).map(x=>({field:x.name,missing:x.validity.valueMissing,type:x.validity.typeMismatch,short:x.validity.tooShort})));
+          console.log("Before submit validation",JSON.stringify(await validity()));
           const diagnoses=["Invitation could not be created.","Account provisioning could not complete. Retry the invitation.","Invitation delivery could not be released. Retry the invitation.","Your plan’s member limit has been reached.","This person already has a seat.","Invitation configuration unavailable.","Authentication required."];
           page.on("response",r=>{if(r.request().method()==="POST")console.log("Membership form HTTP",r.status(),r.headers()["x-request-id"]??"");});
-          const monitor=setInterval(async()=>{try{if(await dialog.isVisible()){const valid=await dialog.locator("form").evaluate(f=>f.checkValidity());if(!valid)step="form rejected by client validation";}for(const label of diagnoses){if(await page.getByText(label,{exact:true}).first().isVisible())step=label;}}catch{}},500);
+          const monitor=setInterval(async()=>{try{if(await dialog.isVisible()){const valid=await dialog.locator("form").evaluate(f=>f.checkValidity());if(!valid)step="client validation "+JSON.stringify(await validity());}for(const label of diagnoses){if(await page.getByText(label,{exact:true}).first().isVisible())step=label;}}catch{}},500);
           monitor.unref();
           await dialog.getByRole("button", { name: "Send invitation" }).click();
           await page.getByText("Invitation queued for delivery.").waitFor();
