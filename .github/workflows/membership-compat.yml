@@ -9,7 +9,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   verify:
-    if: github.event_name == 'push' && github.ref == 'refs/heads/staging/membership-compatibility' && github.event.head_commit.message != 'Send the approved staging membership invitation'
+    if: github.event_name == 'push' && github.ref == 'refs/heads/staging/membership-compatibility' && github.event.head_commit.message != 'Send the approved staging membership invitation' && github.event.head_commit.message != '[membership-candidate-qa] Exercise accepted staging preview'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -104,3 +104,43 @@ jobs:
         env:
           MEMBERSHIP_QA_RECIPIENT: infomindaam@gmail.com
         run: bash deploy/membership-qa-delivery.sh
+  candidate-browser:
+    permissions:
+      contents: read
+      id-token: write
+    if: github.event.head_commit.message == '[membership-candidate-qa] Exercise accepted staging preview'
+    runs-on: ubuntu-latest
+    environment: staging
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: '1.4.3'
+      - run: bun install --frozen-lockfile --ignore-scripts && bun x playwright install --with-deps chromium
+      - uses: google-github-actions/auth@v3
+        with:
+          workload_identity_provider: projects/893477687403/locations/global/workloadIdentityPools/matrixkeep-membership/providers/github-feature
+          service_account: matrixkeep-membership-deploy@matrixkeep-staging.iam.gserviceaccount.com
+      - uses: google-github-actions/setup-gcloud@v3
+      - name: Exercise staging membership as both workspace owners
+        env:
+          MEMBERSHIP_CANDIDATE: https://membership-46654165115-1---matrixkeep-staging-web-msp44mt5hq-nw.a.run.app
+          INDIVIDUAL_PASSWORD: ${{ secrets.CAPTURE_QA_INDIVIDUAL_PASSWORD }}
+          BUSINESS_PASSWORD: ${{ secrets.CAPTURE_QA_BUSINESS_PASSWORD }}
+        run: node scripts/membership-owner-browser-qa.mjs
+
+      - name: Deliver the new-recipient test invitation to the controlled staging mailbox
+        if: success() || failure()
+        shell: bash
+        run: |
+          set -euo pipefail
+          job=matrixkeep-staging-mail-worker
+          run=(--project=matrixkeep-staging --region=europe-west2 --quiet)
+          original=$(gcloud run jobs describe "$job" "${run[@]}" --format=json | jq -er '.spec.template.spec.template.spec.containers[0].env[] | select(.name=="MATRIXKEEP_MEMBERSHIP_QA_RECIPIENTS") | .value')
+          [[ "$GITHUB_RUN_ID" =~ ^[0-9]+$ ]]
+          restore(){ gcloud run jobs update "$job" "${run[@]}" --update-env-vars="MATRIXKEEP_MEMBERSHIP_QA_RECIPIENTS=$original"; }
+          trap restore EXIT
+          gcloud run jobs update "$job" "${run[@]}" --update-env-vars="MATRIXKEEP_MEMBERSHIP_QA_RECIPIENTS=$original;metrixkeepai+membership-individual-${GITHUB_RUN_ID}@gmail.com;metrixkeepai+membership-business-${GITHUB_RUN_ID}@gmail.com" --execute-now --wait

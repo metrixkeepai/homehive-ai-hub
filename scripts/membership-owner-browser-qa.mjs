@@ -3,7 +3,8 @@ import { randomBytes } from "node:crypto";
 import { chromium } from "playwright";
 
 assert.equal(process.env.GITHUB_REF, "refs/heads/staging/membership-compatibility");
-const origin = "https://matrixkeep-staging-web-893477687403.europe-west2.run.app";
+const origin = process.env.MEMBERSHIP_CANDIDATE ?? "https://matrixkeep-staging-web-893477687403.europe-west2.run.app";
+assert.ok(["https://membership-46654165115-1---matrixkeep-staging-web-msp44mt5hq-nw.a.run.app","https://matrixkeep-staging-web-893477687403.europe-west2.run.app"].includes(origin));
 assert.match(process.env.GITHUB_RUN_ID ?? "", /^\d+$/);
 const browser = await chromium.launch();
 const failures = [];
