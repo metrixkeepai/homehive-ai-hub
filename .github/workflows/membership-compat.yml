@@ -106,6 +106,7 @@ jobs:
         run: bash deploy/membership-qa-delivery.sh
   candidate-browser:
     permissions:
+      actions: read
       contents: read
       id-token: write
     if: github.event.head_commit.message == '[membership-candidate-qa] Exercise accepted staging preview'
@@ -125,9 +126,22 @@ jobs:
           workload_identity_provider: projects/893477687403/locations/global/workloadIdentityPools/matrixkeep-membership/providers/github-feature
           service_account: matrixkeep-membership-deploy@matrixkeep-staging.iam.gserviceaccount.com
       - uses: google-github-actions/setup-gcloud@v3
+      - name: Resolve verified clean candidate
+        id: preview
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_ID: '46657608413'
+          RELEASE_SHA: ddbcd48e1548cf615fef1564f26ef0b92af97f4f
+        run: |
+          set -euo pipefail
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN_ID" | jq -e --arg sha "$RELEASE_SHA" '.head_sha==$sha and .head_branch=="main" and .path==".github/workflows/verify.yml" and .conclusion=="success"' >/dev/null
+          gh run download "$RUN_ID" -n matrixkeep-staging-release -D "$RUNNER_TEMP/accepted"
+          url=$(jq -er --arg sha "$RELEASE_SHA" 'select(.sha==$sha and .project=="matrixkeep-staging" and .service=="matrixkeep-staging-web") | .candidate_url' "$RUNNER_TEMP/accepted/release.json")
+          [[ "$url" =~ ^https://membership-$RUN_ID-[0-9]+---matrixkeep-staging-web-msp44mt5hq-nw\.a\.run\.app$ ]]
+          echo "origin=$url" >> "$GITHUB_OUTPUT"
       - name: Exercise staging membership as both workspace owners
         env:
-          MEMBERSHIP_CANDIDATE: https://membership-46654165115-1---matrixkeep-staging-web-msp44mt5hq-nw.a.run.app
+          MEMBERSHIP_CANDIDATE: ${{ steps.preview.outputs.origin }}
           INDIVIDUAL_PASSWORD: ${{ secrets.CAPTURE_QA_INDIVIDUAL_PASSWORD }}
           BUSINESS_PASSWORD: ${{ secrets.CAPTURE_QA_BUSINESS_PASSWORD }}
         run: node scripts/membership-owner-browser-qa.mjs

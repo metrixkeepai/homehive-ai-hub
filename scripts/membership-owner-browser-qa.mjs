@@ -4,12 +4,12 @@ import { chromium } from "playwright";
 
 assert.equal(process.env.GITHUB_REF, "refs/heads/staging/membership-compatibility");
 const origin = process.env.MEMBERSHIP_CANDIDATE ?? "https://matrixkeep-staging-web-893477687403.europe-west2.run.app";
-assert.ok(["https://membership-46654165115-1---matrixkeep-staging-web-msp44mt5hq-nw.a.run.app","https://matrixkeep-staging-web-893477687403.europe-west2.run.app"].includes(origin));
+assert.ok(origin === "https://matrixkeep-staging-web-893477687403.europe-west2.run.app" || /^https:\/\/membership-[0-9]+-[0-9]+---matrixkeep-staging-web-msp44mt5hq-nw\.a\.run\.app$/.test(origin));
 assert.match(process.env.GITHUB_RUN_ID ?? "", /^\d+$/);
 const browser = await chromium.launch();
 const failures = [];
 try {
-  for (const audience of (process.env.MEMBERSHIP_CANDIDATE ? ["individual"] : ["individual", "business"])) {
+  for (const audience of ["individual", "business"]) {
     const recipient = `metrixkeepai+membership-${audience}-${process.env.GITHUB_RUN_ID}@gmail.com`;
     const context = await browser.newContext();
     let step = "owner sign-in";
@@ -75,12 +75,9 @@ try {
             await temporary.fill(randomBytes(18).toString("base64url"));
           }
           step = "invitation submission";
-          const validity = () => dialog.locator("form").evaluate(f=>Array.from(f.elements).filter(x=>x.willValidate&&!x.validity.valid).map(x=>({field:x.name,missing:x.validity.valueMissing,type:x.validity.typeMismatch,short:x.validity.tooShort})));
-          console.log("Before submit validation",JSON.stringify(await validity()));
-          const diagnoses=["Invitation could not be created.","Account provisioning could not complete. Retry the invitation.","Invitation delivery could not be released. Retry the invitation.","Your plan’s member limit has been reached.","This person already has a seat.","Invitation configuration unavailable.","Authentication required."];
-          page.on("response",r=>{if(r.request().method()==="POST")console.log("Membership form HTTP",r.status(),r.headers()["x-request-id"]??"");});
-          const monitor=setInterval(async()=>{try{if(await dialog.isVisible()){const valid=await dialog.locator("form").evaluate(f=>f.checkValidity());if(!valid)step="client validation "+JSON.stringify(await validity());}for(const label of diagnoses){if(await page.getByText(label,{exact:true}).first().isVisible())step=label;}}catch{}},500);
-          monitor.unref();
+          const invalid = await dialog.locator("form").evaluate(form =>
+            Array.from(form.elements).filter(field => field.willValidate && !field.validity.valid).map(field => field.name));
+          assert.deepEqual(invalid, [], "Invite fields must remain valid before submission");
           await dialog.getByRole("button", { name: "Send invitation" }).click();
           await page.getByText("Invitation queued for delivery.").waitFor();
           step = "pending invitation row";
