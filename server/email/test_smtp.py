@@ -24,7 +24,7 @@ class SMTPTransportTest(unittest.TestCase):
         self.submit("587")
         client = smtp.return_value
         calls = [call[0] for call in client.method_calls]
-        self.assertEqual(calls, ["starttls", "login", "send_message"])
+        self.assertEqual(calls, ["starttls", "login", "send_message", "close"])
         msg = client.send_message.call_args.args[0]
         self.assertEqual(str(msg["From"]), "MatrixKeep <hello@matrixkeep.com>")
         self.assertEqual(str(msg["Reply-To"]), "hello@matrixkeep.com")
