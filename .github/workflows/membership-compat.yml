@@ -130,10 +130,11 @@ jobs:
         id: preview
         env:
           GH_TOKEN: ${{ github.token }}
-          RUN_ID: '46657608413'
-          RELEASE_SHA: ddbcd48e1548cf615fef1564f26ef0b92af97f4f
+          RUN_ID: '46663556384'
+          RELEASE_SHA: 6ed63d55d2a0a5fc473c1ad8c69f0fba260422bf
         run: |
           set -euo pipefail
+          gh run watch "$RUN_ID" --interval 20 --exit-status >/dev/null
           gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN_ID" | jq -e --arg sha "$RELEASE_SHA" '.head_sha==$sha and .head_branch=="main" and .path==".github/workflows/verify.yml" and .conclusion=="success"' >/dev/null
           gh run download "$RUN_ID" -n matrixkeep-staging-release -D "$RUNNER_TEMP/accepted"
           url=$(jq -er --arg sha "$RELEASE_SHA" 'select(.sha==$sha and .project=="matrixkeep-staging" and .service=="matrixkeep-staging-web") | .candidate_url' "$RUNNER_TEMP/accepted/release.json")
