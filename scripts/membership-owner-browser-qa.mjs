@@ -26,8 +26,14 @@ try {
       await form.locator('input[type="password"]').fill(password);
       await form.getByRole("button", { name: "Sign in", exact: true }).click();
       const signedIn = await Promise.race([
-        page.waitForURL((url) => url.origin === origin && url.pathname.startsWith("/app")).then(() => true),
-        page.getByText("Invalid login credentials", { exact: true }).first().waitFor().then(() => false),
+        page
+          .waitForURL((url) => url.origin === origin && url.pathname.startsWith("/app"))
+          .then(() => true),
+        page
+          .getByText("Invalid login credentials", { exact: true })
+          .first()
+          .waitFor()
+          .then(() => false),
       ]);
       if (!signedIn) {
         failures.push(audience + ": staging Auth rejected the designated owner credentials");
@@ -47,7 +53,9 @@ try {
         console.log(audience + " owner resend passed");
       } else {
         step = "seat availability";
-        const text = await page.getByText(/seats · Owner, active members and pending invitations/).innerText();
+        const text = await page
+          .getByText(/seats · Owner, active members and pending invitations/)
+          .innerText();
         step = "invitation form";
         await invite.click();
         if (/1\s*\/\s*1 seats/.test(text)) {
@@ -77,7 +85,9 @@ try {
         !process.env[audience.toUpperCase() + "_PASSWORD"]
           ? audience + ": protected owner credential unavailable"
           : audience +
-              " " + step + ": " +
+              " " +
+              step +
+              ": " +
               (error.name === "TimeoutError"
                 ? "browser acceptance timed out"
                 : "browser acceptance failed"),
