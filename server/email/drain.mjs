@@ -48,6 +48,16 @@ if (
   (!qaRecipient || !/^[^\s<>@,;]+@[^\s<>@,;]+\.[^\s<>@,;]+$/.test(qaRecipient))
 )
   throw Error("Restricted mail delivery requires one QA recipient");
+// Additional approved staging mailboxes apply only to membership invitations.
+const inviteRecipients = [qaRecipient];
+if (config.APP_ENV === "staging" && config.MATRIXKEEP_MEMBERSHIP_QA_RECIPIENTS) {
+  for (const value of config.MATRIXKEEP_MEMBERSHIP_QA_RECIPIENTS.split(";")) {
+    const email = value.trim().toLowerCase();
+    if (!/^[^\s<>@,;]+@[^\s<>@,;]+\.[^\s<>@,;]+$/.test(email))
+      throw Error("Invalid staging membership QA recipient");
+    inviteRecipients.push(email);
+  }
+}
 const sql = postgres(config.MAIL_DATABASE_URL, {
   ssl: {
     ca: readFileSync(new URL("../../supabase-db-ca.crt", import.meta.url)),
@@ -65,7 +75,7 @@ try {
     await exerciseControlledDelivery({ sql, send, environment: config.APP_ENV, to: qaRecipient });
   }
   const invitations = await sql`select * from matrixkeep_mail.membership_queue
-    where (${qaRecipient}::text is null or email=${qaRecipient}::text) order by dispatch_id limit 50`;
+    where (${qaRecipient}::text is null or lower(email) = any(${sql.array(inviteRecipients)}::text[])) order by dispatch_id limit 50`;
   for (const invite of invitations) {
     const token = randomBytes(32).toString("base64url");
     const digest = createHash("sha256").update(token).digest("hex");

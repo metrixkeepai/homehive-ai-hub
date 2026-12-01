@@ -40,7 +40,8 @@ mail_digest=$(gcloud artifacts docker images describe "$mail_tag" --project="$pr
 [[ $mail_digest =~ ^sha256:[a-f0-9]{64}$ ]]
 mail_job=matrixkeep-staging-mail-worker
 gcloud run jobs describe "$mail_job" "${args[@]}" --format=json | jq -e '.spec.template.spec.template.spec.containers[0].env | any(.name=="APP_ENV" and .value=="staging") and any(.name=="MATRIXKEEP_MAIL_QA_RECIPIENT" and (.value|length)>0)' >/dev/null
-gcloud run jobs update "$mail_job" "${args[@]}" --image="$repo/mail-worker@$mail_digest"
+gcloud run jobs update "$mail_job" "${args[@]}" --image="$repo/mail-worker@$mail_digest" \
+  --update-env-vars="MATRIXKEEP_MEMBERSHIP_QA_RECIPIENTS=infomindaam@gmail.com;metrixkeepai+membership-qa-nov30@gmail.com"
 gcloud run services update-traffic "$service" "${args[@]}" --to-revisions="$revision=100"
 if ! probe "$origin"; then gcloud run services update-traffic "$service" "${args[@]}" --to-revisions="$previous=100"; exit 1; fi
 jq -n --arg revision "$revision" --arg sha "$head_sha" --arg image "$image" --arg origin "$origin" '{revision:$revision,sha:$sha,image:$image,origin:$origin}' > membership-release.json
