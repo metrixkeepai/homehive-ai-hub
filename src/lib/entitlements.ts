@@ -32,7 +32,7 @@ const U = null;
 const ind: Record<string, Row[]> = {
   "Spend & commitments": [
     ["Subscriptions", 0, [10, 50, 250, 500]],
-    ["Connected apps", 0, [1, 3, 10, 20]],
+    ["Connected apps", 0, [], "count"],
     ["Subscription email discovery", 1],
     ["Subscription spend insights", 1],
     ["Subscription cancellation", 1],
@@ -131,7 +131,7 @@ const ind: Record<string, Row[]> = {
 const biz: Record<string, Row[]> = {
   "Spend & commitments": [
     ["Subscriptions", 0, [100, 500, 2500, 10000]],
-    ["Connected apps", 0, [5, 20, 50, 150]],
+    ["Connected apps", 0, [], "count"],
     ["Subscription email discovery", 0],
     ["Subscription spend insights", 0],
     ["Subscription cancellation", 0],
@@ -267,7 +267,6 @@ export function defaultEntitlements(planKey: string, audience?: Audience): Entit
     return {
       ...base,
       subscriptions: { on: true, limit: 20, unit: "count" },
-      connected_apps: { on: true, limit: 2, unit: "count" },
       locations: { on: true, limit: 1, unit: "count" },
       users: { on: true, limit: 1, unit: "count" },
     };
@@ -282,6 +281,7 @@ export function defaultEntitlements(planKey: string, audience?: Audience): Entit
         );
   const out: Entitlements = {};
   for (const f of catalogueFor(aud)) {
+    if (f.key === "connected_apps") continue; // Supplied by the published plan.
     const lim = f.limits
       ? aud === "enterprise"
         ? null

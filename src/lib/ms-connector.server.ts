@@ -47,6 +47,10 @@ export async function start(
     verifier: encryptConnectionKey(verifier),
     redirect_uri,
   });
+  if (r.error?.code === "MK001")
+    throw Error("Your connected apps allowance is unavailable. Contact MatrixKeep support.");
+  if (r.error?.message === "Connected app allowance reached")
+    throw Error("Your workspace has reached its connected apps limit.");
   if (r.error) throw Error("Could not start consent.");
   return (
     base +
