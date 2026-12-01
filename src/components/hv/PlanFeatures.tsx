@@ -81,7 +81,7 @@ export function PlanFeatures({
                           set(f.key, {
                             on: x.target.checked,
                             ...(f.limits && e.limit === undefined
-                              ? { limit: null, unit: f.unit }
+                              ? { limit: f.key === "connected_apps" ? 0 : null, unit: f.unit }
                               : {}),
                           })
                         }
@@ -109,6 +109,8 @@ export function PlanFeatures({
                           aria-label={`Maximum ${f.name}`}
                         />
                         <select
+                          disabled={f.key === "connected_apps"}
+                          aria-label={`Unit for ${f.name}`}
                           value={e.unit ?? f.unit}
                           onChange={(x) => set(f.key, { unit: x.target.value as Unit })}
                           className="h-8 rounded-md border bg-background px-1 text-xs"
