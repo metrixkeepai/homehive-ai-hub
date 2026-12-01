@@ -101,8 +101,12 @@ function PlanDetail() {
             Object.entries(f.entitlements).filter(([key, value]) => {
               if (!editable?.entitlements || key in jsonObject(editable.entitlements)) return true;
               const inherited = defaultEntitlements(f.plan_key, f.audience)[key];
-              return !inherited || inherited.on !== value.on ||
-                inherited.limit !== value.limit || inherited.unit !== value.unit;
+              return (
+                !inherited ||
+                inherited.on !== value.on ||
+                inherited.limit !== value.limit ||
+                inherited.unit !== value.unit
+              );
             }),
           ),
           benefits: f.benefits
