@@ -30,7 +30,7 @@ before(async () => {
     CREATE SCHEMA auth; CREATE SCHEMA storage;
     CREATE FUNCTION auth.uid() RETURNS uuid LANGUAGE sql STABLE AS $$ SELECT nullif(current_setting('request.jwt.claim.sub', true), '')::uuid $$;
     CREATE FUNCTION auth.role() RETURNS text LANGUAGE sql STABLE AS $$ SELECT nullif(current_setting('request.jwt.claim.role', true), '') $$;
-    CREATE TABLE auth.users(id uuid PRIMARY KEY, email text, email_confirmed_at timestamptz, raw_user_meta_data jsonb DEFAULT '{}');
+    CREATE TABLE auth.users(id uuid PRIMARY KEY, email text, email_confirmed_at timestamptz, encrypted_password text, raw_app_meta_data jsonb default '{}', raw_user_meta_data jsonb DEFAULT '{}');
     CREATE TABLE storage.objects(id uuid DEFAULT gen_random_uuid(), bucket_id text, name text, metadata jsonb);
     ALTER TABLE storage.objects ENABLE ROW LEVEL SECURITY;
     CREATE FUNCTION storage.foldername(text) RETURNS text[] LANGUAGE sql AS $$ SELECT string_to_array($1, '/') $$;
@@ -1172,4 +1172,112 @@ test("owner and accepted members share one Sera ledger, with scope changes and r
       await db.query("rollback");
     }
   }
+});
+
+test("temporary credentials rotate only for the provisioned account and retire atomically on private password change", async () => {
+  const owner = (
+    await db.query(
+      "insert into auth.users(id,email) values(gen_random_uuid(),'password-owner@example.test') returning id",
+    )
+  ).rows[0].id;
+  await db.query("update profiles set plan='family',plan_source='admin' where id=$1", [owner]);
+  const email = "password-member@example.test";
+  let ref = crypto.randomUUID();
+  const verifier = "a".repeat(64),
+    link = "e".repeat(64),
+    envelope = "Q".repeat(80);
+  async function issue(resend) {
+    return (
+      await db.query(
+        "select prepare_member_delivery($1,$1,null,$2,'QA','member',null,$3,$4,$5,$6,$7) issued",
+        [
+          owner,
+          email,
+          resend,
+          ref,
+          crypto.randomUUID().replaceAll("-", "").repeat(2),
+          envelope,
+          verifier,
+        ],
+      )
+    ).rows[0].issued;
+  }
+  const first = await issue(false);
+  assert.equal(first.provision, true);
+  assert.equal(
+    (await db.query("select * from matrixkeep_mail.claim_invitation_delivery($1,$2)", [ref, link]))
+      .rows.length,
+    0,
+  );
+  const user = (
+    await db.query(
+      "insert into auth.users(id,email,raw_app_meta_data,encrypted_password) values(gen_random_uuid(),$1,jsonb_build_object('mk_onboarding_member',$2::text),'bootstrap') returning id",
+      [email, first.member],
+    )
+  ).rows[0].id;
+  await db.query("select finish_member_provisioning($1)", [first.member]);
+  const old = ref;
+  ref = crypto.randomUUID();
+  assert.equal((await issue(true)).member, first.member);
+  await db.query("select finish_member_provisioning($1)", [first.member]);
+  assert.equal(
+    (
+      await db.query(
+        "select count(*)::int n from matrixkeep_mail.invitation_credentials where dispatch_id=$1",
+        [old],
+      )
+    ).rows[0].n,
+    0,
+  );
+  assert.equal(
+    (await db.query("select * from matrixkeep_mail.claim_invitation_delivery($1,$2)", [ref, link]))
+      .rows[0].envelope,
+    envelope,
+  );
+  await db.query("select matrixkeep_mail.finish_membership_message($1,true)", [ref]);
+  assert.equal(
+    (
+      await db.query(
+        "select count(*)::int n from matrixkeep_mail.invitation_credentials where dispatch_id=$1",
+        [ref],
+      )
+    ).rows[0].n,
+    0,
+  );
+  const check = async (proof, change) =>
+    (
+      await db.query("select check_member_password($1,$2,$3,$4,$5) result", [
+        ref,
+        email,
+        proof,
+        link,
+        change,
+      ])
+    ).rows[0].result;
+  assert.equal((await check("b".repeat(64), false)).state, "invalid");
+  const challenge = await check(verifier, true);
+  assert.equal(challenge.identity, user);
+  const change = async (nonce) =>
+    db.transaction(async (tx) => {
+      await tx.query("update auth.users set encrypted_password='private' where id=$1", [user]);
+      await tx.query(
+        "update auth.users set raw_app_meta_data=jsonb_build_object('mk_onboarding_member',$2::text,'mk_password_change',$3::text) where id=$1",
+        [user, first.member, nonce],
+      );
+    });
+  await assert.rejects(change(crypto.randomUUID()), /setup unavailable/);
+  await change(challenge.nonce);
+  assert.equal((await check(verifier, true)).state, "ordinary");
+  assert.equal(
+    (await db.query("select raw_app_meta_data as meta from auth.users where id=$1", [user])).rows[0]
+      .meta.mk_onboarding_member,
+    undefined,
+  );
+  ref = crypto.randomUUID();
+  assert.equal((await issue(true)).provision, false);
+  assert.equal(
+    (await db.query("select * from matrixkeep_mail.claim_invitation_delivery($1,$2)", [ref, link]))
+      .rows[0].envelope,
+    null,
+  );
 });

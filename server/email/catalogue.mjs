@@ -65,7 +65,7 @@ export const catalogue = {
     title: "Join your shared workspace",
     action: "Accept invitation",
     before: [
-      "{inviter_name} invited you to join {workspace_name} as a {role}. Sign in or create your login to use the workspace’s existing plan.",
+      "{inviter_name} invited you to join {workspace_name} as a {role}. Sign in to use the workspace’s existing plan.",
     ],
     after: [
       "This invitation expires in seven days. If you did not expect it, you can ignore this email.",

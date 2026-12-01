@@ -9,6 +9,7 @@ import { useStore } from "./store";
 import { openUpgrade } from "./Upgrade";
 import {
   membershipDirectory,
+  sendMemberRecovery,
   manageMember,
   inviteMember,
   type DirectoryEntry,
@@ -47,6 +48,23 @@ export function Membership({ id, section }: { id?: string; section: "team" | "fa
     },
     onError: (e: Error) => toast.error(e.message),
   });
+  const recover = useMutation({
+    mutationFn: sendMemberRecovery,
+    onSuccess: () => toast.success("Password reset requested."),
+    onError: (e: Error) => toast.error(e.message),
+  });
+  const resend = (member: DirectoryEntry) =>
+    invite.mutate({
+      data: {
+        ownerId: current.ownerId,
+        workspaceId: current.id,
+        name: member.display_name,
+        email: member.email,
+        role: member.role,
+        resend: true,
+        assignment: member.assignment_id,
+      },
+    });
   const title = section === "family" ? "Family" : "Team";
   const member = q.data?.entries.find((v) => v.id === id);
   const start = () => {
@@ -116,23 +134,26 @@ export function Membership({ id, section }: { id?: string; section: "team" | "fa
                   Edit member
                 </Button>
                 {["invited", "expired", "delivery uncertain"].includes(member.state) && (
+                  <Button disabled={invite.isPending} onClick={() => resend(member)}>
+                    Resend invite
+                  </Button>
+                )}
+                {member.temporarySetup && (
                   <Button
                     disabled={invite.isPending}
-                    onClick={() =>
-                      invite.mutate({
-                        data: {
-                          ownerId: current.ownerId,
-                          workspaceId: current.id,
-                          name: member.display_name,
-                          email: member.email,
-                          role: member.role,
-                          resend: true,
-                          assignment: member.assignment_id,
-                        },
-                      })
-                    }
+                    variant="outline"
+                    onClick={() => resend(member)}
                   >
-                    Resend invite
+                    Reset temporary password
+                  </Button>
+                )}
+                {member.state === "active" && (
+                  <Button
+                    disabled={recover.isPending}
+                    variant="outline"
+                    onClick={() => recover.mutate({ data: { id: member.id } })}
+                  >
+                    Send password reset
                   </Button>
                 )}
                 {["active", "inactive"].includes(member.state) && (
@@ -297,6 +318,7 @@ export function Membership({ id, section }: { id?: string; section: "team" | "fa
                   workspaceId: current.id,
                   name,
                   email: String(v.get("email")),
+                  temporaryPassword: String(v.get("temporaryPassword") || "") || undefined,
                   role,
                   assignment: String(v.get("assignment") ?? "") || null,
                 },
@@ -348,6 +370,33 @@ export function Membership({ id, section }: { id?: string; section: "team" | "fa
                 <option value="admin">Admin</option>
               </select>
             </label>
+            {!edit && (
+              <div>
+                <label>
+                  Temporary password
+                  <input
+                    name="temporaryPassword"
+                    autoComplete="off"
+                    minLength={8}
+                    maxLength={72}
+                    className="block w-full rounded-xl border p-2"
+                  />
+                </label>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  onClick={(e) => {
+                    const input = e.currentTarget.form?.elements.namedItem("temporaryPassword");
+                    if (input instanceof HTMLInputElement)
+                      input.value = Array.from(crypto.getRandomValues(new Uint8Array(18)), (n) =>
+                        n.toString(16).padStart(2, "0"),
+                      ).join("");
+                  }}
+                >
+                  Generate temporary password
+                </Button>
+              </div>
+            )}
             <Button disabled={invite.isPending || action.isPending}>
               {edit ? "Save changes" : "Send invitation"}
             </Button>
