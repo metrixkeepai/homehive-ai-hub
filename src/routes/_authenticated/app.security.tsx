@@ -129,7 +129,9 @@ function Security() {
                   variant="outline"
                   aria-controls={name}
                   aria-label={`${visible[name] ? "Hide" : "Show"} ${label.toLowerCase()}`}
-                  onClick={() => setVisible((previous) => ({ ...previous, [name]: !previous[name] }))}
+                  onClick={() =>
+                    setVisible((previous) => ({ ...previous, [name]: !previous[name] }))
+                  }
                 >
                   {visible[name] ? "Hide" : "Show"}
                 </Button>
