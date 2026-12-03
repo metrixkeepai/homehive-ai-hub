@@ -90,9 +90,7 @@ export type Workspace = {
 export const PROPERTY_SLUGS: readonly string[] = ["my-home", "locations"];
 
 export const isArchivedItem = (item: Item) =>
-  item.fields.some(
-    ([k, v]) => k === "Status" && /^(archived|superseded)$/i.test(v),
-  );
+  item.fields.some(([k, v]) => k === "Status" && /^(archived|superseded)$/i.test(v));
 
 type Ctx = {
   added: Record<string, Item[]>;
@@ -153,8 +151,7 @@ type Row = {
   fields: unknown;
   created_at: string;
 };
-const ROW_SELECT =
-  "id,workspace_id,property_id,section,title,subtitle,fields,created_at";
+const ROW_SELECT = "id,workspace_id,property_id,section,title,subtitle,fields,created_at";
 function recordJourney(r: Row): [string, string][] {
   const fields = new Map((r.fields ?? []) as [string, string][]);
   const source = fields.get("Source");
@@ -163,16 +160,9 @@ function recordJourney(r: Row): [string, string][] {
   const origin = fields.get("Email subject") ?? fields.get("File name");
   const foundAt = fields.get("Found on");
   const parsed = foundAt ? Date.parse(foundAt) : NaN;
-  const found = Number.isFinite(parsed)
-    ? new Date(parsed).toLocaleString()
-    : when;
+  const found = Number.isFinite(parsed) ? new Date(parsed).toLocaleString() : when;
   const journey: [string, string][] = [
-    [
-      found,
-      origin
-        ? `Found “${origin}” in your ${source}.`
-        : `Found in your ${source}.`,
-    ],
+    [found, origin ? `Found “${origin}” in your ${source}.` : `Found in your ${source}.`],
   ];
   const details = [
     "Retailer",
@@ -187,9 +177,7 @@ function recordJourney(r: Row): [string, string][] {
     journey.push([
       when,
       "Details you confirmed include " +
-        details
-          .map((k) => k.toLowerCase() + " (" + fields.get(k) + ")")
-          .join(", ") +
+        details.map((k) => k.toLowerCase() + " (" + fields.get(k) + ")").join(", ") +
         ".",
     ]);
   journey.push([
@@ -248,24 +236,19 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       .from("home_items")
       .select(ROW_SELECT)
       .eq("user_id", grant?.ownerId ?? u.user.id);
-    query = activeId
-      ? query.eq("workspace_id", activeId)
-      : query.is("workspace_id", null);
-    const [
-      records,
-      { data: p, error: profileError },
-      { data: ws, error: workspaceError },
-    ] = await Promise.all([
-      query.order("created_at", { ascending: false }).order("id").range(0, 499),
-      supabase
-        .from("profiles")
-        .select(
-          "display_name,avatar_url,household,account_type,org_name,sector,job_title,phone,language,currency,timezone,country,bio,plan,plan_source,business_type,org_size,branches,trial_ends_at,voucher_ends_at",
-        )
-        .eq("id", u.user.id)
-        .maybeSingle(),
-      supabase.from("workspaces").select("id,name,type").order("created_at"),
-    ]);
+    query = activeId ? query.eq("workspace_id", activeId) : query.is("workspace_id", null);
+    const [records, { data: p, error: profileError }, { data: ws, error: workspaceError }] =
+      await Promise.all([
+        query.order("created_at", { ascending: false }).order("id").range(0, 499),
+        supabase
+          .from("profiles")
+          .select(
+            "display_name,avatar_url,household,account_type,org_name,sector,job_title,phone,language,currency,timezone,country,bio,plan,plan_source,business_type,org_size,branches,trial_ends_at,voucher_ends_at",
+          )
+          .eq("id", u.user.id)
+          .maybeSingle(),
+        supabase.from("workspaces").select("id,name,type").order("created_at"),
+      ]);
     if (sequence !== loadSequence.current) return;
     if (workspaceError || profileError) {
       toast.error("Workspace details could not be loaded. Please retry.");
@@ -273,11 +256,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     }
     // A saved selection can outlive a deleted workspace or belong to a previous account.
     // Reset the query scope as well as the displayed workspace, then reload personal records.
-    if (
-      wsId &&
-      !grant &&
-      !(ws ?? []).some((workspace) => workspace.id === wsId)
-    ) {
+    if (wsId && !grant && !(ws ?? []).some((workspace) => workspace.id === wsId)) {
       ++loadSequence.current;
       setAllRows([]);
       setAdded({});
@@ -297,9 +276,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     cursor.current = (rows.at(-1) as Row | undefined) ?? null;
     setAllRows((rows ?? []) as Row[]);
     setRawWs([...((ws ?? []) as Workspace[]), ...shared]);
-    const loaded = p
-      ? { ...emptyProfile, ...(p as Partial<Profile>) }
-      : emptyProfile;
+    const loaded = p ? { ...emptyProfile, ...(p as Partial<Profile>) } : emptyProfile;
     const expiredGrant =
       loaded.plan_source?.startsWith("voucher:") &&
       loaded.voucher_ends_at &&
@@ -338,9 +315,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       const { data, error } = await query.maybeSingle();
       if (error) throw new Error("Record could not be loaded");
       if (sequence !== loadSequence.current || !data) return null;
-      setAllRows((rows) =>
-        rows.some((r) => r.id === id) ? rows : [...rows, data as Row],
-      );
+      setAllRows((rows) => (rows.some((r) => r.id === id) ? rows : [...rows, data as Row]));
       return toItem(data as Row);
     },
     [recordWorkspaceId, selectedGrant?.ownerId],
@@ -358,11 +333,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       query = recordWorkspaceId
         ? query.eq("workspace_id", recordWorkspaceId)
         : query.is("workspace_id", null);
-      for (const word of words)
-        query = query.or(`title.ilike.%${word}%,subtitle.ilike.%${word}%`);
-      const { data, error } = await query
-        .order("created_at", { ascending: false })
-        .limit(20);
+      for (const word of words) query = query.or(`title.ilike.%${word}%,subtitle.ilike.%${word}%`);
+      const { data, error } = await query.order("created_at", { ascending: false }).limit(20);
       if (error) throw new Error("Search is temporarily unavailable");
       return (data ?? []).map((row) => ({
         section: row.section,
@@ -381,8 +353,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         }
       : personal;
   const workspaces = [personalWs, ...rawWs];
-  const current =
-    workspaces.find((w) => (w.selection ?? w.id) === wsId) ?? personalWs;
+  const current = workspaces.find((w) => (w.selection ?? w.id) === wsId) ?? personalWs;
   const propertySlug: "my-home" | "locations" =
     current.type === "individual" ? "my-home" : "locations";
   useEffect(() => {
@@ -433,9 +404,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       ? query.eq("workspace_id", recordWorkspaceId)
       : query.is("workspace_id", null);
     const { data, error } = await query
-      .or(
-        `created_at.lt.${last.created_at},and(created_at.eq.${last.created_at},id.gt.${last.id})`,
-      )
+      .or(`created_at.lt.${last.created_at},and(created_at.eq.${last.created_at},id.gt.${last.id})`)
       .order("created_at", { ascending: false })
       .order("id")
       .limit(500);
@@ -443,10 +412,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       if (error) toast.error("Older records could not be loaded.");
       else {
         const rows = (data ?? []) as Row[];
-        setAllRows((old) => [
-          ...old,
-          ...rows.filter((row) => !old.some((x) => x.id === row.id)),
-        ]);
+        setAllRows((old) => [...old, ...rows.filter((row) => !old.some((x) => x.id === row.id))]);
         cursor.current = rows.at(-1) ?? null;
         setHasMore(rows.length === 500);
       }
@@ -464,10 +430,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       allRows.filter((r) => r.section === slug).length,
     );
   };
-  const addReturning = async (
-    slug: string,
-    item: Item,
-  ): Promise<string | null> => {
+  const addReturning = async (slug: string, item: Item): Promise<string | null> => {
     const gate = checkSectionAdd(slug);
     if (!gate.ok) {
       openUpgrade(gate);
@@ -503,17 +466,13 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         title: item.title.slice(0, 200),
         subtitle: item.subtitle.slice(0, 500),
         fields: item.fields,
-        ...(item.propertyId !== undefined
-          ? { property_id: item.propertyId }
-          : {}),
+        ...(item.propertyId !== undefined ? { property_id: item.propertyId } : {}),
       })
       .eq("id", id)
       .select(ROW_SELECT)
       .single();
     if (error || !data) return false;
-    setAllRows((rows) =>
-      rows.map((row) => (row.id === id ? (data as Row) : row)),
-    );
+    setAllRows((rows) => rows.map((row) => (row.id === id ? (data as Row) : row)));
     return true;
   };
   const saveProfile = async (p: Partial<Profile>) => {
@@ -556,8 +515,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       {hasMore && (
         <div className="border-t bg-card p-4 text-center">
           <p className="text-sm text-muted-foreground">
-            More records are saved in this workspace. Section counts reflect
-            loaded records. Global search covers the workspace.
+            More records are saved in this workspace. Section counts reflect loaded records. Global
+            search covers the workspace.
           </p>
           <button
             onClick={loadMore}
