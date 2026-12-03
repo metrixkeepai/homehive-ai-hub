@@ -24,8 +24,17 @@ import { transcribeToEnglish } from "@/lib/speech.functions";
 import { getSection, sections } from "./data";
 import { useStore } from "./store";
 import { usePlanGate } from "./Upgrade";
-import { deriveContractDates, isAutoRenew, noticeDeadline } from "@/lib/contract-dates";
-import { DOC_ACCEPT, extractFileText, fileHash, tiffToPng } from "@/lib/file-text";
+import {
+  deriveContractDates,
+  isAutoRenew,
+  noticeDeadline,
+} from "@/lib/contract-dates";
+import {
+  DOC_ACCEPT,
+  extractFileText,
+  fileHash,
+  tiffToPng,
+} from "@/lib/file-text";
 const modeFeature: Record<string, [string, string]> = {
   room: ["room_scan", "room scans"],
   email: ["email_import", "email import"],
@@ -99,20 +108,28 @@ const sectionOptions = [
 type Rec = Extracted & { keep: boolean };
 type Step = "pick" | "capture" | "processing" | "review" | "saving" | "done";
 
-async function toDataUrl(f: File, documentPhoto: boolean): Promise<string | undefined> {
+async function toDataUrl(
+  f: File,
+  documentPhoto: boolean,
+): Promise<string | undefined> {
   if (f.type === "application/pdf" || /\.pdf$/i.test(f.name)) {
     if (f.size > 5 * 1024 * 1024) throw new Error("PDF exceeds capture limit");
     return new Promise<string>((resolve, reject) => {
       const reader = new FileReader();
       reader.onerror = () => reject(new Error("Unreadable PDF"));
       reader.onload = () =>
-        resolve("data:application/pdf;base64," + String(reader.result).split(",")[1]);
+        resolve(
+          "data:application/pdf;base64," + String(reader.result).split(",")[1],
+        );
       reader.readAsDataURL(f);
     });
   }
   if (!f.type.startsWith("image/")) return undefined;
   const img = await createImageBitmap(f, { imageOrientation: "from-image" });
-  const scale = Math.min(1, (documentPhoto ? 2600 : 1600) / Math.max(img.width, img.height));
+  const scale = Math.min(
+    1,
+    (documentPhoto ? 2600 : 1600) / Math.max(img.width, img.height),
+  );
   const c = document.createElement("canvas");
   c.width = Math.round(img.width * scale);
   c.height = Math.round(img.height * scale);
@@ -146,7 +163,9 @@ async function videoFrames(f: File, count = 6): Promise<string[]> {
         v.onseeked = () => ok();
       });
       c.getContext("2d")?.drawImage(v, 0, 0, c.width, c.height);
-      const pixels = c.getContext("2d")!.getImageData(0, 0, c.width, c.height).data;
+      const pixels = c
+        .getContext("2d")!
+        .getImageData(0, 0, c.width, c.height).data;
       if (!sameRoomFrame(previous, pixels)) {
         out.push(c.toDataURL("image/jpeg", 0.75));
         previous = pixels;
@@ -172,10 +191,22 @@ export function AddAnything({
     provider: "google_mail" | "google_drive" | "outlook" | "onedrive";
   };
 }) {
-  const { reload, addReturning, added, current, update, properties } = useStore();
+  const {
+    reload,
+    addReturning,
+    checkSectionAdd,
+    added,
+    current,
+    update,
+    properties,
+  } = useStore();
   const gate = usePlanGate();
-  const [step, setStep] = useState<Step>(review ? "review" : initial ? "capture" : "pick");
-  const [mode, setMode] = useState<Mode | undefined>(modes.find((m) => m.key === initial));
+  const [step, setStep] = useState<Step>(
+    review ? "review" : initial ? "capture" : "pick",
+  );
+  const [mode, setMode] = useState<Mode | undefined>(
+    modes.find((m) => m.key === initial),
+  );
   const [file, setFile] = useState<File | null>(null);
   const [preview, setPreview] = useState<string>();
   const [text, setText] = useState("");
@@ -186,13 +217,29 @@ export function AddAnything({
   );
   const [location, setLocation] = useState("");
   const [room, setRoom] = useState("");
-  const [saved, setSaved] = useState<{ section: string; id: string; title: string }[]>([]);
+  const [saved, setSaved] = useState<
+    { section: string; id: string; title: string }[]
+  >([]);
   const fileRef = useRef<HTMLInputElement>(null);
   const biz = current.type !== "individual";
 
-  const selectedProperty = properties.find((p) => p.id === location || p.title === location);
+  const roomGate =
+    biz && (mode?.key === "room" || mode?.key === "photo")
+      ? checkSectionAdd("rooms")
+      : null;
+  const roomBlocked = (r: Rec) =>
+    r.section === "rooms" && roomGate?.ok === false;
+  const selectedRecords = recs.filter(
+    (r) => r.keep && r.title.trim() && !roomBlocked(r),
+  );
+  const selectedProperty = properties.find(
+    (p) => p.id === location || p.title === location,
+  );
   const rooms = (added["rooms"] ?? [])
-    .filter((r) => !review || !selectedProperty || r.propertyId === selectedProperty.id)
+    .filter(
+      (r) =>
+        !review || !selectedProperty || r.propertyId === selectedProperty.id,
+    )
     .map((r) => r.title);
 
   useEffect(
@@ -217,7 +264,9 @@ export function AddAnything({
       }
     }
     setFile(f);
-    setPreview(f.type.startsWith("image/") ? URL.createObjectURL(f) : undefined);
+    setPreview(
+      f.type.startsWith("image/") ? URL.createObjectURL(f) : undefined,
+    );
   };
 
   const recRef = useRef<MediaRecorder | null>(null);
@@ -240,8 +289,13 @@ export function AddAnything({
       recRef.current.stop();
       return;
     }
-    if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === "undefined") {
-      toast.error("Voice input isn't supported in this browser — please type instead.");
+    if (
+      !navigator.mediaDevices?.getUserMedia ||
+      typeof MediaRecorder === "undefined"
+    ) {
+      toast.error(
+        "Voice input isn't supported in this browser — please type instead.",
+      );
       return;
     }
     let stream: MediaStream;
@@ -269,7 +323,9 @@ export function AddAnything({
       });
       if (!blob.size) return;
       if (blob.size > 10 * 1024 * 1024) {
-        toast.error("That recording is too long — please keep it under a few minutes.");
+        toast.error(
+          "That recording is too long — please keep it under a few minutes.",
+        );
         return;
       }
       setTranscribing(true);
@@ -277,12 +333,15 @@ export function AddAnything({
         const audioContext = new AudioContext();
         let buf: Uint8Array;
         try {
-          const decoded = await audioContext.decodeAudioData(await blob.arrayBuffer());
+          const decoded = await audioContext.decodeAudioData(
+            await blob.arrayBuffer(),
+          );
           const mono = new Float32Array(decoded.length);
           for (let ch = 0; ch < decoded.numberOfChannels; ch++) {
             const samples = decoded.getChannelData(ch);
             for (let i = 0; i < mono.length; i++)
-              mono[i] = (mono[i] ?? 0) + (samples[i] ?? 0) / decoded.numberOfChannels;
+              mono[i] =
+                (mono[i] ?? 0) + (samples[i] ?? 0) / decoded.numberOfChannels;
           }
           buf = encodeSpeechWav(mono, decoded.sampleRate);
         } finally {
@@ -324,7 +383,11 @@ export function AddAnything({
       toast.error("Please choose a photo or file first");
       return;
     }
-    if (mode.kind !== "file" && !text.trim() && !(mode.key === "email" && file)) {
+    if (
+      mode.kind !== "file" &&
+      !text.trim() &&
+      !(mode.key === "email" && file)
+    ) {
       toast.error("Please add some text first");
       return;
     }
@@ -361,7 +424,9 @@ export function AddAnything({
           mode: mode.label,
           referenceDate,
           text:
-            docText !== null ? `${text}\n\nDocument content:\n${docText}`.slice(0, 60000) : text,
+            docText !== null
+              ? `${text}\n\nDocument content:\n${docText}`.slice(0, 60000)
+              : text,
           image,
           images,
           fileName: file?.name,
@@ -373,7 +438,9 @@ export function AddAnything({
         return;
       }
       if (!("records" in r) || !r.records?.length) {
-        toast.error("Nothing recognisable was found. Try a clearer photo or add a note.");
+        toast.error(
+          "Nothing recognisable was found. Try a clearer photo or add a note.",
+        );
         setStep("capture");
         return;
       }
@@ -398,7 +465,7 @@ export function AddAnything({
   };
 
   const save = async () => {
-    const keep = recs.filter((r) => r.keep && r.title.trim());
+    const keep = selectedRecords;
     if (!keep.length) {
       toast.error("Select at least one record");
       return;
@@ -433,9 +500,16 @@ export function AddAnything({
     const hash = file ? await fileHash(file) : "";
     const docs = added["documents"] ?? [];
     const fv = (i: { fields: [string, string][] }, k: string) =>
-      i.fields.find(([l]) => l.toLowerCase() === k.toLowerCase())?.[1]?.trim() ?? "";
+      i.fields
+        .find(([l]) => l.toLowerCase() === k.toLowerCase())?.[1]
+        ?.trim() ?? "";
     const dup = hash && docs.find((d) => fv(d, "File fingerprint") === hash);
-    if (dup && !confirm(`This file was already uploaded as “${dup.title}”. Save it again anyway?`))
+    if (
+      dup &&
+      !confirm(
+        `This file was already uploaded as “${dup.title}”. Save it again anyway?`,
+      )
+    )
       return;
     setStep("saving");
     let previous: (typeof docs)[number] | undefined;
@@ -447,7 +521,10 @@ export function AddAnything({
       ? doc.fields.filter((f) => SHARED.test(f.label.trim()) && f.value.trim())
       : [];
     for (const r of keep) {
-      const fields: [string, string][] = r.fields.map((f) => [f.label, f.value]);
+      const fields: [string, string][] = r.fields.map((f) => [
+        f.label,
+        f.value,
+      ]);
       if (doc && r !== doc) {
         for (const f of shared)
           if (!fields.some(([k]) => k.toLowerCase() === f.label.toLowerCase()))
@@ -475,7 +552,8 @@ export function AddAnything({
       }
       if (selectedProperty) fields.push(["Location", selectedProperty.title]);
       else if (location) fields.push(["Location", location]);
-      if (room && !fields.some(([k]) => k === "Room")) fields.push(["Room", room]);
+      if (room && !fields.some(([k]) => k === "Room"))
+        fields.push(["Room", room]);
       fields.push(["Captured via", mode?.label ?? "Add anything"]);
       const id = await addReturning(r.section, {
         id: "",
@@ -484,14 +562,26 @@ export function AddAnything({
         fields,
         propertyId: selectedProperty?.id ?? null,
       });
-      if (id) out.push({ section: r.section, id, title: r.title, rel: r.relates_to ?? "" });
+      if (id)
+        out.push({
+          section: r.section,
+          id,
+          title: r.title,
+          rel: r.relates_to ?? "",
+        });
     }
     const newDoc = doc && out.find((o) => o.section === "documents");
     if (previous && newDoc) {
-      const pf = previous.fields.filter(([k]) => !/^(status|replaced by)$/i.test(k));
+      const pf = previous.fields.filter(
+        ([k]) => !/^(status|replaced by)$/i.test(k),
+      );
       await update(previous.id, {
         ...previous,
-        fields: [...pf, ["Status", "Superseded"], ["Replaced by", newDoc.title]],
+        fields: [
+          ...pf,
+          ["Status", "Superseded"],
+          ["Replaced by", newDoc.title],
+        ],
       });
       await supabase.from("record_links").insert({
         source_item_id: newDoc.id,
@@ -513,7 +603,9 @@ export function AddAnything({
             .from("evidence")
             .upload(path, file, { contentType: file.type });
           if (error) {
-            toast.error("Records saved, but the attachment upload failed. Add it from Evidence.");
+            toast.error(
+              "Records saved, but the attachment upload failed. Add it from Evidence.",
+            );
             continue;
           }
           const metadata = await supabase.from("evidence_files").insert({
@@ -525,7 +617,9 @@ export function AddAnything({
             size: file.size,
           });
           if (metadata.error) {
-            const cleanup = await supabase.storage.from("evidence").remove([path]);
+            const cleanup = await supabase.storage
+              .from("evidence")
+              .remove([path]);
             toast.error(
               cleanup.error
                 ? "Attachment could not be registered or removed. Contact support."
@@ -581,7 +675,9 @@ export function AddAnything({
           <div className="flex gap-2 px-7 pt-4">
             {["Capture", "AI reading", "Review", "Saved"].map((l, i) => (
               <div key={l} className="flex-1">
-                <div className={`h-1 rounded-full ${i <= idx ? "bg-aurora" : "bg-secondary"}`} />
+                <div
+                  className={`h-1 rounded-full ${i <= idx ? "bg-aurora" : "bg-secondary"}`}
+                />
                 <p
                   className={`mt-1 text-xs ${i <= idx ? "text-foreground" : "text-muted-foreground"}`}
                 >
@@ -629,7 +725,11 @@ export function AddAnything({
                   className="grid min-h-48 cursor-pointer place-items-center rounded-2xl border-2 border-dashed p-6 text-center hover:border-primary"
                 >
                   {preview ? (
-                    <img src={preview} alt="Selected" className="max-h-64 rounded-xl" />
+                    <img
+                      src={preview}
+                      alt="Selected"
+                      className="max-h-64 rounded-xl"
+                    />
                   ) : file ? (
                     <p className="font-medium">{file.name}</p>
                   ) : (
@@ -654,7 +754,9 @@ export function AddAnything({
                         : "image/*,video/*"
                     }
                     capture={
-                      mode.key === "document" || mode.key === "email" ? undefined : "environment"
+                      mode.key === "document" || mode.key === "email"
+                        ? undefined
+                        : "environment"
                     }
                     className="hidden"
                     onChange={(e) => void pickFile(e.target.files?.[0])}
@@ -693,7 +795,9 @@ export function AddAnything({
               )}
               <textarea
                 aria-label={
-                  mode.kind === "voice" ? "Editable transcript or English translation" : undefined
+                  mode.kind === "voice"
+                    ? "Editable transcript or English translation"
+                    : undefined
                 }
                 value={text}
                 onChange={(e) => setText(e.target.value)}
@@ -708,12 +812,14 @@ export function AddAnything({
                 }
                 className="w-full rounded-2xl border bg-background p-4 text-sm outline-none focus:ring-2 focus:ring-ring"
               />
-              {mode.kind === "file" && file && !file.type.startsWith("image/") && (
-                <p className="text-xs text-muted-foreground">
-                  MatrixKeep reads the supported file and your note. Review extracted records before
-                  saving.
-                </p>
-              )}
+              {mode.kind === "file" &&
+                file &&
+                !file.type.startsWith("image/") && (
+                  <p className="text-xs text-muted-foreground">
+                    MatrixKeep reads the supported file and your note. Review
+                    extracted records before saving.
+                  </p>
+                )}
               <button
                 onClick={process}
                 className="w-full rounded-full bg-aurora py-3 text-sm font-semibold text-primary-foreground shadow-glow"
@@ -726,7 +832,9 @@ export function AddAnything({
           {step === "processing" && (
             <div className="py-12 text-center">
               <Bot className="mx-auto h-10 w-10 animate-pulse text-primary" />
-              <p className="mt-4 font-semibold">Your capture agent is reading this…</p>
+              <p className="mt-4 font-semibold">
+                Your capture agent is reading this…
+              </p>
               <p className="mt-1 text-sm text-muted-foreground">
                 Identifying items, prices, dates and warranties.
               </p>
@@ -777,14 +885,20 @@ export function AddAnything({
                 </label>
               </div>
               {recs.map((r, i) => (
-                <div key={i} className={`rounded-2xl border p-4 ${r.keep ? "" : "opacity-50"}`}>
+                <div
+                  key={i}
+                  className={`rounded-2xl border p-4 ${r.keep ? "" : "opacity-50"}`}
+                >
                   <div className="flex items-center gap-3">
                     <input
                       type="checkbox"
-                      checked={r.keep}
+                      checked={r.keep && !roomBlocked(r)}
+                      disabled={roomBlocked(r)}
                       onChange={(e) =>
                         setRecs((x) =>
-                          x.map((y, j) => (j === i ? { ...y, keep: e.target.checked } : y)),
+                          x.map((y, j) =>
+                            j === i ? { ...y, keep: e.target.checked } : y,
+                          ),
                         )
                       }
                       aria-label="Include"
@@ -793,7 +907,9 @@ export function AddAnything({
                       value={r.title}
                       onChange={(e) =>
                         setRecs((x) =>
-                          x.map((y, j) => (j === i ? { ...y, title: e.target.value } : y)),
+                          x.map((y, j) =>
+                            j === i ? { ...y, title: e.target.value } : y,
+                          ),
                         )
                       }
                       className="min-w-0 flex-1 rounded-lg border bg-background px-3 py-1.5 text-sm font-semibold"
@@ -803,7 +919,12 @@ export function AddAnything({
                       onChange={(e) =>
                         setRecs((x) =>
                           x.map((y, j) =>
-                            j === i ? { ...y, section: e.target.value as Rec["section"] } : y,
+                            j === i
+                              ? {
+                                  ...y,
+                                  section: e.target.value as Rec["section"],
+                                }
+                              : y,
                           ),
                         )
                       }
@@ -816,13 +937,25 @@ export function AddAnything({
                       ))}
                     </select>
                   </div>
-                  {r.subtitle && <p className="mt-2 text-xs text-muted-foreground">{r.subtitle}</p>}
+                  {roomBlocked(r) && (
+                    <p className="mt-2 text-sm">
+                      This workspace cannot add another room on its current
+                      plan. The items in the room can still be saved.
+                    </p>
+                  )}
+                  {r.subtitle && (
+                    <p className="mt-2 text-xs text-muted-foreground">
+                      {r.subtitle}
+                    </p>
+                  )}
                   {isAutoRenew(r.fields.map((f) => [f.label, f.value])) && (
                     <p className="mt-2 rounded-xl bg-warning/15 px-3 py-2 text-xs font-medium">
-                      Auto-renewal detected — this agreement may renew automatically unless action
-                      is taken
+                      Auto-renewal detected — this agreement may renew
+                      automatically unless action is taken
                       {(() => {
-                        const d = noticeDeadline(r.fields.map((f) => [f.label, f.value]));
+                        const d = noticeDeadline(
+                          r.fields.map((f) => [f.label, f.value]),
+                        );
                         return d
                           ? ` before ${d.toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" })}`
                           : "";
@@ -831,7 +964,8 @@ export function AddAnything({
                     </p>
                   )}
                   {/^needs review|^low/i.test(
-                    r.fields.find((f) => /confidence/i.test(f.label))?.value ?? "",
+                    r.fields.find((f) => /confidence/i.test(f.label))?.value ??
+                      "",
                   ) && (
                     <p className="mt-2 rounded-xl bg-secondary px-3 py-2 text-xs">
                       Needs review — please check the dates before saving.
@@ -854,10 +988,14 @@ export function AddAnything({
                                       j === i
                                         ? {
                                             ...row,
-                                            fields: row.fields.map((field, k) =>
-                                              k === fi
-                                                ? { ...field, value: e.target.value }
-                                                : field,
+                                            fields: row.fields.map(
+                                              (field, k) =>
+                                                k === fi
+                                                  ? {
+                                                      ...field,
+                                                      value: e.target.value,
+                                                    }
+                                                  : field,
                                             ),
                                           }
                                         : row,
@@ -876,13 +1014,13 @@ export function AddAnything({
                 </div>
               ))}
               <button
-                disabled={step === "saving"}
+                disabled={step === "saving" || !selectedRecords.length}
                 onClick={save}
                 className="w-full rounded-full bg-aurora py-3 text-sm font-semibold text-primary-foreground shadow-glow disabled:opacity-60"
               >
                 {step === "saving"
                   ? "Saving…"
-                  : `Save ${recs.filter((r) => r.keep).length} record(s)`}
+                  : `Save ${selectedRecords.length} record(s)`}
               </button>
             </div>
           )}
@@ -908,7 +1046,9 @@ export function AddAnything({
                       className="flex items-center justify-between rounded-2xl border p-3 text-sm hover:border-primary"
                     >
                       <span className="font-medium">{s.title}</span>
-                      <span className="text-xs text-muted-foreground">{sec?.title}</span>
+                      <span className="text-xs text-muted-foreground">
+                        {sec?.title}
+                      </span>
                     </Link>
                   );
                 })}
@@ -946,7 +1086,9 @@ type SR = {
   lang: string;
   interimResults: boolean;
   start: () => void;
-  onresult: (e: { results: { [i: number]: { [j: number]: { transcript: string } } } }) => void;
+  onresult: (e: {
+    results: { [i: number]: { [j: number]: { transcript: string } } };
+  }) => void;
   onend: () => void;
 };
 
@@ -991,7 +1133,11 @@ async function linkCaptured(
       });
     const parent =
       o.rel &&
-      out.find((p) => p.id !== o.id && p.title.trim().toLowerCase() === o.rel.trim().toLowerCase());
+      out.find(
+        (p) =>
+          p.id !== o.id &&
+          p.title.trim().toLowerCase() === o.rel.trim().toLowerCase(),
+      );
     if (parent)
       rows.push({
         ...base,
