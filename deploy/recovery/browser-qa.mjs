@@ -23,7 +23,9 @@ const email = prod
   ? role === "business"
     ? "sain.sabu@talksandtalks.ai"
     : "sain.sabu41@gmail.com"
-  : "zaineluvathingal+matrixkeep-public-" + role + "@gmail.com";
+  : role === "business"
+    ? "zaineluvathingal@gmail.com"
+    : "zaineluvathingal+matrixkeep-public-individual@gmail.com";
 const password = process.env.QA_PASSWORD;
 const dir = mkdtempSync(join(tmpdir(), "matrixkeep-qa-"));
 const ref = "MK-" + process.env.GITHUB_RUN_ID + "-" + process.env.GITHUB_RUN_ATTEMPT + "-" + role;
