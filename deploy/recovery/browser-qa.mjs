@@ -12,9 +12,13 @@ assert.ok(["staging", "production"].includes(target));
 const role = process.env.QA_ROLE;
 assert.ok(["individual", "business"].includes(role));
 const prod = target === "production";
+const preview = process.env.QA_PREVIEW_RUN;
+if (preview) assert.ok(!prod && /^\d+-\d+$/.test(preview));
 const origin = prod
   ? "https://matrixkeep.com"
-  : "https://matrixkeep-staging-web-893477687403.europe-west2.run.app";
+  : preview
+    ? `https://membership-${preview}---matrixkeep-staging-web-msp44mt5hq-nw.a.run.app`
+    : "https://matrixkeep-staging-web-893477687403.europe-west2.run.app";
 const email = prod
   ? role === "business"
     ? "sain.sabu@talksandtalks.ai"

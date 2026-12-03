@@ -95,6 +95,7 @@ export const isArchivedItem = (item: Item) =>
 type Ctx = {
   added: Record<string, Item[]>;
   add: (slug: string, item: Item) => Promise<boolean>;
+  checkSectionAdd: (slug: string) => ReturnType<typeof checkAdd>;
   addReturning: (slug: string, item: Item) => Promise<string | null>;
   remove: (slug: string, id: string) => Promise<void>;
   update: (id: string, item: Item) => Promise<boolean>;
@@ -117,6 +118,12 @@ const personal: Workspace = { id: null, name: "Personal", type: "individual" };
 const StoreCtx = createContext<Ctx>({
   added: {},
   add: async () => false,
+  checkSectionAdd: () => ({
+    ok: false,
+    reason: "locked",
+    feature: "rooms",
+    label: "rooms",
+  }),
   addReturning: async () => null,
   remove: async () => {},
   update: async () => false,
@@ -329,14 +336,21 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       for (const word of words) query = query.or(`title.ilike.%${word}%,subtitle.ilike.%${word}%`);
       const { data, error } = await query.order("created_at", { ascending: false }).limit(20);
       if (error) throw new Error("Search is temporarily unavailable");
-      return (data ?? []).map((row) => ({ section: row.section, item: toItem(row as Row) }));
+      return (data ?? []).map((row) => ({
+        section: row.section,
+        item: toItem(row as Row),
+      }));
     },
     [recordWorkspaceId, selectedGrant?.ownerId],
   );
 
   const personalWs: Workspace =
     profile && profile.account_type !== "individual"
-      ? { id: null, name: profile.org_name || "My organisation", type: profile.account_type }
+      ? {
+          id: null,
+          name: profile.org_name || "My organisation",
+          type: profile.account_type,
+        }
       : personal;
   const workspaces = [personalWs, ...rawWs];
   const current = workspaces.find((w) => (w.selection ?? w.id) === wsId) ?? personalWs;
@@ -408,13 +422,16 @@ export function StoreProvider({ children }: { children: ReactNode }) {
 
   const add = async (slug: string, item: Item): Promise<boolean> =>
     (await addReturning(slug, item)) !== null;
-  const addReturning = async (slug: string, item: Item): Promise<string | null> => {
+  const checkSectionAdd = (slug: string) => {
     const plan = current.plan ?? profile?.plan ?? "free";
-    const gate = checkAdd(
+    return checkAdd(
       effective(plan, published[plan]),
       slug,
       allRows.filter((r) => r.section === slug).length,
     );
+  };
+  const addReturning = async (slug: string, item: Item): Promise<string | null> => {
+    const gate = checkSectionAdd(slug);
     if (!gate.ok) {
       openUpgrade(gate);
       return null;
@@ -476,6 +493,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       value={{
         added,
         add,
+        checkSectionAdd,
         addReturning,
         remove,
         update,
