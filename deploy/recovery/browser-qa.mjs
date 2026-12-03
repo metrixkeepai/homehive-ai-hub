@@ -179,7 +179,7 @@ async function run() {
       assert.ok(quota);
       const remaining = quota[2] === "Unlimited" ? Infinity : Number(quota[2]) - Number(quota[1]);
       await p.goto(origin + "/app");
-      if (prod && role === "business") {
+      if ((prod || imagesOnly) && role === "business") {
         await p.getByRole("button", { name: "Account menu" }).click();
         const menu = p.getByRole("menu");
         await menu.getByText(email, { exact: true }).waitFor();
@@ -197,7 +197,7 @@ async function run() {
         ["room", "email"].includes(mode) &&
         (await p.getByText(/^Not included in your .+ plan$/i).isVisible())
       ) {
-        if (imagesOnly && prod && role === "business")
+        if (imagesOnly && role === "business")
           throw Error("Business capture unexpectedly gated");
         report(mode, "EXPECTED ENTITLEMENT BLOCK");
         continue;
