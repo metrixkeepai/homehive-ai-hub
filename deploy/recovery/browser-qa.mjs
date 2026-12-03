@@ -197,8 +197,7 @@ async function run() {
         ["room", "email"].includes(mode) &&
         (await p.getByText(/^Not included in your .+ plan$/i).isVisible())
       ) {
-        if (imagesOnly && role === "business")
-          throw Error("Business capture unexpectedly gated");
+        if (imagesOnly && role === "business") throw Error("Business capture unexpectedly gated");
         report(mode, "EXPECTED ENTITLEMENT BLOCK");
         continue;
       }
