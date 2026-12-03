@@ -40,6 +40,7 @@ import { Route as SuperAdminAuditRouteImport } from './routes/super-admin.audit'
 import { Route as SuperAdminBillingRouteImport } from './routes/super-admin.billing'
 import { Route as SuperAdminFlagsRouteImport } from './routes/super-admin.flags'
 import { Route as SuperAdminHealthRouteImport } from './routes/super-admin.health'
+import { Route as SuperAdminHelpRouteImport } from './routes/super-admin.help'
 import { Route as SuperAdminInfrastructureRouteImport } from './routes/super-admin.infrastructure'
 import { Route as SuperAdminIntegrationsRouteImport } from './routes/super-admin.integrations'
 import { Route as SuperAdminPaymentsRouteImport } from './routes/super-admin.payments'
@@ -51,7 +52,9 @@ import { Route as UseCasesIndexRouteImport } from './routes/use-cases.index'
 import { Route as UseCasesSlugRouteImport } from './routes/use-cases.$slug'
 import { Route as AuthenticatedAppIndexRouteImport } from './routes/_authenticated/app.index'
 import { Route as AuthenticatedAppCalendarRouteImport } from './routes/_authenticated/app.calendar'
+import { Route as AuthenticatedAppHelpRouteImport } from './routes/_authenticated/app.help'
 import { Route as AuthenticatedAppPlansRouteImport } from './routes/_authenticated/app.plans'
+import { Route as AuthenticatedAppSecurityRouteImport } from './routes/_authenticated/app.security'
 import { Route as ApiInternalConnectorTickRouteImport } from './routes/api/internal/connector-tick'
 import { Route as SuperAdminBillingIndexRouteImport } from './routes/super-admin.billing.index'
 import { Route as SuperAdminBillingKindRouteImport } from './routes/super-admin.billing.$kind'
@@ -222,6 +225,11 @@ const SuperAdminHealthRoute = SuperAdminHealthRouteImport.update({
   path: '/health',
   getParentRoute: () => SuperAdminRoute,
 } as any)
+const SuperAdminHelpRoute = SuperAdminHelpRouteImport.update({
+  id: '/help',
+  path: '/help',
+  getParentRoute: () => SuperAdminRoute,
+} as any)
 const SuperAdminInfrastructureRoute =
   SuperAdminInfrastructureRouteImport.update({
     id: '/infrastructure',
@@ -279,11 +287,22 @@ const AuthenticatedAppCalendarRoute =
     path: '/calendar',
     getParentRoute: () => AuthenticatedAppRoute,
   } as any)
+const AuthenticatedAppHelpRoute = AuthenticatedAppHelpRouteImport.update({
+  id: '/help',
+  path: '/help',
+  getParentRoute: () => AuthenticatedAppRoute,
+} as any)
 const AuthenticatedAppPlansRoute = AuthenticatedAppPlansRouteImport.update({
   id: '/plans',
   path: '/plans',
   getParentRoute: () => AuthenticatedAppRoute,
 } as any)
+const AuthenticatedAppSecurityRoute =
+  AuthenticatedAppSecurityRouteImport.update({
+    id: '/security',
+    path: '/security',
+    getParentRoute: () => AuthenticatedAppRoute,
+  } as any)
 const ApiInternalConnectorTickRoute =
   ApiInternalConnectorTickRouteImport.update({
     id: '/api/internal/connector-tick',
@@ -394,6 +413,7 @@ export interface FileRoutesByFullPath {
   '/super-admin/billing': typeof SuperAdminBillingRouteWithChildren
   '/super-admin/flags': typeof SuperAdminFlagsRoute
   '/super-admin/health': typeof SuperAdminHealthRoute
+  '/super-admin/help': typeof SuperAdminHelpRoute
   '/super-admin/infrastructure': typeof SuperAdminInfrastructureRoute
   '/super-admin/integrations': typeof SuperAdminIntegrationsRoute
   '/super-admin/payments': typeof SuperAdminPaymentsRoute
@@ -406,7 +426,9 @@ export interface FileRoutesByFullPath {
   '/super-admin/': typeof SuperAdminIndexRoute
   '/use-cases/': typeof UseCasesIndexRoute
   '/app/calendar': typeof AuthenticatedAppCalendarRoute
+  '/app/help': typeof AuthenticatedAppHelpRoute
   '/app/plans': typeof AuthenticatedAppPlansRoute
+  '/app/security': typeof AuthenticatedAppSecurityRoute
   '/api/internal/connector-tick': typeof ApiInternalConnectorTickRoute
   '/super-admin/billing/$kind': typeof SuperAdminBillingKindRoute
   '/super-admin/plans/$key': typeof SuperAdminPlansKeyRoute
@@ -450,6 +472,7 @@ export interface FileRoutesByTo {
   '/super-admin/audit': typeof SuperAdminAuditRoute
   '/super-admin/flags': typeof SuperAdminFlagsRoute
   '/super-admin/health': typeof SuperAdminHealthRoute
+  '/super-admin/help': typeof SuperAdminHelpRoute
   '/super-admin/infrastructure': typeof SuperAdminInfrastructureRoute
   '/super-admin/integrations': typeof SuperAdminIntegrationsRoute
   '/super-admin/payments': typeof SuperAdminPaymentsRoute
@@ -462,7 +485,9 @@ export interface FileRoutesByTo {
   '/super-admin': typeof SuperAdminIndexRoute
   '/use-cases': typeof UseCasesIndexRoute
   '/app/calendar': typeof AuthenticatedAppCalendarRoute
+  '/app/help': typeof AuthenticatedAppHelpRoute
   '/app/plans': typeof AuthenticatedAppPlansRoute
+  '/app/security': typeof AuthenticatedAppSecurityRoute
   '/api/internal/connector-tick': typeof ApiInternalConnectorTickRoute
   '/super-admin/billing/$kind': typeof SuperAdminBillingKindRoute
   '/super-admin/plans/$key': typeof SuperAdminPlansKeyRoute
@@ -511,6 +536,7 @@ export interface FileRoutesById {
   '/super-admin/billing': typeof SuperAdminBillingRouteWithChildren
   '/super-admin/flags': typeof SuperAdminFlagsRoute
   '/super-admin/health': typeof SuperAdminHealthRoute
+  '/super-admin/help': typeof SuperAdminHelpRoute
   '/super-admin/infrastructure': typeof SuperAdminInfrastructureRoute
   '/super-admin/integrations': typeof SuperAdminIntegrationsRoute
   '/super-admin/payments': typeof SuperAdminPaymentsRoute
@@ -523,7 +549,9 @@ export interface FileRoutesById {
   '/super-admin/': typeof SuperAdminIndexRoute
   '/use-cases/': typeof UseCasesIndexRoute
   '/_authenticated/app/calendar': typeof AuthenticatedAppCalendarRoute
+  '/_authenticated/app/help': typeof AuthenticatedAppHelpRoute
   '/_authenticated/app/plans': typeof AuthenticatedAppPlansRoute
+  '/_authenticated/app/security': typeof AuthenticatedAppSecurityRoute
   '/api/internal/connector-tick': typeof ApiInternalConnectorTickRoute
   '/super-admin/billing/$kind': typeof SuperAdminBillingKindRoute
   '/super-admin/plans/$key': typeof SuperAdminPlansKeyRoute
@@ -572,6 +600,7 @@ export interface FileRouteTypes {
     | '/super-admin/billing'
     | '/super-admin/flags'
     | '/super-admin/health'
+    | '/super-admin/help'
     | '/super-admin/infrastructure'
     | '/super-admin/integrations'
     | '/super-admin/payments'
@@ -584,7 +613,9 @@ export interface FileRouteTypes {
     | '/super-admin/'
     | '/use-cases/'
     | '/app/calendar'
+    | '/app/help'
     | '/app/plans'
+    | '/app/security'
     | '/api/internal/connector-tick'
     | '/super-admin/billing/$kind'
     | '/super-admin/plans/$key'
@@ -628,6 +659,7 @@ export interface FileRouteTypes {
     | '/super-admin/audit'
     | '/super-admin/flags'
     | '/super-admin/health'
+    | '/super-admin/help'
     | '/super-admin/infrastructure'
     | '/super-admin/integrations'
     | '/super-admin/payments'
@@ -640,7 +672,9 @@ export interface FileRouteTypes {
     | '/super-admin'
     | '/use-cases'
     | '/app/calendar'
+    | '/app/help'
     | '/app/plans'
+    | '/app/security'
     | '/api/internal/connector-tick'
     | '/super-admin/billing/$kind'
     | '/super-admin/plans/$key'
@@ -688,6 +722,7 @@ export interface FileRouteTypes {
     | '/super-admin/billing'
     | '/super-admin/flags'
     | '/super-admin/health'
+    | '/super-admin/help'
     | '/super-admin/infrastructure'
     | '/super-admin/integrations'
     | '/super-admin/payments'
@@ -700,7 +735,9 @@ export interface FileRouteTypes {
     | '/super-admin/'
     | '/use-cases/'
     | '/_authenticated/app/calendar'
+    | '/_authenticated/app/help'
     | '/_authenticated/app/plans'
+    | '/_authenticated/app/security'
     | '/api/internal/connector-tick'
     | '/super-admin/billing/$kind'
     | '/super-admin/plans/$key'
@@ -971,6 +1008,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof SuperAdminHealthRouteImport
       parentRoute: typeof SuperAdminRoute
     }
+    '/super-admin/help': {
+      id: '/super-admin/help'
+      path: '/help'
+      fullPath: '/super-admin/help'
+      preLoaderRoute: typeof SuperAdminHelpRouteImport
+      parentRoute: typeof SuperAdminRoute
+    }
     '/super-admin/infrastructure': {
       id: '/super-admin/infrastructure'
       path: '/infrastructure'
@@ -1048,11 +1092,25 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedAppCalendarRouteImport
       parentRoute: typeof AuthenticatedAppRoute
     }
+    '/_authenticated/app/help': {
+      id: '/_authenticated/app/help'
+      path: '/help'
+      fullPath: '/app/help'
+      preLoaderRoute: typeof AuthenticatedAppHelpRouteImport
+      parentRoute: typeof AuthenticatedAppRoute
+    }
     '/_authenticated/app/plans': {
       id: '/_authenticated/app/plans'
       path: '/plans'
       fullPath: '/app/plans'
       preLoaderRoute: typeof AuthenticatedAppPlansRouteImport
+      parentRoute: typeof AuthenticatedAppRoute
+    }
+    '/_authenticated/app/security': {
+      id: '/_authenticated/app/security'
+      path: '/security'
+      fullPath: '/app/security'
+      preLoaderRoute: typeof AuthenticatedAppSecurityRouteImport
       parentRoute: typeof AuthenticatedAppRoute
     }
     '/api/internal/connector-tick': {
@@ -1165,7 +1223,9 @@ declare module '@tanstack/react-router' {
 
 interface AuthenticatedAppRouteChildren {
   AuthenticatedAppCalendarRoute: typeof AuthenticatedAppCalendarRoute
+  AuthenticatedAppHelpRoute: typeof AuthenticatedAppHelpRoute
   AuthenticatedAppPlansRoute: typeof AuthenticatedAppPlansRoute
+  AuthenticatedAppSecurityRoute: typeof AuthenticatedAppSecurityRoute
   AuthenticatedAppIndexRoute: typeof AuthenticatedAppIndexRoute
   AuthenticatedAppSectionIdRoute: typeof AuthenticatedAppSectionIdRoute
   AuthenticatedAppSectionIndexRoute: typeof AuthenticatedAppSectionIndexRoute
@@ -1173,7 +1233,9 @@ interface AuthenticatedAppRouteChildren {
 
 const AuthenticatedAppRouteChildren: AuthenticatedAppRouteChildren = {
   AuthenticatedAppCalendarRoute: AuthenticatedAppCalendarRoute,
+  AuthenticatedAppHelpRoute: AuthenticatedAppHelpRoute,
   AuthenticatedAppPlansRoute: AuthenticatedAppPlansRoute,
+  AuthenticatedAppSecurityRoute: AuthenticatedAppSecurityRoute,
   AuthenticatedAppIndexRoute: AuthenticatedAppIndexRoute,
   AuthenticatedAppSectionIdRoute: AuthenticatedAppSectionIdRoute,
   AuthenticatedAppSectionIndexRoute: AuthenticatedAppSectionIndexRoute,
@@ -1213,6 +1275,7 @@ interface SuperAdminRouteChildren {
   SuperAdminBillingRoute: typeof SuperAdminBillingRouteWithChildren
   SuperAdminFlagsRoute: typeof SuperAdminFlagsRoute
   SuperAdminHealthRoute: typeof SuperAdminHealthRoute
+  SuperAdminHelpRoute: typeof SuperAdminHelpRoute
   SuperAdminInfrastructureRoute: typeof SuperAdminInfrastructureRoute
   SuperAdminIntegrationsRoute: typeof SuperAdminIntegrationsRoute
   SuperAdminPaymentsRoute: typeof SuperAdminPaymentsRoute
@@ -1236,6 +1299,7 @@ const SuperAdminRouteChildren: SuperAdminRouteChildren = {
   SuperAdminBillingRoute: SuperAdminBillingRouteWithChildren,
   SuperAdminFlagsRoute: SuperAdminFlagsRoute,
   SuperAdminHealthRoute: SuperAdminHealthRoute,
+  SuperAdminHelpRoute: SuperAdminHelpRoute,
   SuperAdminInfrastructureRoute: SuperAdminInfrastructureRoute,
   SuperAdminIntegrationsRoute: SuperAdminIntegrationsRoute,
   SuperAdminPaymentsRoute: SuperAdminPaymentsRoute,

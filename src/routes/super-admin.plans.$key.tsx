@@ -95,6 +95,20 @@ function PlanDetail() {
       save({
         data: {
           ...f,
+          // A published version can inherit catalogue defaults. Editing a single limit
+          // must not turn unrelated inherited defaults into published overrides.
+          entitlements: Object.fromEntries(
+            Object.entries(f.entitlements).filter(([key, value]) => {
+              if (!editable?.entitlements || key in jsonObject(editable.entitlements)) return true;
+              const inherited = defaultEntitlements(f.plan_key, f.audience)[key];
+              return (
+                !inherited ||
+                inherited.on !== value.on ||
+                inherited.limit !== value.limit ||
+                inherited.unit !== value.unit
+              );
+            }),
+          ),
           benefits: f.benefits
             .split("\n")
             .map((b) => b.trim())

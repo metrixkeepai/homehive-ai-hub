@@ -1289,3 +1289,50 @@ test("temporary credentials rotate only for the provisioned account and retire a
     null,
   );
 });
+
+test("Help CMS restricts editing and customer reads by publication and audience", async () => {
+  const {
+    rows: [category],
+  } = await asUser(
+    b,
+    "insert into help_categories(name,slug,published) values('Help QA','help-qa',true) returning id",
+  );
+  const {
+    rows: [article],
+  } = await asUser(
+    b,
+    "insert into help_articles(category_id,title,slug,summary,body,audience,published) values($1,'Guide','guide-qa','Summary','Body','business',false) returning id,updated_by",
+    [category.id],
+  );
+  assert.equal(article.updated_by, b);
+  const read = () => asUser(a, "select title from help_articles where id=$1", [article.id]);
+  assert.equal((await read()).rows.length, 0);
+  await assert.rejects(
+    asUser(a, "insert into help_categories(name,slug) values('Forbidden','forbidden-qa')"),
+    /row-level security/,
+  );
+  assert.equal(
+    (
+      await asUser(a, "update help_articles set published=true where id=$1 returning id", [
+        article.id,
+      ])
+    ).rows.length,
+    0,
+  );
+  await db.query("update profiles set account_type='business' where id=$1", [a]);
+  await asUser(b, "update help_articles set title='Updated',published=true where id=$1", [
+    article.id,
+  ]);
+  assert.equal((await read()).rows[0].title, "Updated");
+  await asUser(b, "update help_articles set audience='individual' where id=$1", [article.id]);
+  assert.equal((await read()).rows.length, 0);
+  await asUser(b, "update help_articles set audience='all' where id=$1", [article.id]);
+  await asUser(b, "update help_categories set published=false where id=$1", [category.id]);
+  assert.equal((await read()).rows.length, 0);
+  await assert.rejects(
+    asUser(b, "delete from help_categories where id=$1", [category.id]),
+    /foreign key/,
+  );
+  await asUser(b, "delete from help_articles where id=$1", [article.id]);
+  await asUser(b, "delete from help_categories where id=$1", [category.id]);
+});

@@ -1,5 +1,36 @@
 export type Json = string | number | boolean | null | { [key: string]: Json | undefined } | Json[];
 
+type HelpTable<T extends object> = {
+  Row: T;
+  Insert: Partial<T>;
+  Update: Partial<T>;
+  Relationships: [];
+};
+export type HelpCategory = {
+  id: string;
+  name: string;
+  slug: string;
+  description: string;
+  sort_order: number;
+  published: boolean;
+  created_at: string;
+  updated_at: string;
+};
+export type HelpArticle = {
+  id: string;
+  category_id: string;
+  title: string;
+  slug: string;
+  summary: string;
+  body: string;
+  audience: "all" | "individual" | "business";
+  published: boolean;
+  sort_order: number;
+  created_at: string;
+  updated_at: string;
+  updated_by: string | null;
+};
+
 export type Database = {
   // Allows to automatically instantiate createClient with right options
   // instead of createClient<Database, { PostgrestVersion: 'XX' }>(URL, KEY)
@@ -8,6 +39,8 @@ export type Database = {
   };
   public: {
     Tables: {
+      help_categories: HelpTable<HelpCategory>;
+      help_articles: HelpTable<HelpArticle>;
       admin_audit_log: {
         Row: {
           action: string;
