@@ -18,6 +18,10 @@ on:
         type: choice
         required: true
         options: [staging, production]
+      preview_run:
+        type: string
+        description: Optional protected staging preview run-attempt number
+        required: false
       business_only:
         type: boolean
         default: false
@@ -85,6 +89,7 @@ jobs:
       - name: Complete customer workflows and reopen saved records
         env:
           APP_ENV: ${{ inputs.target }}
+          QA_PREVIEW_RUN: ${{ inputs.preview_run }}
           QA_IMAGES_ONLY: ${{ inputs.images_only }}
           QA_REOPEN_IDS: ${{ inputs.reopen_ids }}
           QA_ROLE: ${{ matrix.role }}
