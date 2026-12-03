@@ -99,14 +99,15 @@ async function run() {
     }
     return;
   }
+  const imagesOnly = process.env.QA_IMAGES_ONLY === "true";
   if (prod && role === "business") {
     await page.goto(origin + "/app/billing");
     const meter = await page.getByText(/^Account AI captures/).innerText();
     const match = meter.match(/(\d+) \/ (\d+|Unlimited)/);
     assert.ok(match, "Internal QA capture meter unavailable");
-    if (match[2] !== "Unlimited" && Number(match[2]) - Number(match[1]) < 10) {
+    if (match[2] !== "Unlimited" && Number(match[2]) - Number(match[1]) < (imagesOnly ? 2 : 10)) {
       report("business suite", "QA ENVIRONMENT / ALLOWANCE LIMIT");
-      throw new Error("Internal QA account needs ten available captures before a full run");
+      throw new Error("Internal QA account needs sufficient available captures for this run");
     }
   }
   const state = await page.context().storageState();
@@ -120,6 +121,7 @@ async function run() {
     room: "Scan room",
     email: "Import email",
   })) {
+    if (imagesOnly && !["photo", "room"].includes(mode)) continue;
     const speech = mode === "en" || mode === "ml";
     if (mode === "ml" && !process.env.QA_HUMAN_AUDIO_PATH) {
       report(mode, "QA ENVIRONMENT / FIXTURE UNAVAILABLE");
@@ -137,11 +139,12 @@ async function run() {
     });
     let phase = "allowance";
     try {
-      const p = await client.newPage({
+      const context = await client.newContext({
         storageState: state,
         permissions: speech ? ["microphone"] : [],
         timezoneId: "Europe/London",
       });
+      const p = await context.newPage();
       await p.goto(origin + "/app/billing");
       const usage = await p.getByText(/^Account AI captures/).innerText();
       const quota = usage.match(/(\d+) \/ (\d+|Unlimited)/);
