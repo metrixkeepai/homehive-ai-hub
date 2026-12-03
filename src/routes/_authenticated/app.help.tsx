@@ -1,6 +1,7 @@
 import { createFileRoute, Link, useRouteContext } from "@tanstack/react-router";
 import { useState } from "react";
 import { Input } from "@/components/ui/input";
+import { useStore } from "@/components/hv/store";
 import { useHelp } from "@/lib/help";
 export const Route = createFileRoute("/_authenticated/app/help")({
   validateSearch: (s: Record<string, unknown>): { article?: string } =>
@@ -10,8 +11,13 @@ export const Route = createFileRoute("/_authenticated/app/help")({
 });
 function Help() {
   const { user } = useRouteContext({ from: "/_authenticated" });
+  const { current } = useStore();
   const { article } = Route.useSearch(),
-    { data, isPending, isError } = useHelp(false, user.id),
+    { data, isPending, isError } = useHelp(
+      false,
+      user.id,
+      current.type === "individual" ? "individual" : "business",
+    ),
     [search, setSearch] = useState("");
   const categories = data?.categories ?? [],
     articles = (data?.articles ?? []).filter((a) => categories.some((c) => c.id === a.category_id));
