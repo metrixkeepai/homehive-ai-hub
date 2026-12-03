@@ -38,8 +38,13 @@ const uuid = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 async function reopenAsset(page, id, mode) {
   assert.ok(uuid.test(id));
   await page.goto(origin + "/app/assets/" + id);
-  const field = page.locator("dl div").filter({ has: page.getByText("Captured via", { exact: true }) });
-  await field.locator("dd").filter({ hasText: new RegExp("^" + mode + "$") }).waitFor();
+  const field = page
+    .locator("dl div")
+    .filter({ has: page.getByText("Captured via", { exact: true }) });
+  await field
+    .locator("dd")
+    .filter({ hasText: new RegExp("^" + mode + "$") })
+    .waitFor();
   assert.equal(new URL(page.url()).pathname, "/app/assets/" + id);
   assert.ok((await page.locator("h1").last().innerText()).trim());
 }
@@ -49,7 +54,8 @@ async function run() {
     report("sign-in", "QA CREDENTIAL UNAVAILABLE");
     throw new Error("Protected " + target + " " + role + " QA credential unavailable");
   }
-  if (!process.env.QA_REOPEN_IDS) execFileSync("python3", ["scripts/ai-benchmark-fixtures.py", dir, ref]);
+  if (!process.env.QA_REOPEN_IDS)
+    execFileSync("python3", ["scripts/ai-benchmark-fixtures.py", dir, ref]);
   browser = await chromium.launch();
   const page = await browser.newPage();
   await page.goto(origin + "/auth");
@@ -229,8 +235,11 @@ async function run() {
       const expected = Number((await save.innerText()).match(/Save (\d+)/)?.[1]);
       if (imageCapture) {
         p.on("response", (response) => {
-          if (response.request().method() === "POST" && response.ok() &&
-              new URL(response.url()).pathname === "/rest/v1/home_items") {
+          if (
+            response.request().method() === "POST" &&
+            response.ok() &&
+            new URL(response.url()).pathname === "/rest/v1/home_items"
+          ) {
             inserted.push(response.json());
           }
         });
