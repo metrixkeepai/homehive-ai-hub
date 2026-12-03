@@ -93,6 +93,14 @@ jobs:
           name: capture-browser-${{ inputs.target }}-${{ matrix.role }}
           path: browser-*.json
           if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        if: inputs.images_only && inputs.target == 'production' && !cancelled()
+        with:
+          name: customer-pages-${{ matrix.role }}
+          path: |
+            *-profile.png
+            *-security.png
+          if-no-files-found: warn
       - name: Remove private runner audio
         if: always()
         run: rm -rf -- "$RUNNER_TEMP/matrixkeep-qa-audio"

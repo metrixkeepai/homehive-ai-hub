@@ -100,6 +100,28 @@ async function run() {
     return;
   }
   const imagesOnly = process.env.QA_IMAGES_ONLY === "true";
+  if (prod && imagesOnly) {
+    await page.goto(origin + "/app/security");
+    await page.getByText(email, { exact: true }).last().waitFor();
+    const menu = page.getByRole("button", { name: "Account menu" });
+    await menu.click();
+    const popup = page.getByRole("menu");
+    await popup.getByText(email, { exact: true }).waitFor();
+    await popup.getByText(role === "business" ? /· business/i : /Household · Individual/).waitFor();
+    await popup.getByRole("menuitem", { name: "Security", exact: true }).waitFor();
+    assert.equal(await popup.getByRole("menuitem", { name: "Privacy", exact: true }).count(), 0);
+    const mask = [page.getByText(email, { exact: true }), popup.locator("p").first()];
+    await page.screenshot({ path: role + "-profile.png", mask, animations: "disabled" });
+    await page.keyboard.press("Escape");
+    await popup.waitFor({ state: "detached" });
+    await page.screenshot({
+      path: role + "-security.png",
+      mask: [page.getByText(email, { exact: true })],
+      animations: "disabled",
+    });
+    await page.goto(origin + (role === "business" ? "/app/team" : "/app/family"));
+    await page.getByRole("button", { name: "Invite member" }).waitFor();
+  }
   if (prod && role === "business") {
     await page.goto(origin + "/app/billing");
     const meter = await page.getByText(/^Account AI captures/).innerText();
