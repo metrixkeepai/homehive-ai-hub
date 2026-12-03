@@ -10,12 +10,22 @@ on:
         required: false
       CAPTURE_QA_BUSINESS_PASSWORD:
         required: false
+      CAPTURE_QA_INTERNAL_BUSINESS_PASSWORD:
+        required: false
   workflow_dispatch:
     inputs:
       target:
         type: choice
         required: true
         options: [staging, production]
+      images_only:
+        type: boolean
+        default: false
+        description: Run only Take photo and Scan room
+      disposable_password_qa:
+        type: boolean
+        default: false
+        description: Also verify password replacement on newly created production QA identities
       reopen_ids:
         description: Optional QA asset UUIDs grouped by capture mode for a read-only Business reopen
         type: string
@@ -71,6 +81,7 @@ jobs:
       - name: Complete customer workflows and reopen saved records
         env:
           APP_ENV: ${{ inputs.target }}
+          QA_IMAGES_ONLY: ${{ inputs.images_only }}
           QA_REOPEN_IDS: ${{ inputs.reopen_ids }}
           QA_ROLE: ${{ matrix.role }}
           QA_PASSWORD: ${{ secrets[inputs.target == 'production' && matrix.role == 'business' && 'CAPTURE_QA_INTERNAL_BUSINESS_PASSWORD' || format('CAPTURE_QA_{0}_PASSWORD', matrix.role == 'business' && 'BUSINESS' || 'INDIVIDUAL')] }}
@@ -82,6 +93,27 @@ jobs:
           name: capture-browser-${{ inputs.target }}-${{ matrix.role }}
           path: browser-*.json
           if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        if: inputs.images_only && inputs.target == 'production' && !cancelled()
+        with:
+          name: customer-pages-${{ matrix.role }}
+          path: |
+            *-profile.png
+            *-security.png
+          if-no-files-found: warn
       - name: Remove private runner audio
         if: always()
         run: rm -rf -- "$RUNNER_TEMP/matrixkeep-qa-audio"
+
+  password:
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.target == 'production' && inputs.disposable_password_qa
+    runs-on: ubuntu-latest
+    environment: production
+    timeout-minutes: 17
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: '1.4.3'
+      - run: bun install --frozen-lockfile --ignore-scripts && bun x playwright install --with-deps chromium
+      - run: node deploy/recovery/disposable-security-qa.mjs
