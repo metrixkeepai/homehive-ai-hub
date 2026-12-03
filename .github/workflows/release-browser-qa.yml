@@ -16,6 +16,10 @@ on:
         type: choice
         required: true
         options: [staging, production]
+      reopen_ids:
+        description: Optional QA asset UUIDs grouped by capture mode for a read-only Business reopen
+        type: string
+        required: false
 permissions:
   contents: read
   id-token: write
@@ -27,7 +31,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        role: [individual, business]
+        role: ${{ fromJSON(inputs.reopen_ids && '["business"]' || '["individual","business"]') }}
     concurrency: capture-acceptance-${{ inputs.target }}-${{ matrix.role }}
     steps:
       - uses: actions/checkout@v4
@@ -67,6 +71,7 @@ jobs:
       - name: Complete customer workflows and reopen saved records
         env:
           APP_ENV: ${{ inputs.target }}
+          QA_REOPEN_IDS: ${{ inputs.reopen_ids }}
           QA_ROLE: ${{ matrix.role }}
           QA_PASSWORD: ${{ secrets[inputs.target == 'production' && matrix.role == 'business' && 'CAPTURE_QA_INTERNAL_BUSINESS_PASSWORD' || format('CAPTURE_QA_{0}_PASSWORD', matrix.role == 'business' && 'BUSINESS' || 'INDIVIDUAL')] }}
           QA_HUMAN_AUDIO_PATH: ${{ steps.fixture.outputs.wav }}
