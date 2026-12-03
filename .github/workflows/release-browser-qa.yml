@@ -18,6 +18,10 @@ on:
         type: choice
         required: true
         options: [staging, production]
+      business_only:
+        type: boolean
+        default: false
+        description: Test the designated Business QA account only
       images_only:
         type: boolean
         default: false
@@ -41,7 +45,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        role: ${{ fromJSON(inputs.reopen_ids && '["business"]' || '["individual","business"]') }}
+        role: ${{ fromJSON((inputs.reopen_ids || inputs.business_only) && '["business"]' || '["individual","business"]') }}
     concurrency: capture-acceptance-${{ inputs.target }}-${{ matrix.role }}
     steps:
       - uses: actions/checkout@v4

@@ -173,6 +173,14 @@ async function run() {
       assert.ok(quota);
       const remaining = quota[2] === "Unlimited" ? Infinity : Number(quota[2]) - Number(quota[1]);
       await p.goto(origin + "/app");
+      if (prod && role === "business") {
+        await p.getByRole("button", { name: "Account menu" }).click();
+        const menu = p.getByRole("menu");
+        await menu.getByText(email, { exact: true }).waitFor();
+        await menu.getByText(/· business/i).waitFor();
+        await p.keyboard.press("Escape");
+        await menu.waitFor({ state: "detached" });
+      }
       await p
         .getByRole("button", { name: "Add anything", exact: true })
         .filter({ visible: true })
@@ -183,6 +191,8 @@ async function run() {
         ["room", "email"].includes(mode) &&
         (await p.getByText(/^Not included in your .+ plan$/i).isVisible())
       ) {
+        if (imagesOnly && prod && role === "business")
+          throw Error("Business capture unexpectedly gated");
         report(mode, "EXPECTED ENTITLEMENT BLOCK");
         continue;
       }
@@ -257,15 +267,16 @@ async function run() {
       phase = "save";
       const imageCapture = mode === "room" || mode === "photo";
       const inserted = [];
+      const writeStatus = [];
       const expected = Number((await save.innerText()).match(/Save (\d+)/)?.[1]);
       if (imageCapture) {
         p.on("response", (response) => {
           if (
             response.request().method() === "POST" &&
-            response.ok() &&
             new URL(response.url()).pathname === "/rest/v1/home_items"
           ) {
-            inserted.push(response.json());
+            writeStatus.push(response.status());
+            if (response.ok()) inserted.push(response.json());
           }
         });
       }
@@ -312,6 +323,20 @@ async function run() {
           await new Promise((resolve) => setTimeout(resolve, 200));
         }
         const rows = (await Promise.all(inserted)).flat();
+        console.log(
+          mode,
+          "reviewed",
+          expected,
+          "written",
+          rows.length,
+          "HTTP",
+          writeStatus.join(","),
+        );
+        if (rows.length !== expected) {
+          const limit = await p.getByRole("heading", { name: /reached your .* limit/i }).count();
+          const partial = await p.getByText(/record\(s\) couldn't be saved/).count();
+          console.log(mode, "limit dialog", limit, "partial save notice", partial);
+        }
         assert.ok(expected > 0 && rows.length === expected);
         assert.equal(new Set(rows.map((row) => row.id)).size, expected);
         phase = "reopen";
