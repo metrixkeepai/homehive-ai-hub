@@ -1,0 +1,22 @@
+name: Public production health verification
+on:
+  push:
+    branches: [qa/production-health-47015975957]
+permissions: {}
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check production live and ready three times
+        shell: bash
+        run: |
+          set -euo pipefail
+          for pass in 1 2 3; do
+            for name in live ready; do
+              status=$(curl -sS --max-time 20 -H 'Cache-Control: no-cache' -o probe.json -w '%{http_code}' "https://matrixkeep.com/health/$name")
+              echo "Probe $pass $name HTTP $status"
+              test "$status" = 200
+              jq -e '.status=="ok"' probe.json
+            done
+            sleep 2
+          done
