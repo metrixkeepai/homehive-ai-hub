@@ -34,13 +34,22 @@ const report = (mode, status) => {
   }
   if (status !== "PASS" && status !== "EXPECTED ENTITLEMENT BLOCK") process.exitCode = 1;
 };
+const uuid = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
+async function reopenAsset(page, id, mode) {
+  assert.ok(uuid.test(id));
+  await page.goto(origin + "/app/assets/" + id);
+  const field = page.locator("dl div").filter({ has: page.getByText("Captured via", { exact: true }) });
+  await field.locator("dd").filter({ hasText: new RegExp("^" + mode + "$") }).waitFor();
+  assert.equal(new URL(page.url()).pathname, "/app/assets/" + id);
+  assert.ok((await page.locator("h1").last().innerText()).trim());
+}
 let browser;
-try {
+async function run() {
   if (!password) {
     report("sign-in", "QA CREDENTIAL UNAVAILABLE");
     throw new Error("Protected " + target + " " + role + " QA credential unavailable");
   }
-  execFileSync("python3", ["scripts/ai-benchmark-fixtures.py", dir, ref]);
+  if (!process.env.QA_REOPEN_IDS) execFileSync("python3", ["scripts/ai-benchmark-fixtures.py", dir, ref]);
   browser = await chromium.launch();
   const page = await browser.newPage();
   await page.goto(origin + "/auth");
@@ -72,6 +81,18 @@ try {
       ),
     email,
   );
+  if (process.env.QA_REOPEN_IDS) {
+    assert.ok(prod && role === "business");
+    const groups = JSON.parse(process.env.QA_REOPEN_IDS);
+    assert.deepEqual(Object.keys(groups).sort(), ["Scan room", "Take photo"]);
+    for (const [label, ids] of Object.entries(groups)) {
+      assert.ok(Array.isArray(ids) && ids.length > 0 && ids.length <= 30);
+      assert.equal(new Set(ids).size, ids.length);
+      for (const id of ids) await reopenAsset(page, id, label);
+      report(label + " reopen (" + ids.length + ")", "PASS");
+    }
+    return;
+  }
   if (prod && role === "business") {
     await page.goto(origin + "/app/billing");
     const meter = await page.getByText(/^Account AI captures/).innerText();
@@ -203,6 +224,17 @@ try {
           /Dyson\s*V15/i.test(review) && /Currys/i.test(review) && hasExactGbp(review, 599),
         );
       phase = "save";
+      const imageCapture = mode === "room" || mode === "photo";
+      const inserted = [];
+      const expected = Number((await save.innerText()).match(/Save (\d+)/)?.[1]);
+      if (imageCapture) {
+        p.on("response", (response) => {
+          if (response.request().method() === "POST" && response.ok() &&
+              new URL(response.url()).pathname === "/rest/v1/home_items") {
+            inserted.push(response.json());
+          }
+        });
+      }
       if (mode === "duplicate") {
         // Observe all requests made by the customer page across the cancel action.
         const writes = [];
@@ -238,6 +270,29 @@ try {
           else await d.dismiss();
         });
         await save.click();
+      }
+      if (imageCapture) {
+        phase = "persisted records";
+        const deadline = Date.now() + 100000;
+        while (inserted.length < expected && Date.now() < deadline) {
+          await new Promise((resolve) => setTimeout(resolve, 200));
+        }
+        const rows = (await Promise.all(inserted)).flat();
+        assert.ok(expected > 0 && rows.length === expected);
+        assert.equal(new Set(rows.map((row) => row.id)).size, expected);
+        phase = "reopen";
+        const reader = await p.context().newPage();
+        for (const row of rows) {
+          if (row.section === "assets") await reopenAsset(reader, row.id, label);
+          else {
+            assert.ok(uuid.test(row.id));
+            await reader.goto(origin + "/app/" + encodeURIComponent(row.section) + "/" + row.id);
+          }
+          await reader.getByRole("heading", { name: row.title, exact: true }).waitFor();
+        }
+        await reader.close();
+        report(mode, "PASS");
+        continue;
       }
       const result = p
         .locator("div.space-y-4")
@@ -296,6 +351,9 @@ try {
       await client.close();
     }
   }
+}
+try {
+  await run();
 } finally {
   await browser?.close();
   rmSync(dir, { recursive: true, force: true });
