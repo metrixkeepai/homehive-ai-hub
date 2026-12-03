@@ -22,6 +22,7 @@ function Security() {
   });
   const [busy, setBusy] = useState(false),
     [message, setMessage] = useState("");
+  const [visible, setVisible] = useState<Record<string, boolean>>({});
   const email = account.data?.email;
   async function change(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -61,6 +62,7 @@ function Security() {
         return;
       }
       form.reset();
+      setVisible({});
       setMessage("Your password has been changed.");
     } catch {
       setMessage("Could not reach the authentication service.");
@@ -112,10 +114,27 @@ function Security() {
               ["confirm", "Confirm new password", "new-password"],
             ] as const
           ).map(([name, label, autoComplete]) => (
-            <label key={name} className="block">
-              {label}
-              <Input type="password" name={name} autoComplete={autoComplete} required />
-            </label>
+            <div key={name}>
+              <label htmlFor={name}>{label}</label>
+              <div className="flex items-center gap-2">
+                <Input
+                  id={name}
+                  type={visible[name] ? "text" : "password"}
+                  name={name}
+                  autoComplete={autoComplete}
+                  required
+                />
+                <Button
+                  type="button"
+                  variant="outline"
+                  aria-controls={name}
+                  aria-label={`${visible[name] ? "Hide" : "Show"} ${label.toLowerCase()}`}
+                  onClick={() => setVisible((previous) => ({ ...previous, [name]: !previous[name] }))}
+                >
+                  {visible[name] ? "Hide" : "Show"}
+                </Button>
+              </div>
+            </div>
           ))}
           <Button disabled={busy || !email}>Change password</Button>
         </form>
