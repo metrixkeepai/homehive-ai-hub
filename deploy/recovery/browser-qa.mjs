@@ -253,16 +253,32 @@ async function run() {
       phase = "review";
       await p.getByRole("button", { name: "Let the AI read it" }).click();
       const save = p.getByRole("button", { name: /Save \d+ record/ });
-      await save.waitFor({ timeout: 100000 });
+      // Distinguish an absent review from incomplete extraction; never print extracted content.
+      try {
+        await save.waitFor({ timeout: 100000 });
+      } catch {
+        if (["receipt", "duplicate"].includes(mode))
+          console.log(mode, "sanitized receipt review: no saveable review appeared");
+        throw Error("AI review did not become available");
+      }
       const review = await p
         .locator("input,dd,dt")
         .evaluateAll((els) => els.map((e) => e.value ?? e.textContent).join(" "));
-      if (["receipt", "document", "duplicate"].includes(mode))
-        assert.ok(
-          [new RegExp(ref, "i"), /elm appliances/i, /TWK7203/i, /2026-03-18/, /65/].every((x) =>
-            x.test(review),
-          ),
-        );
+      if (["receipt", "document", "duplicate"].includes(mode)) {
+        const checks = {
+          reference: new RegExp(ref, "i").test(review),
+          merchant: /elm appliances/i.test(review),
+          model: /TWK7203/i.test(review),
+          date: /2026-03-18/.test(review),
+          amount: /65/.test(review),
+        };
+        const missing = Object.entries(checks)
+          .filter(([, present]) => !present)
+          .map(([field]) => field);
+        if (missing.length)
+          console.log(mode, "sanitized missing receipt fields:", missing.join(", "));
+        assert.ok(missing.length === 0, "Expected receipt fixture fields were not all present");
+      }
       if (mode === "photo") assert.match(review, /television|\bTV\b/i);
       if (mode === "room") assert.match(review, /sofa|chair|table/i);
       if (mode === "ml")
