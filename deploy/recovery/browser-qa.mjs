@@ -5,6 +5,7 @@ import { execFileSync } from "node:child_process";
 import { mkdtempSync, writeFileSync, statSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { pathToFileURL } from "node:url";
 import { hasExactGbp } from "../../src/lib/speech-facts.ts";
 
 const target = process.env.APP_ENV;
@@ -139,6 +140,8 @@ async function run() {
     }
   }
   const state = await page.context().storageState();
+  let receiptAsset, receiptDocument;
+  const correctedReference = ref + "-REVIEWED";
   for (const [mode, label] of Object.entries({
     receipt: "Scan receipt",
     duplicate: "Scan receipt",
@@ -285,6 +288,16 @@ async function run() {
         assert.ok(
           /Dyson\s*V15/i.test(review) && /Currys/i.test(review) && hasExactGbp(review, 599),
         );
+      if (mode === "receipt") {
+        phase = "receipt field correction";
+        const documentCard = p.locator("div.rounded-2xl.border.p-4").filter({
+          has: p.locator('select option[value="documents"]:checked'),
+        });
+        const reference = documentCard.getByLabel("Reference", { exact: true });
+        assert.equal(await reference.inputValue(), ref);
+        await reference.fill(correctedReference);
+        assert.equal(await reference.inputValue(), correctedReference);
+      }
       phase = "save";
       const imageCapture = mode === "room" || mode === "photo";
       const inserted = [];
@@ -397,6 +410,11 @@ async function run() {
       for (const [url, title] of links) {
         await p.goto(origin + url);
         await p.getByText(title, { exact: true }).first().waitFor();
+        if (mode === "receipt" && url.startsWith("/app/documents/")) {
+          await p.getByText(correctedReference, { exact: true }).first().waitFor();
+          receiptDocument = url;
+        }
+        if (mode === "receipt" && url.startsWith("/app/assets/")) receiptAsset = url;
         if (mode === "ml") {
           const saved = await p.locator("main").innerText();
           const date = await p.evaluate(() =>
@@ -430,6 +448,75 @@ async function run() {
     } finally {
       await client.close();
     }
+  }
+  if (!imagesOnly && receiptAsset && receiptDocument) {
+    // Independent acceptance on the actual fictional receipt and its linked asset.
+    try {
+      await page.goto(origin + receiptAsset);
+      await page.getByRole("button", { name: "Download passport", exact: true }).click();
+      await page.getByRole("button", { name: /HTML Interactive web-ready/ }).click();
+      await page.getByRole("button", { name: "Generate HTML Passport" }).click();
+      await page.getByRole("heading", { name: "Your Digital Passport is ready" }).waitFor();
+      const downloadPromise = page.waitForEvent("download");
+      await page.getByRole("button", { name: "Download HTML", exact: true }).click();
+      const download = await downloadPromise;
+      assert.match(download.suggestedFilename(), /^matrixkeep-passport-.*\.html$/);
+      const path = join(dir, "qa-passport.html");
+      await download.saveAs(path);
+      const reader = await page.context().newPage();
+      try {
+        await reader.goto(pathToFileURL(path).href);
+        const body = await reader.locator("body").innerText();
+        assert.match(body, /TWK7203/i);
+        assert.ok(body.includes(correctedReference), "Linked fictional receipt must be included");
+      } finally {
+        await reader.close();
+      }
+      report("digital passport (HTML download and reopen)", "PASS");
+    } catch {
+      report("digital passport (HTML download and reopen)", "FAIL");
+    }
+    try {
+      const seraUsed = async () => {
+        await page.goto(origin + "/app/billing");
+        const meter = page.getByText("Sera questions", { exact: true }).first();
+        await meter.waitFor();
+        const match = (await meter.locator("..").innerText()).match(
+          /([0-9,]+)\s*\/\s*(?:[0-9,]+|Contracted)/,
+        );
+        assert.ok(match, "Sera usage meter unavailable");
+        return Number(match[1].replaceAll(",", ""));
+      };
+      const before = await seraUsed();
+      await page.goto(origin + receiptAsset);
+      await page.getByRole("button", { name: "Ask Sera", exact: true }).click();
+      await page
+        .getByPlaceholder("Where's the receipt for the TV?")
+        .fill(
+          "What model is the kettle associated with receipt reference " + correctedReference + "?",
+        );
+      await page.getByRole("button", { name: "Send", exact: true }).click();
+      const answer = page.locator("p.mr-8.bg-secondary").filter({ hasText: /TWK7203/i });
+      await answer.waitFor({ timeout: 100000 });
+      assert.match(await answer.innerText(), /TWK7203/i);
+      const cited = await answer
+        .locator("a")
+        .evaluateAll((links) => links.map((a) => a.getAttribute("href")));
+      assert.ok(
+        cited.includes(receiptAsset) || cited.includes(receiptDocument),
+        "Expected a citation to a QA record",
+      );
+      assert.equal(await seraUsed(), before + 1, "Sera question usage must be recorded");
+      report("sera (grounded answer and usage)", "PASS");
+    } catch {
+      report("sera (grounded answer and usage)", "FAIL");
+    }
+  } else if (!imagesOnly) {
+    report(
+      "digital passport (HTML download and reopen)",
+      "QA ENVIRONMENT / RECEIPT FIXTURE UNAVAILABLE",
+    );
+    report("sera (grounded answer and usage)", "QA ENVIRONMENT / RECEIPT FIXTURE UNAVAILABLE");
   }
 }
 try {

@@ -427,7 +427,14 @@ jobs:
         run: bash deploy/connector-bindings.sh
       - name: Read production serving identity and mail status
         if: inputs.acceptance != 'connector-parity' && inputs.acceptance != 'membership-outbox-readiness'
-        run: bash deploy/recovery/read-serving.sh
+        env:
+          AUDIT_REQUEST: ${{ inputs.acceptance }}
+        run: |
+          if [[ "$AUDIT_REQUEST" == current-inventory ]]; then
+            bash deploy/recovery/read-serving.sh current-inventory
+          else
+            bash deploy/recovery/read-serving.sh
+          fi
       - name: Verify production membership outbox key metadata
         if: inputs.acceptance == 'membership-outbox-readiness'
         run: |

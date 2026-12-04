@@ -384,15 +384,22 @@ export function AddAnything({
       setSummary(r.summary);
       // Server already normalises spoken dates + derives expiry/renewal; keep a client pass for safety.
       setRecs(
-        r.records.map((x) => ({
-          ...x,
-          fields: deriveContractDates(
+        r.records.map((x) => {
+          const fields = deriveContractDates(
             x.fields.map((f) => [f.label, f.value] as [string, string]),
             x.section === "warranties" ? "Expiry date" : "Renewal date",
             referenceDate,
-          ).map(([label, value]) => ({ label, value })),
-          keep: true,
-        })),
+          ).map(([label, value]) => ({ label, value }));
+          // An unreadable receipt reference remains blank, not fabricated. The
+          // customer can enter it from the original receipt during review.
+          if (
+            mode.key === "receipt" &&
+            x.section === "documents" &&
+            !fields.some((f) => f.label.trim().toLowerCase() === "reference")
+          )
+            fields.push({ label: "Reference", value: "" });
+          return { ...x, fields, keep: true };
+        }),
       );
       setStep("review");
     } catch {
@@ -451,7 +458,14 @@ export function AddAnything({
       ? doc.fields.filter((f) => SHARED.test(f.label.trim()) && f.value.trim())
       : [];
     for (const r of keep) {
-      const fields: [string, string][] = r.fields.map((f) => [f.label, f.value]);
+      const fields: [string, string][] = r.fields
+        .filter(
+          (f) =>
+            mode?.key !== "receipt" ||
+            f.label.trim().toLowerCase() !== "reference" ||
+            Boolean(f.value.trim()),
+        )
+        .map((f) => [f.label, f.value]);
       if (doc && r !== doc) {
         for (const f of shared)
           if (!fields.some(([k]) => k.toLowerCase() === f.label.toLowerCase()))
@@ -865,9 +879,14 @@ export function AddAnything({
                         <div key={f.label} className="flex gap-1">
                           <dt className="text-muted-foreground">{f.label}:</dt>
                           <dd className="min-w-0 font-medium">
-                            {review ? (
+                            {review || mode?.key === "receipt" ? (
                               <input
                                 aria-label={f.label}
+                                placeholder={
+                                  mode?.key === "receipt" && f.label === "Reference"
+                                    ? "As printed, if available"
+                                    : undefined
+                                }
                                 value={f.value}
                                 className="w-full rounded border bg-background px-1"
                                 onChange={(e) =>
