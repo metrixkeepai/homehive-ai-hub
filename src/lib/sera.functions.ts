@@ -1,5 +1,6 @@
 import { createServerFn } from "@tanstack/react-start";
 import { seraIntent } from "./sera-intent";
+import { explicitReceiptReference } from "./sera-reference";
 import { OperationFailure } from "./ai-operation-error";
 import { z } from "zod";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
@@ -24,16 +25,53 @@ export const askSera = createServerFn({ method: "POST" })
       const owner = await allowanceAccount(context.userId, data.ownerId, data.workspaceId ?? null);
       const question = data.messages.filter((m) => m.role === "user").at(-1)?.content ?? "";
       const intent = seraIntent(question);
-      const { data: found, error } = await (
-        context.supabase as import("@supabase/supabase-js").SupabaseClient
-      ).rpc("workspace_sera_retrieve", {
-        _owner: owner,
-        // Null means no workspace/property filter in Postgres; generated RPC args omit that nullable-input detail.
-        _workspace: (data.workspaceId ?? null) as string,
-        _property: (data.propertyId ?? null) as string,
-        _intent: intent,
-      });
-      if (error) throw new Error("Retrieval failed");
+      const db = context.supabase as import("@supabase/supabase-js").SupabaseClient;
+      const reference =
+        (intent.mode === "related" || intent.mode === "search") && !intent.source
+          ? explicitReceiptReference(question)
+          : null;
+      let found: unknown;
+      if (reference) {
+        // Exact receipt references are JSON values: PostgreSQL full-text parsing
+        // can split the same hyphenated identifier into different lexemes.
+        // Keep the caller's authenticated client and the exact workspace scope.
+        const labels = ["Reference", "Receipt number", "Invoice number", "Transaction ID"];
+        const matches = new Map<string, Record<string, unknown>>();
+        for (const label of labels) {
+          let query = db
+            .from("home_items")
+            .select("id,title,section,subtitle,fields")
+            .eq("user_id", owner)
+            .contains("fields", JSON.stringify([[label, reference]]));
+          query = data.workspaceId
+            ? query.eq("workspace_id", data.workspaceId)
+            : query.is("workspace_id", null);
+          if (data.propertyId)
+            query = query.or("id.eq." + data.propertyId + ",property_id.eq." + data.propertyId);
+          if (intent.section) query = query.eq("section", intent.section);
+          const { data: rows, error } = await query
+            .order("created_at", { ascending: false })
+            .limit(12);
+          if (error) throw new Error("Receipt lookup failed");
+          for (const row of rows ?? []) matches.set(row.id, { ...row, due: null });
+          if (matches.size >= 12) break;
+        }
+        found = {
+          total: matches.size,
+          sums: [],
+          groups: [],
+          rows: [...matches.values()].slice(0, 12),
+        };
+      } else {
+        const { data: retrieved, error } = await db.rpc("workspace_sera_retrieve", {
+          _owner: owner,
+          _workspace: (data.workspaceId ?? null) as string,
+          _property: (data.propertyId ?? null) as string,
+          _intent: intent,
+        });
+        if (error) throw new Error("Retrieval failed");
+        found = retrieved;
+      }
       const result = z
         .object({
           total: z.number(),

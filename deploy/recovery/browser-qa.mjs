@@ -451,21 +451,27 @@ async function run() {
   }
   if (!imagesOnly && receiptAsset && receiptDocument) {
     // Independent acceptance on the actual fictional receipt and its linked asset.
+    let passportPhase = "open fixture asset";
     try {
       await page.goto(origin + receiptAsset);
       await page.getByRole("button", { name: "Download passport", exact: true }).click();
-      await page.getByRole("button", { name: /HTML Interactive web-ready/ }).click();
+      passportPhase = "choose HTML format";
+      await page.getByRole("button", { name: "Select HTML format", exact: true }).click();
+      passportPhase = "generate passport";
       await page.getByRole("button", { name: "Generate HTML Passport" }).click();
       await page.getByRole("heading", { name: "Your Digital Passport is ready" }).waitFor();
+      passportPhase = "download passport";
       const downloadPromise = page.waitForEvent("download");
       await page.getByRole("button", { name: "Download HTML", exact: true }).click();
       const download = await downloadPromise;
       assert.match(download.suggestedFilename(), /^matrixkeep-passport-.*\.html$/);
       const path = join(dir, "qa-passport.html");
       await download.saveAs(path);
+      passportPhase = "open downloaded HTML";
       const reader = await page.context().newPage();
       try {
         await reader.goto(pathToFileURL(path).href);
+        passportPhase = "verify downloaded fixture fields";
         const body = await reader.locator("body").innerText();
         assert.match(body, /TWK7203/i);
         assert.ok(body.includes(correctedReference), "Linked fictional receipt must be included");
@@ -474,8 +480,10 @@ async function run() {
       }
       report("digital passport (HTML download and reopen)", "PASS");
     } catch {
+      console.log("Passport sanitized failure phase:", passportPhase);
       report("digital passport (HTML download and reopen)", "FAIL");
     }
+    let seraPhase = "read initial usage";
     try {
       const seraUsed = async () => {
         await page.goto(origin + "/app/billing");
@@ -488,6 +496,7 @@ async function run() {
         return Number(match[1].replaceAll(",", ""));
       };
       const before = await seraUsed();
+      seraPhase = "open assistant";
       await page.goto(origin + receiptAsset);
       await page.getByRole("button", { name: "Ask Sera", exact: true }).click();
       await page
@@ -496,6 +505,7 @@ async function run() {
           "What model is the kettle associated with receipt reference " + correctedReference + "?",
         );
       await page.getByRole("button", { name: "Send", exact: true }).click();
+      seraPhase = "grounded response";
       const answer = page.locator("p.mr-8.bg-secondary").filter({ hasText: /TWK7203/i });
       await answer.waitFor({ timeout: 100000 });
       assert.match(await answer.innerText(), /TWK7203/i);
@@ -506,9 +516,11 @@ async function run() {
         cited.includes(receiptAsset) || cited.includes(receiptDocument),
         "Expected a citation to a QA record",
       );
+      seraPhase = "verify usage increment";
       assert.equal(await seraUsed(), before + 1, "Sera question usage must be recorded");
       report("sera (grounded answer and usage)", "PASS");
     } catch {
+      console.log("Sera sanitized failure phase:", seraPhase);
       report("sera (grounded answer and usage)", "FAIL");
     }
   } else if (!imagesOnly) {
