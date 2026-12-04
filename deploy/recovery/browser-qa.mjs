@@ -468,15 +468,17 @@ async function run() {
       const path = join(dir, "qa-passport.html");
       await download.saveAs(path);
       passportPhase = "open downloaded HTML";
-      const reader = await page.context().newPage();
+      // Use an explicit isolated context: browser.newPage() owns its implicit context.
+      const readerContext = await browser.newContext();
       try {
+        const reader = await readerContext.newPage();
         await reader.goto(pathToFileURL(path).href);
         passportPhase = "verify downloaded fixture fields";
         const body = await reader.locator("body").innerText();
         assert.match(body, /TWK7203/i);
         assert.ok(body.includes(correctedReference), "Linked fictional receipt must be included");
       } finally {
-        await reader.close();
+        await readerContext.close();
       }
       report("digital passport (HTML download and reopen)", "PASS");
     } catch {
