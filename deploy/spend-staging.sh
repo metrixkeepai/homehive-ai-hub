@@ -28,3 +28,29 @@ if [[ "$action" == *"[catalogue]"* ]]; then
  done
  exit 0
 fi
+if [[ "$action" == *"[preview]"* ]]; then
+ [[ "$previous" == "matrixkeep-staging-web-00214-lin" ]]
+ bash scripts/nango/cache-logos.sh
+ tag="$repo/web:finops-$head_sha"
+ docker build --target runtime --label "org.opencontainers.image.revision=$head_sha" -t "$tag" .
+ docker push "$tag"
+ digest=$(gcloud artifacts docker images describe "$tag" --project="$project" --format='value(image_summary.digest)')
+ [[ $digest =~ ^sha256:[a-f0-9]{64}$ ]]
+ current=$(gcloud run services describe "$service" "${args[@]}" --format=json)
+ [[ $(jq -r .metadata.generation <<<"$current") == $(jq -r .metadata.generation <<<"$before") ]]
+ [[ $(jq -r .status.latestCreatedRevisionName <<<"$current") == $(jq -r .status.latestReadyRevisionName <<<"$current") ]]
+ # Never promote. Pinned traffic remains on the previously serving revision.
+ gcloud run services update "$service" "${args[@]}" --image="$repo/web@$digest" --no-traffic --tag=finops-review --update-labels="source-commit=$head_sha" --update-env-vars=NANGO_ENVIRONMENT=dev --update-secrets=NANGO_API_KEY=NANGO_API_KEY:latest,NANGO_WEBHOOK_SIGNING_KEY=NANGO_WEBHOOK_SIGNING_KEY:latest
+fi
+after=$(gcloud run services describe "$service" "${args[@]}" --format=json)
+[[ $(jq -er '.status.traffic[]|select(.percent==100)|.revisionName' <<<"$after") == "$previous" ]]
+url=$(jq -er '.status.traffic[]|select(.tag=="finops-review")|.url' <<<"$after")
+rev=$(jq -er '.status.traffic[]|select(.tag=="finops-review")|.revisionName' <<<"$after")
+image=$(gcloud run revisions describe "$rev" "${args[@]}" --format='value(status.imageDigest)')
+echo "Review $url revision=$rev image=$image previous=$previous"
+if [[ -n ${digest:-} ]];then [[ "$image" == "$repo/web@$digest" ]];fi
+for path in health/live health/ready;do
+ curl -fsS --retry 3 "$url/$path" >/dev/null
+ curl -fsS --retry 3 "$origin/$path" >/dev/null
+done
+[[ $(curl -sS -o /dev/null -w '%{http_code}' -X POST -H 'X-Finops-Tick: invalid' "$url/api/internal/spend-events") == 401 ]]

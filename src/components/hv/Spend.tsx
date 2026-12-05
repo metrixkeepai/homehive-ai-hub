@@ -1,3 +1,4 @@
+import { Dashboard } from "./Finops";
 import { useState } from "react";
 import { Link } from "@tanstack/react-router";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
@@ -457,6 +458,7 @@ export function SpendPage({ section }: { section: string }) {
           ["Renewing in 30 days", String(s.renewals)],
         ]}
       />
+      {section === "subscriptions" && <Dashboard />}
       {s.unpriced > 0 && <p>{s.unpriced} active commitments have incomplete pricing.</p>}
       <div className="flex flex-wrap gap-2">
         <Button onClick={() => setDraft({ value: {} })}>Add manually</Button>

@@ -32,6 +32,12 @@ export async function syncCatalogue() {
   const result = z
     .object({ data: z.array(provider) })
     .parse(await (await nango("/providers")).json());
+  result.data = result.data.filter(
+    (p) =>
+      !/(^|[-_.])(gmail|outlook|google-mail|microsoft-mail|google-drive|google-calendar|onedrive|one-drive)([-_.]|$)/i.test(
+        p.name,
+      ),
+  );
   for (let i = 0; i < result.data.length; i += 100) {
     const r = await spendDb.from("spend_providers").upsert(
       result.data.slice(i, i + 100).map((v) => ({
@@ -72,6 +78,18 @@ function consentUrl(response: unknown) {
 }
 export async function startConsent(user: string, ws: string | null, key: string) {
   await spendAccess(user, ws, "connected_apps");
+  const permission = await spendDb
+    .from("finops_catalogue")
+    .select("expanded,absent")
+    .eq("key", key)
+    .single();
+  if (
+    !permission.data ||
+    permission.data.absent ||
+    (key.endsWith("-admin") && ["openai-admin", "anthropic-admin"].includes(key)) ||
+    (permission.data.expanded && !(await (await import("./finops.server")).flag(user, "catalogue")))
+  )
+    throw Error("Provider unavailable");
   const p = await spendDb
     .from("spend_providers")
     .select("config_key")

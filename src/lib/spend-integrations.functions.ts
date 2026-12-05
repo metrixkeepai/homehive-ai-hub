@@ -45,17 +45,19 @@ async function list(
   admin = false,
   connectedKeys?: string[],
   business = false,
+  expanded = true,
 ) {
   const { spendDb } = await import("./spend.server");
   let q = spendDb
-    .from("spend_catalogue")
+    .from("finops_catalogue")
     .select(
       "key,name,categories,tier,capabilities,summary,logo_path,config_key,visible,featured,auth_setup",
       {
         count: "exact",
       },
     );
-  if (!admin) q = q.eq("visible", true);
+  if (!admin) q = q.eq("visible", true).eq("absent", false);
+  if (!expanded) q = q.eq("expanded", false);
   if (f.search) q = q.ilike("search_text", "%" + f.search.replaceAll("_", "\\_") + "%");
   if (f.category === "other") q = q.or("categories.eq.{},categories.cs.{other}");
   else if (f.category) q = q.contains("categories", [f.category]);
@@ -153,6 +155,7 @@ export const hub = createServerFn({ method: "GET" })
         false,
         data.connectedOnly ? active.map((c) => c.provider) : undefined,
         profile.data?.account_type === "business",
+        await (await import("./finops.server")).flag(context.userId, "catalogue"),
       ),
       spendDb
         .from("spend_catalogue_facets")
@@ -163,6 +166,7 @@ export const hub = createServerFn({ method: "GET" })
         .from("spend_providers")
         .select("key", { head: true, count: "exact" })
         .eq("visible", true)
+        .contains("capabilities", ["AUTH"])
         .neq("tier", "Coming soon")
         .not("config_key", "is", null),
     ]);
@@ -230,10 +234,12 @@ export const adminCatalogue = createServerFn({ method: "GET" })
       .from("spend_providers")
       .select("key", { count: "exact", head: true })
       .eq("visible", true)
+      .contains("capabilities", ["AUTH"])
       .neq("tier", "Coming soon")
       .not("config_key", "is", null);
     return {
       ...base,
+      finance: await (await import("./finops.server")).health(),
       counts,
       monthlySyncs: syncs.error ? null : syncs.count,
       enabledProviders: enabled.error ? null : enabled.count,
@@ -342,12 +348,16 @@ export const getProvider = createServerFn({ method: "GET" })
     c = data.workspaceId ? c.eq("workspace_id", data.workspaceId) : c.is("workspace_id", null);
     const conn = await c.maybeSingle();
     let p = spendDb
-      .from("spend_providers")
+      .from("finops_catalogue")
       .select(
         "key,name,categories,tier,summary,logo_path,capabilities,config_key,visible,featured,auth_setup",
       )
       .eq("key", data.provider);
-    if (!conn.data) p = p.eq("visible", true);
+    if (!conn.data) {
+      p = p.eq("visible", true).eq("absent", false);
+      if (!(await (await import("./finops.server")).flag(context.userId, "catalogue")))
+        p = p.eq("expanded", false);
+    }
     const r = await p.single();
     if (r.error || conn.error) throw Error("Provider unavailable.");
     let events = spendDb
