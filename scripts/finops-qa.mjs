@@ -198,6 +198,47 @@ try {
         await page.getByPlaceholder("Search integrations").fill("GitHub");
         await page.locator('a[href$="/app-github"]').first().waitFor();
         await shot("hub", 1440);
+        const counter = async (name) =>
+          Number(
+            await page.getByText(name, { exact: true }).locator("..").locator("strong").innerText(),
+          );
+        const available = await counter("Available connectors");
+        assert(available > 0);
+        assert.equal(await counter("Connected apps"), 0);
+        await page.getByPlaceholder("Search integrations").fill("");
+        await page.waitForTimeout(950);
+        assert.equal(await counter("Available connectors"), available);
+        await shot("all-apps", 1440);
+        const fixture = await db.rpc("reserve_workspace_connection", {
+          _actor: user,
+          _account: user,
+          _workspace: null,
+          _provider: "github",
+        });
+        assert.ifError(fixture.error);
+        const own = (query) => query.eq("id", fixture.data).eq("user_id", user);
+        try {
+          assert.ifError(
+            (
+              await own(
+                db
+                  .from("spend_connections")
+                  .update({ status: "connected", remote_id: "fixture-" + randomUUID() }),
+              )
+            ).error,
+          );
+          await go("integrations");
+          await page.getByPlaceholder("Search integrations").fill("GitHub");
+          const card = page.locator('a[href$="/app-github"]').first();
+          await card.getByText("Manage", { exact: true }).waitFor();
+          assert.equal(await counter("Connected apps"), 1);
+          assert.equal(await card.getByText("Connect", { exact: true }).count(), 0);
+          await go("integrations/app-github");
+          await find("Connected");
+          await shot("connected-fixture", 1440);
+        } finally {
+          assert.ifError((await own(db.from("spend_connections").delete())).error);
+        }
         for (const path of ["gmail", "outlook"]) {
           await go("integrations/" + path);
           await page
