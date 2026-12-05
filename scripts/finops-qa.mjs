@@ -248,6 +248,51 @@ try {
           assert.equal(await page.getByText("Financial passport", { exact: true }).count(), 0);
         }
       });
+      if (audience === "business" && env.RELAY === "true") {
+        const list = await db
+          .from("finops_catalogue")
+          .select("key")
+          .contains("capabilities", ["AUTH"])
+          .eq("visible", true)
+          .eq("absent", false)
+          .neq("tier", "Coming soon")
+          .not("config_key", "is", null)
+          .order("key");
+        assert.ifError(list.error);
+        assert(list.data.length > 0 && list.data.length <= 64);
+        for (const { key } of list.data) {
+          await independently("Launch " + key, async () => {
+            await go("integrations/app-" + key);
+            let win;
+            try {
+              const connect = page.getByRole("button", {
+                name: /^Connect( beta| with credentials)?$/,
+              });
+              await connect.waitFor({ timeout: 7000 });
+              [win] = await Promise.all([
+                page.waitForEvent("popup", { timeout: 8000 }),
+                connect.click(),
+              ]);
+              await win.waitForURL((url) => url.origin === "https://connect.nango.dev", {
+                waitUntil: "commit",
+                timeout: 9000,
+              });
+            } finally {
+              await win?.close().catch(() => {});
+              assert.ifError(
+                (
+                  await db
+                    .from("spend_connections")
+                    .delete()
+                    .eq("user_id", user)
+                    .eq("provider", key)
+                    .eq("status", "pending")
+                ).error,
+              );
+            }
+          });
+        }
+      }
       await independently(audience + " reconciliation and five tabs", async () => {
         await go("integrations/app-github");
         checkpoint = "finance";

@@ -26,7 +26,7 @@ if [[ "$action" == *"[catalogue]"* ]]; then
  for pass in 1; do
  gcloud run jobs deploy matrixkeep-staging-spend-qa "${args[@]}" --image="$image" --command=node --args=/job.mjs --max-retries=0 --tasks=1 --task-timeout=600s --service-account="matrixkeep-web@$project.iam.gserviceaccount.com" --set-secrets="$bindings,NANGO_API_KEY=NANGO_API_KEY:latest" --set-env-vars="APP_ENV=staging,NANGO_ENVIRONMENT=dev,QA_RUN=$GITHUB_RUN_ID,PASS=$pass" --execute-now --wait
  done
- [[ "$action" == *"[preview]"* ]] || exit 0
+ [[ "$action" == *"[preview]"* || "$action" == *"[qa]"* ]] || exit 0
 fi
 if [[ "$action" == *"[preview]"* ]]; then
  [[ "$previous" == "matrixkeep-staging-web-00226-xef" ]]
@@ -72,6 +72,7 @@ done
 [[ $(curl -sS -o /dev/null -w '%{http_code}' -X POST -H 'X-Finops-Tick: invalid' "$url/api/internal/spend-events") == 401 ]]
 echo "Both live and ready probes passed. Unsigned financial requests rejected."
 relay=false
+if [[ "$previous" == "$rev" && "$action" == *"[qa]"* ]];then relay=true;url=$origin;fi
 if [[ "$action" == *"[accept]"* ]];then
  [[ "$previous" == "matrixkeep-staging-web-00226-xef" && "$source" == "e28f89dc2b677496581cec5220d0bceda339eeff" ]]
  [[ $(jq -r .metadata.generation <<<"$before") == $(jq -r .metadata.generation <<<"$after") ]]

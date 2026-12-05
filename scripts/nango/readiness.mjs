@@ -81,7 +81,14 @@ for (const key of ["aws-sigv4", "azure-blob-storage", "google-cloud-storage"]) {
           await nango("/integrations", body);
         }
       else await nango("/integrations", body);
-    } catch {
+    } catch (e) {
+      await db("release_qa_checks", [
+        {
+          run_id: "setup-" + env.QA_RUN,
+          check_name: key,
+          outcome: e.message.match(/HTTP [0-9]+/)?.[0] ?? "unavailable",
+        },
+      ]);
       continue;
     }
     definitions.push({ provider: key, unique_key: id });
