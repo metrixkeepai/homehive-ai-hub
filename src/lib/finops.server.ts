@@ -156,6 +156,8 @@ async function run(id: string, automatic: boolean) {
   const locked = await pending.select("*").maybeSingle();
   if (!locked.data) throw Error("Read unavailable. Wait five minutes between attempts.");
   const job = locked.data;
+  let stage = "Authorisation";
+  let partial: Record<string, string> | undefined;
   const c = (await db.from("spend_connections").select("*").eq("id", id).single()).data;
   try {
     if (
@@ -185,10 +187,12 @@ async function run(id: string, automatic: boolean) {
       p.endsWith("-admin")
     )
       throw Error("Configuration required");
+    stage = "Mapping";
     await verifyConfig(p, c.config_key);
     const { rows, stats } = await retrieve(
       p,
       async (path, headers) => {
+        stage = path === "/user" ? "Account" : "Billing";
         const r = await nango("/proxy" + path, {
           headers: {
             "Provider-Config-Key": c.config_key,
@@ -215,6 +219,11 @@ async function run(id: string, automatic: boolean) {
       },
       !job.success,
     );
+    if (stats["Failure"]) {
+      partial = stats;
+      throw Error("Provider request failed (404)");
+    }
+    stage = "Reconciliation";
     const posted = await db.rpc("finops_post", {
       u,
       w,
@@ -230,7 +239,7 @@ async function run(id: string, automatic: boolean) {
     const status =
       e instanceof Error ? e.message.match(/^Provider request failed \((\d{3})\)/)?.[1] : undefined;
     const error = status
-      ? "Provider HTTP " + status + " · check permissions and availability"
+      ? stage + " HTTP " + status + " · check permissions and availability"
       : "Financial read rejected · check scope, mapping or response format";
     await db
       .from("finops_jobs")
@@ -238,6 +247,7 @@ async function run(id: string, automatic: boolean) {
         lease: null,
         error,
         failures: job.failures + 1,
+        ...(partial ? { stats: partial, recurring: false } : {}),
         due: new Date(Date.now() + Math.min(1440, 15 * 2 ** job.failures) * 60000).toISOString(),
         ...(status === "403" || status === "401" || job.failures >= 5 ? { recurring: false } : {}),
       })

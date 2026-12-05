@@ -170,3 +170,19 @@ describe("connector financial ledger", () => {
     expect(gh.rows[0]).toMatchObject({ amount: "0.20", quantity: "3.00" });
   });
 });
+it("preserves quoted CSV and rejects duplicate headers", async () => {
+  const { parseFile } = await import("./finops");
+  expect(parseFile('ref,amount\r\n"hello, world",0.30')).toEqual([
+    { ref: "hello, world", amount: "0.30" },
+  ]);
+  expect(() => parseFile("ref,ref\na,b")).toThrow();
+});
+it("requires three recorded closed months for a usage forecast", () => {
+  const a = ["09", "10", "11"].map((m) => {
+    const r = row("30", "Incurred", m);
+    r.item.day = "2026-" + m + "-01";
+    return r;
+  });
+  expect(summarise(a, now)[0]!.variable?.annual).toBe("360.00");
+  expect(summarise(a.slice(1), now)[0]!.variable).toBeNull();
+});

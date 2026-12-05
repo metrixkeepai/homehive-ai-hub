@@ -104,7 +104,7 @@ export async function retrieve(key: string, read: Read, initial: boolean, now = 
   const rows: Item[] = [],
     stats: Record<string, string> = {};
   const add = (v: unknown) => rows.push(validate(v, now));
-  if (key === "github") {
+  if (key === "github" || key === "github-pat") {
     const user = z
       .object({
         login: z.string().regex(/^[a-zA-Z0-9-]{1,39}$/),
@@ -116,8 +116,28 @@ export async function retrieve(key: string, read: Read, initial: boolean, now = 
     stats["Account"] = user.login;
     if (user.created_at) stats["Account created"] = user.created_at.slice(0, 10);
     if (user.plan) stats["Plan"] = user.plan.name;
+    const gaps: string[] = [];
     for (const from of [month(now, -1), now]) {
       const period = from.slice(0, 7);
+      const base = "/users/" + user.login + "/settings/billing/usage";
+      const args = "?year=" + period.slice(0, 4) + "&month=" + Number(period.slice(5));
+      const headers = {
+        "X-GitHub-Api-Version": "2026-03-10",
+        Accept: "application/vnd.github+json",
+      };
+      let payload: unknown;
+      try {
+        payload = await read(base + args, headers);
+      } catch (e) {
+        if (!(e instanceof Error) || !e.message.includes("(404)")) throw e;
+        try {
+          payload = await read(base + "/summary" + args, headers);
+        } catch (f) {
+          if (!(f instanceof Error) || !f.message.includes("(404)")) throw f;
+          gaps.push(period);
+          continue;
+        }
+      }
       const items = z
         .object({
           usageItems: z
@@ -133,17 +153,7 @@ export async function retrieve(key: string, read: Read, initial: boolean, now = 
             )
             .max(10000),
         })
-        .parse(
-          await read(
-            "/users/" +
-              user.login +
-              "/settings/billing/usage?year=" +
-              period.slice(0, 4) +
-              "&month=" +
-              Number(period.slice(5)),
-            { "X-GitHub-Api-Version": "2026-03-10" },
-          ),
-        ).usageItems;
+        .parse(payload).usageItems;
       const buckets = new Map<string, Item>();
       for (const v of items) {
         if (!v.date.startsWith(period)) throw Error("Wrong period");
@@ -167,7 +177,11 @@ export async function retrieve(key: string, read: Read, initial: boolean, now = 
       }
       for (const v of buckets.values()) add(v);
     }
-    stats["Coverage"] = "Two calendar months · personal metered usage only";
+    stats["Coverage"] = gaps.length
+      ? "Billing report and summary unavailable (HTTP 404) for " + gaps.join(", ")
+      : "Two calendar months · personal metered usage only";
+    if (gaps.length === 2)
+      stats["Failure"] = "Account verified · both personal billing endpoints returned HTTP 404";
   } else if (key === "digitalocean") {
     const data = z
       .object({

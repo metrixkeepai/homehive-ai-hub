@@ -13,6 +13,7 @@ import {
   financialReport,
 } from "@/lib/finops.functions";
 import {
+  parseFile,
   sections,
   kinds,
   cloud,
@@ -161,6 +162,27 @@ function Summary({ rows }: { rows: Row[] }) {
                 )}
               </div>
             ))}
+            {g.variable && (
+              <div className="rounded-xl border border-dashed p-4">
+                <b>
+                  Incurred cost estimate · next month {g.variable.monthly} · 12 months{" "}
+                  {g.variable.annual}
+                </b>
+                <p className={mute}>{g.variable.basis}</p>
+              </div>
+            )}
+            {!!g.usage.length && (
+              <details>
+                <summary>Usage by service and unit</summary>
+                <div className="max-h-80 overflow-auto">
+                  {g.usage.map((v) => (
+                    <p key={v.name} className="break-words">
+                      {v.name} · {v.quantity} · {v.cost} total · {v.perUnit} per unit
+                    </p>
+                  ))}
+                </div>
+              </details>
+            )}
             <details>
               <summary>Cost allocation · available history</summary>
               <div className="max-h-80 overflow-auto">
@@ -389,26 +411,39 @@ function Evidence({ scope, rows, refresh }: { scope: Scope; rows: Row[]; refresh
           </Button>
         </form>
       </details>
-      {cloud.slice(0, 3).includes(scope.provider) && (
+      {
         <details className="rounded-xl border p-3">
-          <summary>Import cloud billing export</summary>
-          <p className={mute}>
-            FOCUS JSON array of string values, up to 500 rows and 750 KB. Include ProviderName,
-            BillingAccountId, ServiceName, ChargePeriodStart, BillingCurrency and BilledCost.
-            Provide x_LineItemId for otherwise identical lines. Confirm only one export per cost
-            basis.
-          </p>
+          <summary>
+            {cloud.slice(0, 3).includes(scope.provider)
+              ? "Import cloud billing export"
+              : "Import financial records"}
+          </summary>
+          {cloud.slice(0, 3).includes(scope.provider) ? (
+            <p className={mute}>
+              FOCUS CSV or JSON array of string values, up to 500 rows and 750 KB. Include
+              ProviderName, BillingAccountId, ServiceName, ChargePeriodStart, BillingCurrency and
+              BilledCost. Provide x_LineItemId for otherwise identical lines. Confirm only one
+              export per cost basis.
+            </p>
+          ) : (
+            <p className={mute}>
+              CSV or JSON · up to 500 rows and 750 KB. Required columns are ref, kind, day
+              (YYYY-MM-DD), amount and currency. Optional columns include service, project, quantity
+              and unit. Use Incurred for metered costs. Review private identifiers and duplicates
+              before confirming. Imports are user-confirmed.
+            </p>
+          )}
           <input
             className={field}
             type="file"
-            accept=".json"
+            accept=".json,.csv"
             onChange={async (e) => {
               setBatch([]);
               const file = e.target.files?.[0];
               if (!file) return;
               try {
                 if (file.size > 750000) throw Error();
-                const a: unknown = JSON.parse(await file.text());
+                const a = parseFile(await file.text());
                 if (!Array.isArray(a) || a.length > 500) throw Error();
                 setBatch(a);
               } catch {
@@ -419,13 +454,18 @@ function Evidence({ scope, rows, refresh }: { scope: Scope; rows: Row[]; refresh
           {!!batch.length && (
             <>
               <pre className="max-h-52 overflow-auto text-xs">{JSON.stringify(batch, null, 2)}</pre>
-              <Button disabled={busy} onClick={() => submit(batch, "FOCUS")}>
+              <Button
+                disabled={busy}
+                onClick={() =>
+                  submit(batch, cloud.slice(0, 3).includes(scope.provider) ? "FOCUS" : "Manual")
+                }
+              >
                 Confirm {batch.length} cost lines
               </Button>
             </>
           )}
         </details>
-      )}
+      }
       <div className="grid gap-2 sm:grid-cols-2" onChange={() => setPage(0)}>
         <input
           className={field}

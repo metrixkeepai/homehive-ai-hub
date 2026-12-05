@@ -128,6 +128,7 @@ await batch("finops_registry", [...entries.values()], true);
 await batch("spend_providers", added, false);
 let created = 0;
 for (const key of [
+  "github-pat",
   "elevenlabs",
   "groqcloud",
   "mistral-ai",
@@ -163,7 +164,9 @@ for (const key of [
   assert.equal(actual.unique_key, id);
   assert.equal(actual.provider, key);
   const ready =
-    key === "elevenlabs" && Array.isArray(actual.missing_fields) && !actual.missing_fields.length;
+    ["elevenlabs", "github-pat"].includes(key) &&
+    Array.isArray(actual.missing_fields) &&
+    !actual.missing_fields.length;
   await db(
     "spend_providers?key=eq." + key + "&config_key=is.null&visible=eq.true&tier=eq.Coming%20soon",
     {

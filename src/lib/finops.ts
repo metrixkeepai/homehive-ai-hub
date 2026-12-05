@@ -50,6 +50,8 @@ export function sector(key: string) {
   return cloud.includes(key) ? "cloud" : ai.includes(key) ? "ai" : "apps";
 }
 export const operations: Record<string, string> = {
+  "github-pat":
+    "Weekly personal metered charges · use a fine-grained token with Plan read only. No private repository access.",
   github:
     "Weekly · personal metered usage and USD net charges. GitHub requires Plan read access. Existing OAuth grants may be insufficient.",
   xero: "Weekly · supplier invoice balances for one organisation. Requires read access to accounting transactions. No sales or bank transactions.",
@@ -136,6 +138,9 @@ export function summarise(records: Row[], now = today()) {
       last = "",
       lastAmount = "";
     const notes: string[] = [];
+    const usage = new Map<string, { cost: bigint; n: bigint }>();
+    const periods = new Map<string, Map<string, bigint>>();
+
     for (const { item: v, source, provider } of rows) {
       const m = v.day.slice(0, 7),
         amount = units(v.amount);
@@ -168,6 +173,15 @@ export function summarise(records: Row[], now = today()) {
       if (v.kind === "Budget" && m === mm) add("budget", amount);
       if (v.kind === "Incurred") {
         add("charges", amount);
+        const buckets = periods.get(provider) ?? new Map<string, bigint>();
+        buckets.set(m, (buckets.get(m) ?? 0n) + amount);
+        periods.set(provider, buckets);
+        if (v.unit && v.quantity) {
+          const name = [m, provider, v.service, v.sku, v.unit].filter(Boolean).join(" · ");
+          const prior = usage.get(name) ?? { cost: 0n, n: 0n };
+          usage.set(name, { cost: prior.cost + amount, n: prior.n + units(v.quantity) });
+        }
+
         add("inc:" + m, amount);
         timeline.add(m);
         for (const [dimension, key] of Object.entries({
@@ -244,6 +258,28 @@ export function summarise(records: Row[], now = today()) {
           upcoming.amount +
           " from the recorded schedule · medium confidence.",
       );
+    const last3 = [1, 2, 3].map((n) => month(now, -n).slice(0, 7));
+    let base = 0n,
+      eligible = periods.size > 0;
+    for (const [, months] of periods) {
+      for (const key of last3) {
+        if (!months.has(key)) eligible = false;
+        base += months.get(key) ?? 0n;
+      }
+    }
+    const variable =
+      eligible && base >= 0n
+        ? {
+            monthly: decimal((base + 1n) / 3n),
+            annual: decimal(base * 4n),
+            basis:
+              "Mean of recorded charges for " +
+              last3[2] +
+              " through " +
+              last3[0] +
+              ". Constant usage assumed. Partial records and credits can distort this estimate. Do not add to fixed schedules.",
+          }
+        : null;
     const metrics: Record<string, string> = {
       "Recorded net cash": fmt("cash"),
       "Provider-confirmed net": fmt("verified"),
@@ -271,6 +307,13 @@ export function summarise(records: Row[], now = today()) {
       history,
       changes,
       notes,
+      variable,
+      usage: [...usage].map(([name, u]) => ({
+        name,
+        quantity: decimal(u.n),
+        cost: decimal(u.cost),
+        perUnit: u.n > 0n ? decimal((u.cost * scale) / u.n) : "Unavailable",
+      })),
       dimensions: [...sums]
         .filter(([k]) => k.includes(" · "))
         .map(([k, v]) => [k, decimal(v)] as const),
@@ -324,6 +367,15 @@ export function report(name: string, rows: Row[], selected: string[], now = toda
       body +=
         line(["Fixed cadence only", g.metrics["12-month fixed forecast"]!]) +
         g.changes.map((v) => line(Object.values(v))).join("");
+    if (selected.includes("Forecast") && g.variable)
+      body += line([
+        "Incurred cost estimate",
+        g.variable.monthly,
+        g.variable.annual,
+        g.variable.basis,
+      ]);
+    if (selected.includes("Cost allocation"))
+      body += g.usage.map((u) => line([u.name, u.quantity, u.cost, u.perUnit])).join("");
     if (selected.includes("Insights")) body += g.notes.map((n) => line([n])).join("");
   }
   return (
@@ -331,4 +383,56 @@ export function report(name: string, rows: Row[], selected: string[], now = toda
     body +
     "</body></html>"
   );
+}
+
+// Bounded RFC 4180 subset. Preserve monetary strings and quoted line breaks.
+export function parseFile(raw: string): unknown[] {
+  if (raw.length > 750000) throw Error("File too large");
+  const value = raw.replace(/^\uFEFF/, "").trim();
+  if (value.startsWith("[")) {
+    const r: unknown = JSON.parse(value);
+    if (!Array.isArray(r) || !r.length || r.length > 500) throw Error("Expected up to 500 records");
+    return r;
+  }
+  const rows: string[][] = [];
+  let cols: string[] = [],
+    v = "",
+    quoted = false,
+    closed = false;
+  for (let i = 0; i <= value.length; i++) {
+    const c = value[i] ?? "\n";
+    if (quoted) {
+      if (c === '"' && value[i + 1] === '"') {
+        v += '"';
+        i++;
+      } else if (c === '"') {
+        quoted = false;
+        closed = true;
+      } else v += c;
+    } else if (c === "," || c === "\n" || c === "\r") {
+      cols.push(v);
+      v = "";
+      closed = false;
+      if (c !== ",") {
+        rows.push(cols);
+        cols = [];
+        if (c === "\r" && value[i + 1] === "\n") i++;
+      }
+      if (cols.length > 200 || rows.length > 501) throw Error("Large export");
+    } else if (c === '"' && !v && !closed) quoted = true;
+    else if (closed || c === '"') throw Error("Invalid quoting");
+    else v += c;
+  }
+  const headers = rows.shift() ?? [];
+  if (
+    quoted ||
+    !rows.length ||
+    new Set(headers).size !== headers.length ||
+    headers.some((k) => !k || ["__proto__", "prototype", "constructor"].includes(k))
+  )
+    throw Error("Invalid header or data");
+  return rows.map((row) => {
+    if (row.length !== headers.length) throw Error("Column count mismatch");
+    return Object.fromEntries(headers.flatMap((k, i) => (row[i] ? [[k, row[i]]] : [])));
+  });
 }
