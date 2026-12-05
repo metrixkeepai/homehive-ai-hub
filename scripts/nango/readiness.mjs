@@ -16,7 +16,30 @@ async function request(url, headers, body, method) {
     redirect: "error",
     signal: AbortSignal.timeout(30000),
   });
-  if (!r.ok) throw Error("HTTP " + r.status);
+  if (!r.ok) {
+    if (body?.provider === "aws-sigv4") {
+      const details = (await r.text()).toLowerCase();
+      const hints = [
+        "invalid",
+        "unsupported",
+        "credentials",
+        "service",
+        "integration_config",
+        "unrecognized",
+        "aws_sigv4",
+        "required",
+        "sts",
+        "plan",
+        "unknown",
+        "prohibited",
+        "disabled",
+        "unique_key",
+        "provider",
+      ].filter((k) => details.includes(k));
+      throw Error("HTTP " + r.status + " " + hints.join(" "));
+    }
+    throw Error("HTTP " + r.status);
+  }
   const t = await r.text();
   return t ? JSON.parse(t) : null;
 }
@@ -72,6 +95,7 @@ for (const key of ["aws-sigv4", "azure-blob-storage", "google-cloud-storage"]) {
       provider: key,
       display_name: "MatrixKeep " + key + " staging",
       forward_webhooks: false,
+      ...(key === "aws-sigv4" ? { integration_config: { service: "s3", stsMode: "builtin" } } : {}),
     };
     try {
       if (key !== "aws-sigv4")
@@ -86,7 +110,7 @@ for (const key of ["aws-sigv4", "azure-blob-storage", "google-cloud-storage"]) {
         {
           run_id: "setup-" + env.QA_RUN,
           check_name: key,
-          outcome: e.message.match(/HTTP [0-9]+/)?.[0] ?? "unavailable",
+          outcome: e.message.startsWith("HTTP ") ? e.message : "unavailable",
         },
       ]);
       continue;
