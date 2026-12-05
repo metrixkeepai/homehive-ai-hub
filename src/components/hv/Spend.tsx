@@ -284,9 +284,7 @@ function Review({ edit }: { edit: (d: Draft) => void }) {
   return (
     <section className={panel}>
       <h2 className="font-display text-2xl">Find what I’m paying for</h2>
-      <p className="text-sm text-muted-foreground">
-        Review saved documents already in MatrixKeep.
-      </p>
+      <p className="text-sm text-muted-foreground">Review saved documents already in MatrixKeep.</p>
       <div className="my-4 flex flex-wrap gap-2">
         <Button disabled={refresh.isPending} onClick={() => refresh.mutate()}>
           Refresh discoveries

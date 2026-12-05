@@ -3,7 +3,11 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { discover } from "./spend";
 export const spendDb: SupabaseClient = supabaseAdmin;
 export async function spendRollout(user: string) {
-  if (process.env["EXPECTED_SUPABASE_REF"] !== "cdfpupivjjamhvmfcvry" || process.env["APP_ENV"] !== "staging") return false;
+  if (
+    process.env["EXPECTED_SUPABASE_REF"] !== "cdfpupivjjamhvmfcvry" ||
+    process.env["APP_ENV"] !== "staging"
+  )
+    return false;
   const [flag, qa] = await Promise.all([
     spendDb.rpc("feature_enabled", { _user: user, _key: "subscription_intelligence" }),
     spendDb.from("spend_qa_users").select("user_id").eq("user_id", user).maybeSingle(),
@@ -33,7 +37,7 @@ export async function evidenceDiscovery(user: string, ws: string | null) {
     const isDoc = source === "documents";
     let last = "";
     for (;;) {
-      let q = spendDb.from("home_items").select("id,title,fields").eq("section","documents");
+      let q = spendDb.from("home_items").select("id,title,fields").eq("section", "documents");
       q = q.eq("user_id", user).order("id").limit(150);
       q = ws ? q.eq("workspace_id", ws) : q.is("workspace_id", null);
       if (last) q = q.gt("id", last);

@@ -1,5 +1,5 @@
-import {ProviderDetail} from "@/components/hv/SpendHub";
-import {SpendPassport} from "@/components/hv/Spend";
+import { ProviderDetail } from "@/components/hv/SpendHub";
+import { SpendPassport } from "@/components/hv/Spend";
 import { Membership } from "@/components/hv/Membership";
 import { RecordEmailReminder } from "@/components/hv/RecordEmailReminder";
 import { RecordInsight } from "@/components/hv/RecordInsight";
