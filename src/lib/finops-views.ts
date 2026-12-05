@@ -26,9 +26,9 @@ export type Card = {
   rows: Row[];
   due: string;
   group: string;
-  logo?: string;
-  connector?: string;
-  sub?: Commitment;
+  logo?: string | undefined;
+  connector?: string | undefined;
+  sub?: Commitment | undefined;
   entry?: Entry;
   paid?: string;
   open?: string;
@@ -92,7 +92,7 @@ export function project(
         source: "Commitment",
         id: c.id,
         posted: "",
-        item: { ref: c.id, day, kind, amount, currency, end },
+        item: { ref: c.id, day, kind, amount, currency, ...(end ? { end } : {}) },
       });
   };
   for (const { id, value: v } of subs) {

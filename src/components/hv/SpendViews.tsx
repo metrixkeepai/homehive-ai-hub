@@ -513,7 +513,7 @@ function EntryForm({
   close,
 }: {
   action: Action;
-  c?: Card;
+  c?: Card | undefined;
   p: Data;
   close: () => void;
 }) {
@@ -656,7 +656,7 @@ function Export({
   close,
 }: {
   k: Section;
-  c?: Card;
+  c?: Card | undefined;
   b: Book;
   share: boolean;
   close: () => void;

@@ -35,7 +35,8 @@ async function saveScreenshot(page, filename) {
   const path = env.QA_RUN + "/" + filename + ".png";
   if (
     env.RELAY === "true" &&
-    (filename === "Admin" ||
+    (filename.includes("-V2-") ||
+      filename === "Admin" ||
       (filename.startsWith("business-") && filename.endsWith("-1440")) ||
       filename.startsWith("individual-Overview") ||
       filename === "individual-dashboard-1440")
@@ -346,10 +347,10 @@ try {
         await metric("12-month fixed forecast", "120.00");
       });
       await independently(audience + " dashboard", async () => {
-        await go("subscriptions");
-        await find("Connector ledger");
-        await metric("Recorded net cash", "115.00");
-        await metric("Outstanding", "30.00");
+        await go("spend-insights");
+        await find("Spend by application");
+        await metric("Recorded net cash", "£115.00");
+        await metric("Outstanding", "£30.00");
         await shot("dashboard", 1440);
       });
       await independently(audience + " downloadable passport", async () => {
@@ -369,12 +370,12 @@ try {
       await independently(audience + " print PDF and secure share", async () => {
         checkpoint = "subscription anchor";
         await go("subscriptions");
-        await button("Add manually").click();
+        await button("Add subscription").click();
         const dialog = page.getByRole("dialog");
         for (const [k, v] of [
-          ["Provider", "GitHub"],
+          ["Provider", "Microsoft 365"],
           ["Product", "QA software"],
-          ["Amount", "10.00"],
+          ["Amount", "100.00"],
           ["Currency", "GBP"],
         ])
           await dialog.getByLabel(k, { exact: true }).fill(v);
@@ -467,6 +468,127 @@ try {
           await metric("Recorded net cash", "Unavailable");
         }
       });
+      await independently(audience + " Spend 2 payment reconciliation", async () => {
+        checkpoint = "six payments";
+        const anchor = await db
+          .from("home_items")
+          .select("id")
+          .eq("user_id", user)
+          .eq("section", "subscriptions")
+          .single();
+        assert.ifError(anchor.error);
+        const id = anchor.data.id;
+        assert.ifError(
+          (
+            await db
+              .from("spend_events")
+              .insert(
+                Array.from({ length: 6 }, (_, i) => ({
+                  id: randomUUID(),
+                  passport_id: id,
+                  kind: "payment",
+                  event_date: new Date(
+                    Date.UTC(new Date().getUTCFullYear(), new Date().getUTCMonth() - i - 1, 1),
+                  )
+                    .toISOString()
+                    .slice(0, 10),
+                  facts: { amount: "100", currency: "GBP", status: "recorded", source: "manual" },
+                })),
+              )
+          ).error,
+        );
+        await go("subscriptions/" + id);
+        await metric("Recorded spend", "£600.00");
+        await metric("12-month fixed forecast", "£1,200.00");
+        checkpoint = "add bill";
+        await button("Add bill").click();
+        await label("Bill title").fill("Software invoice");
+        await label("Category").fill("Software");
+        await label("Reference").fill("INV-7");
+        await button("Confirm record").click();
+        await page.getByRole("dialog").waitFor({ state: "hidden" });
+        await go("bills");
+        await page.getByRole("link").filter({ hasText: "Software invoice" }).first().click();
+        checkpoint = "bill link";
+        await metric("Outstanding balance", "£100.00");
+        await page.reload();
+        await metric("Outstanding balance", "£100.00");
+        for (const [action, ref, n, origin, open] of [
+          ["Record payment", "TX7", "100", "Statement reviewed", "0"],
+          ["Record payment", "TX7", "100", "Receipt reviewed", "0"],
+          ["Record refund", "RF7", "20", "Manual confirmation", "0"],
+        ]) {
+          checkpoint = origin;
+          await button(action).click();
+          await label("Reference").fill(ref);
+          await label("Amount").fill(n);
+          await page.locator("select[name=Origin]").selectOption(origin);
+          await button("Confirm record").click();
+          await page.getByRole("dialog").waitFor({ state: "hidden" });
+          await metric("Outstanding balance", "£" + open + ".00");
+          const data = await db.from("finops_entries").select("item").eq("user_id", user);
+          assert.equal(data.data.filter((x) => x.item.kind === "Payment").length, 1);
+        }
+        await shot("V2-Invoice", 1440);
+        await go("subscriptions/" + id);
+        checkpoint = "subscription net";
+        await metric("Recorded spend", "£680.00");
+        await shot("V2-Subscription", 1440);
+        checkpoint = "export";
+        await button("Download passport").first().click();
+        const result = page.waitForEvent("download");
+        await button("Generate report").click();
+        const html = await (
+          await import("node:fs/promises")
+        ).readFile(await (await result).path(), "utf8");
+        assert(html.includes("680.00") && html.includes("1200.00"));
+        await page.keyboard.press("Escape");
+        checkpoint = "secure link";
+        await button("Share passport").first().click();
+        await button("Create link").click();
+        const token = new URL(await label("Share link").inputValue()).pathname.split("/").at(-1);
+        assert(
+          JSON.stringify((await db.rpc("open_passport_share", { _token: token })).data).includes(
+            "680.00",
+          ),
+        );
+        assert.ifError(
+          (await db.from("passport_shares").delete().eq("user_id", user).eq("token", token)).error,
+        );
+      });
+      await independently(audience + " Spend 2 views and drilldowns", async () => {
+        for (const [path, name, needle] of [
+          ["subscriptions", "subscriptions", "QA software"],
+          ["bills", "bills", "INV-7"],
+          ["spend-insights", "applications", "Microsoft 365"],
+        ]) {
+          checkpoint = path;
+          await go(path);
+          const search = page.getByPlaceholder("Search " + name);
+          await search.fill(needle);
+          const records = page.locator("#records");
+          await records.getByRole("link").first().waitFor();
+          const dest = await records.getByRole("link").first().getAttribute("href");
+          await shot("V2-" + name + "-grid", 1440);
+          await button("Table view").click();
+          assert.equal(await records.getByRole("link").first().getAttribute("href"), dest);
+          await shot("V2-" + name + "-table", 1440);
+          await records.locator("tbody tr").first().click();
+          await button("AI insight").first().waitFor();
+          await page.goBack();
+          await button("Grid view").click();
+        }
+        checkpoint = "cloud detail";
+        await page.getByPlaceholder("Search applications").fill("AWS");
+        await page.locator("#records a").first().click();
+        await find("Charges by region");
+        for (const tab of ["Overview", "Evidence", "Related", "Activity", "AI insight"]) {
+          await button(tab).first().click();
+          await shot("V2-" + tab.replace(" ", "-"), 1440);
+        }
+        await button("Overview").first().click();
+        for (const width of [390, 768, 1440]) await shot("V2-cloud", width);
+      });
     } finally {
       await page.close();
       assert.equal((await db.auth.admin.getUserById(user)).data.user?.email, qaEmail);
@@ -484,6 +606,7 @@ try {
       assert.ifError((await db.from("profiles").delete().eq("id", user)).error);
       await verify(audience + " cleanup", async () => {
         for (const table of [
+          "finops_entries",
           "finops_rows",
           "spend_qa_users",
           "spend_connections",

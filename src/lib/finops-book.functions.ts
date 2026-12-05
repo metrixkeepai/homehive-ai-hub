@@ -21,7 +21,7 @@ async function read(db: SupabaseClient, u: string, d: z.infer<typeof scope>) {
     entries: Entry[] = [],
     events: Event[] = [];
   for (let i = 0; ; i += 100) {
-    let q = db
+    const q = db
       .from("home_items")
       .select("id,fields")
       .eq("section", "subscriptions")
