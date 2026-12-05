@@ -2,7 +2,7 @@ import { createServerFn } from "@tanstack/react-start";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { z } from "zod";
 import { project, primary, type Entry, type Event } from "./finops-views";
-import { sections, report, escapeHtml, units, today } from "./finops";
+import { summarise, sections, report, escapeHtml, units, today } from "./finops";
 import { fromFields, type Commitment } from "./spend";
 import type { SupabaseClient } from "@supabase/supabase-js";
 const scope = z.object({ w: z.uuid().nullable(), owner: z.uuid().optional() });
@@ -96,6 +96,10 @@ async function read(db: SupabaseClient, u: string, d: z.infer<typeof scope>) {
     brands,
     connections: connections as { provider: string; created_at: string }[],
     privateAccess,
+    optimise:
+      plan.subscription_optimization?.on === true &&
+      plan.saas_usage_intelligence?.on === true &&
+      plan.subscription_spend_insights?.on === true,
     insights: plan.subscription_spend_insights?.on === true,
     exportable:
       privateAccess &&
@@ -194,9 +198,9 @@ export const spendReport = createServerFn({ method: "POST" })
         id: z.string().max(600),
         anchor: z.uuid().nullable(),
         selected: z
-          .array(z.enum([...sections, "Account"]))
+          .array(z.enum([...sections, "Account", "History chart", "Related"]))
           .min(1)
-          .max(6),
+          .max(8),
       })
       .parse(v),
   )
@@ -211,6 +215,8 @@ export const spendReport = createServerFn({ method: "POST" })
       b.external,
       b.brands,
       b.connections.map((x) => x.provider),
+      today(),
+      b.optimise,
     );
     const card = p[d.section].find((x) => x.id === d.id);
     if (!card && (d.section !== "apps" || d.id)) throw Error("Record unavailable");
@@ -231,13 +237,42 @@ export const spendReport = createServerFn({ method: "POST" })
     const metrics =
       card && d.selected.includes("Overview")
         ? primary(card)
-            .filter(([k]) => !k.includes("forecast") || d.selected.includes("Forecast"))
+            .filter(
+              ([k]) =>
+                (!k.includes("forecast") && !k.startsWith("Next")) ||
+                d.selected.includes("Forecast"),
+            )
             .map((x) => x.join(" · "))
             .join(" / ")
         : "";
+    let extra = "";
+    if (d.selected.includes("Insights") && card?.saving)
+      extra += "<p>" + escapeHtml(card.saving.reason) + "</p>";
+    if (d.selected.includes("Related")) {
+      extra += "<h2>Related financial records</h2>";
+      for (const other of [...p.subscriptions, ...p.bills])
+        if (!card || (other.group === card.group && other.id !== card.id))
+          extra += "<p>" + escapeHtml(other.title + " · " + other.status) + "</p>";
+    }
+    if (d.selected.includes("History chart"))
+      for (const group of summarise(card?.rows ?? p.all)) {
+        for (const measure of ["cash", "incurred"] as const) {
+          const bars = group.history.filter((h) => h[measure] !== "Unavailable");
+          if (!bars.length) continue;
+          const peak = Math.max(...bars.map((h) => Math.abs(Number(h[measure]))), 0.000001);
+          extra += "<h2>Recorded " + measure + " · " + escapeHtml(group.currency) + "</h2>";
+          for (const x of bars)
+            extra +=
+              "<p>" +
+              escapeHtml(x.month + " · " + x[measure]) +
+              '</p><div style="background:#5264c8;height:8px;width:' +
+              (100 * Math.abs(Number(x[measure]))) / peak +
+              '%"></div>';
+        }
+      }
     const html = report(title, card?.rows ?? p.all, d.selected).replace(
       "</h1>",
-      () => "</h1><p>" + escapeHtml(details) + "</p><p>" + escapeHtml(metrics) + "</p>",
+      () => "</h1><p>" + escapeHtml(details) + "</p><p>" + escapeHtml(metrics) + "</p>" + extra,
     );
     if (!d.anchor) return { html, token: "" };
     if (
@@ -258,4 +293,30 @@ export const spendReport = createServerFn({ method: "POST" })
       .single();
     if (!result.data) throw Error("Cannot share this report");
     return { html: "", token: result.data.token };
+  });
+
+export const billState = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((v: unknown) =>
+    scope.extend({ id: z.uuid(), state: z.enum(["Cancelled", "Disputed", "Confirmed"]) }).parse(v),
+  )
+  .handler(async ({ context: c, data: d }) => {
+    const { spendAccess, spendDb } = await import("./spend.server");
+    await spendAccess(c.userId, d.w);
+    const r = await spendDb
+      .from("finops_entries")
+      .select("workspace_id,item")
+      .eq("user_id", c.userId)
+      .eq("id", d.id)
+      .single();
+    if (!r.data || r.data.workspace_id !== d.w || r.data.item.kind !== "Outstanding")
+      throw Error("Unavailable");
+    const saved = await spendDb.from("finops_entries").insert({
+      bill: d.id,
+      user_id: c.userId,
+      workspace_id: d.w,
+      identity_key: crypto.randomUUID(),
+      item: { ...r.data.item, kind: "Invoice", state: d.state },
+    });
+    if (saved.error) throw Error("Only unpaid obligations can be cancelled.");
   });

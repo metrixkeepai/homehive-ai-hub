@@ -34,9 +34,18 @@ import { useStore } from "./store";
 import { useFeature, Locked } from "./Feature";
 import { Editor, Review, usePassports, LegacyPassport } from "./Spend";
 import { exportPassport, type Format } from "./passport-report";
-import { book, postEntry, spendReport } from "@/lib/finops-book.functions";
+import { book, billState, postEntry, spendReport } from "@/lib/finops-book.functions";
 import { finance, changeFinance } from "@/lib/finops.functions";
-import { sections, summarise, units, decimal, today, operation, type Row } from "@/lib/finops";
+import {
+  sections,
+  parseFile,
+  summarise,
+  units,
+  decimal,
+  today,
+  operation,
+  type Row,
+} from "@/lib/finops";
 import {
   date,
   cash,
@@ -185,7 +194,7 @@ function Charts({ records }: { records: Row[] }) {
                 fixed terms.
               </p>
               {points.length ? (
-                <ResponsiveContainer width="100%" height={260}>
+                <ResponsiveContainer minWidth={0} width="100%" height={260}>
                   <BarChart data={points}>
                     <CartesianGrid vertical={false} strokeDasharray="3 5" />
                     <XAxis dataKey="month" tick={{ fontSize: 11 }} />
@@ -243,7 +252,7 @@ function Charts({ records }: { records: Row[] }) {
                       {items.length > 8 ? " · top 8" : ""}
                     </h3>
                     {["Service", "Category"].includes(k) && top.every((x) => x.value >= 0) && (
-                      <ResponsiveContainer width="100%" height={175}>
+                      <ResponsiveContainer minWidth={0} width="100%" height={175}>
                         <PieChart>
                           <Pie data={top} dataKey="value" innerRadius={48} outerRadius={77}>
                             {top.map((v, i) => (
@@ -357,7 +366,16 @@ function Listing({ b, k, cards }: { b: Book; k: Section; cards: Card[] }) {
     k === "subscriptions"
       ? ["Active", "Trial", "Renewing soon", "Cancelled", "Expired", "Manually tracked"]
       : k === "bills"
-        ? ["Upcoming", "Overdue", "Paid", "Partially paid", "Recurring", "Payment calendar"]
+        ? [
+            "Upcoming",
+            "Overdue",
+            "Paid",
+            "Partially paid",
+            "Recurring",
+            "Disputed",
+            "Cancelled",
+            "Payment calendar",
+          ]
         : ["Connected", "Evidence tracking"];
   const found = cards
     .filter(
@@ -493,7 +511,7 @@ function Listing({ b, k, cards }: { b: Book; k: Section; cards: Card[] }) {
                 <span className={pill}>{c.status}</span>
               </div>
               <div className="mt-auto">
-                <Facts values={columns(c, k).slice(0, 4)} />
+                <Facts values={columns(c, k).slice(0, k === "apps" ? 6 : 4)} />
               </div>
               <p className="text-xs text-muted-foreground">{coverage(c)}</p>
             </a>
@@ -584,6 +602,62 @@ function EntryForm({
             }
           }}
         >
+          {!budget && (
+            <details className="sm:col-span-2">
+              <summary className="cursor-pointer text-sm text-primary">
+                Import evidence · CSV or JSON
+              </summary>
+              <p className="text-xs">
+                One record per file. Use these column headings exactly: Reference, Amount, Date
+                (YYYY-MM-DD), Currency, Supplier, Bill title, Category, Billing period, Tax
+                included. Check the values before confirming. The original file stays on this
+                device.
+              </p>
+              <input
+                aria-label="Import evidence"
+                className="w-full"
+                type="file"
+                accept=".csv,.json"
+                onChange={async (e) => {
+                  const file = e.target.files?.[0],
+                    form = e.target.form;
+                  if (!file || !form) return;
+                  try {
+                    if (file.size > 50000) throw Error();
+                    const values = parseFile(await file.text());
+                    if (values.length !== 1 || !values[0] || typeof values[0] !== "object")
+                      throw Error();
+                    const item = values[0] as Record<string, unknown>;
+                    if (
+                      !item.Reference ||
+                      !item.Amount ||
+                      !item.Date ||
+                      (bill && item.Currency !== bill.item.currency)
+                    )
+                      throw Error();
+                    for (const name of [
+                      "Reference",
+                      "Amount",
+                      "Date",
+                      "Currency",
+                      "Supplier",
+                      "Bill title",
+                      "Category",
+                      "Billing period",
+                      "Tax included",
+                    ]) {
+                      const el = form.elements.namedItem(name);
+                      if (el instanceof HTMLInputElement && item[name] != null)
+                        el.value = String(item[name]);
+                    }
+                    toast.success("Review imported values before confirming.");
+                  } catch {
+                    toast.error("Check column names, currency and file size (50 KB).");
+                  }
+                }}
+              />
+            </details>
+          )}
           {!bill && !budget && (
             <>
               {input("Supplier", c?.supplier)}
@@ -683,7 +757,9 @@ function Export({
                   section: k,
                   id: c?.id ?? "",
                   anchor: share ? String(data.get("anchor")) : null,
-                  selected: data.getAll("section") as Array<(typeof sections)[number] | "Account">,
+                  selected: data.getAll("section") as Array<
+                    (typeof sections)[number] | "Account" | "History chart" | "Related"
+                  >,
                 },
               });
               if (share) set(res.token);
@@ -700,7 +776,7 @@ function Export({
             }
           }}
         >
-          {[...sections, "Account"]
+          {[...sections, "Account", "History chart", "Related"]
             .filter((v) => v !== "Insights" || b.insights)
             .map((v) => (
               <label key={v}>
@@ -902,7 +978,12 @@ function Detail({
       ["MatrixKeep connection", date(linked.created_at)],
       ...Object.entries(job?.stats ?? {}),
     );
-  const insight = <Sera records={c.rows} allowed={b.insights} review={() => set("Evidence")} />;
+  const insight = (
+    <>
+      {c.saving && <p className={panel}>{c.saving.reason}</p>}
+      <Sera records={c.rows} allowed={b.insights} review={() => set("Evidence")} />
+    </>
+  );
   return (
     <>
       <nav className="text-sm">
@@ -958,7 +1039,34 @@ function Detail({
           {v && b.privateAccess && <Button onClick={() => add("Add bill")}>Add bill</Button>}
           {i && (
             <>
-              <Button onClick={() => add("Record payment")}>Record payment</Button>
+              {c.status !== "Cancelled" && (
+                <Button onClick={() => add("Record payment")}>Record payment</Button>
+              )}
+              <select
+                className="rounded-full bg-card px-3 py-2 text-sm text-foreground"
+                aria-label="Change bill status"
+                value=""
+                onChange={async (e) => {
+                  const state = e.target.value as "Disputed" | "Cancelled" | "Confirmed";
+                  if (
+                    !window.confirm(
+                      "Mark this obligation " + state + "? No external action will be taken.",
+                    )
+                  )
+                    return;
+                  try {
+                    await billState({ data: { ...scope, id: c.id, state } });
+                    await cache.invalidateQueries({ queryKey: ["spend"] });
+                  } catch (err) {
+                    toast.error(String(err));
+                  }
+                }}
+              >
+                <option value="">Change status</option>
+                <option>Confirmed</option>
+                <option>Disputed</option>
+                <option>Cancelled</option>
+              </select>
               <Button onClick={() => add("Record refund")}>Record refund</Button>
             </>
           )}
@@ -1024,6 +1132,14 @@ function Detail({
                 {date(r.posted)} · {r.item.kind} · {r.source}
               </p>
             ))}
+          {b.entries
+            .filter((e) => e.bill === c.id && e.item.state)
+            .reverse()
+            .map((e) => (
+              <p key={e.id}>
+                {date(e.posted)} · Marked {e.item.state}
+              </p>
+            ))}
           {!latest(c) && "No financial events recorded."}
         </div>
       )}
@@ -1067,6 +1183,18 @@ function Analytics({ p, b }: { p: Data; b: Book }) {
     .filter((r) => !currency || currency === r.item.currency);
   const g = summarise(records),
     m = (k: string) => metric(g, k);
+  const opportunities = p.apps.filter(
+    (c) =>
+      c.saving &&
+      (!currency || currency === c.saving.currency) &&
+      (!category || category === c.category) &&
+      (!provider || provider === c.id),
+  );
+  const sums = new Map<string, bigint>();
+  for (const c of opportunities) {
+    const v = c.saving!;
+    sums.set(v.currency, (sums.get(v.currency) ?? 0n) + units(v.amount));
+  }
   const budgets = new Map(
     b.entries
       .filter(
@@ -1128,7 +1256,10 @@ function Analytics({ p, b }: { p: Data; b: Book }) {
             ],
             ["Cash change", m("Cash change vs prior month")],
             ["Next commitment", m("Next expected")],
-            ["Potential savings", m("Potential savings")],
+            [
+              "Potential annual savings",
+              [...sums].map(([k, n]) => cash(decimal(n), k)).join(" / ") || "—",
+            ],
             ["Verified savings", m("Verified savings")],
           ]}
         />
@@ -1156,6 +1287,11 @@ function Analytics({ p, b }: { p: Data; b: Book }) {
           );
         })}
       <Charts records={records} />
+      {opportunities.map((x) => (
+        <a key={x.id} href={url("apps", x)} className={panel + " block text-primary"}>
+          {x.saving!.reason}
+        </a>
+      ))}
       <Sera
         allowed
         records={records}
@@ -1169,7 +1305,8 @@ function billsKPIs(p: Data): Pair[] {
     const sum = new Map<string, bigint>();
     for (const c of p.bills.filter(test)) {
       const v = c.entry?.item;
-      if (v) sum.set(v.currency, (sum.get(v.currency) ?? 0n) + units(total ? v.amount : c.open!));
+      if (v && c.status !== "Cancelled")
+        sum.set(v.currency, (sum.get(v.currency) ?? 0n) + units(total ? v.amount : c.open!));
     }
     return [...sum].map(([k, n]) => cash(decimal(n), k)).join(" / ") || "—";
   };
@@ -1246,6 +1383,8 @@ export function SpendViews({ section, direct }: { section: string; direct?: stri
     b.external,
     b.brands,
     b.connections.map((x) => x.provider),
+    today(),
+    b.optimise,
   );
   const k: Section =
     section === "subscriptions" && !(direct && p.bills.some((x) => x.id === direct))
@@ -1262,7 +1401,7 @@ export function SpendViews({ section, direct }: { section: string; direct?: stri
       </p>
     );
   return (
-    <main className="mx-auto min-w-0 max-w-6xl space-y-5 px-4 py-8 md:px-6">
+    <main className="mx-auto min-w-0 w-full max-w-6xl break-words [contain:inline-size] space-y-5 px-4 py-8 md:px-6">
       {c ? (
         <Detail
           key={id}

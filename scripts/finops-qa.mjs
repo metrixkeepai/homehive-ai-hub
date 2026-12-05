@@ -145,6 +145,24 @@ try {
       const shot = async (name, width) => {
         await page.setViewportSize({ width, height: 900 });
         await page.waitForTimeout(300);
+        await page
+          .waitForFunction(
+            () => document.documentElement.scrollWidth <= window.innerWidth + 1,
+            null,
+            { timeout: 4000 },
+          )
+          .catch(async () => {
+            checkpoint +=
+              " width " +
+              width +
+              " " +
+              (await page.evaluate(
+                () =>
+                  Array.from(document.querySelectorAll("main *")).find(
+                    (e) => e.getBoundingClientRect().right > innerWidth + 1,
+                  )?.tagName || "shell",
+              ));
+          });
         assert(
           await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1),
         );
@@ -480,21 +498,19 @@ try {
         const id = anchor.data.id;
         assert.ifError(
           (
-            await db
-              .from("spend_events")
-              .insert(
-                Array.from({ length: 6 }, (_, i) => ({
-                  id: randomUUID(),
-                  passport_id: id,
-                  kind: "payment",
-                  event_date: new Date(
-                    Date.UTC(new Date().getUTCFullYear(), new Date().getUTCMonth() - i - 1, 1),
-                  )
-                    .toISOString()
-                    .slice(0, 10),
-                  facts: { amount: "100", currency: "GBP", status: "recorded", source: "manual" },
-                })),
-              )
+            await db.from("spend_events").insert(
+              Array.from({ length: 6 }, (_, i) => ({
+                id: randomUUID(),
+                passport_id: id,
+                kind: "payment",
+                event_date: new Date(
+                  Date.UTC(new Date().getUTCFullYear(), new Date().getUTCMonth() - i - 1, 1),
+                )
+                  .toISOString()
+                  .slice(0, 10),
+                facts: { amount: "100", currency: "GBP", status: "recorded", source: "manual" },
+              })),
+            )
           ).error,
         );
         await go("subscriptions/" + id);
@@ -519,9 +535,36 @@ try {
           ["Record refund", "RF7", "20", "Manual confirmation", "0"],
         ]) {
           checkpoint = origin;
+          if (action === "Record refund") {
+            const invoice = page.url();
+            await go("subscriptions/" + id);
+            await metric("Recorded spend", "£700.00");
+            await page.goto(invoice);
+          }
           await button(action).click();
           await label("Reference").fill(ref);
           await label("Amount").fill(n);
+          if (origin === "Receipt reviewed") {
+            await page.getByText(/Import evidence · CSV/).click();
+            await label("Reference").fill("");
+            await label("Import evidence").setInputFiles({
+              name: "receipt.json",
+              mimeType: "application/json",
+              buffer: Buffer.from(
+                JSON.stringify([
+                  {
+                    Reference: ref,
+                    Amount: n,
+                    Currency: "GBP",
+                    Date: new Date().toISOString().slice(0, 10),
+                  },
+                ]),
+              ),
+            });
+            await page.waitForFunction(
+              () => document.querySelector("input[name=Reference]").value === "TX7",
+            );
+          }
           await page.locator("select[name=Origin]").selectOption(origin);
           await button("Confirm record").click();
           await page.getByRole("dialog").waitFor({ state: "hidden" });
@@ -578,6 +621,15 @@ try {
           await page.goBack();
           await button("Grid view").click();
         }
+        checkpoint = "budget";
+        await button("Set budget").click();
+        await label("Amount").fill("1000");
+        await button("Confirm record").click();
+        await page
+          .getByText(/19.5% used/)
+          .first()
+          .waitFor();
+        await shot("V2-Budget", 1440);
         checkpoint = "cloud detail";
         await page.getByPlaceholder("Search applications").fill("AWS");
         await page.locator("#records a").first().click();

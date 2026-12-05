@@ -8,6 +8,7 @@ export type EntryItem = Item & {
   cycle: string;
   period: string;
   origin: string;
+  state?: string;
 };
 export type Entry = { id: string; bill: string | null; posted: string; item: EntryItem };
 export type Event = {
@@ -18,6 +19,7 @@ export type Event = {
   event_date: string;
 };
 export type Card = {
+  saving?: { amount: string; currency: string; reason: string };
   id: string;
   title: string;
   supplier: string;
@@ -46,6 +48,7 @@ export function project(
   brands: { key: string; name: string; logo_path: string | null; categories: string[] }[],
   connected: string[],
   now = today(),
+  optimise = false,
 ) {
   const subscriptions: Card[] = [],
     bills: Card[] = [],
@@ -126,7 +129,45 @@ export function project(
           item: { ref: e.id, amount, currency, kind: "Payment", day: e.event_date },
         });
     }
+    if (
+      optimise &&
+      v.status === "active" &&
+      v.removableSeats === "yes" &&
+      v.usageDate &&
+      v.usageDate <= now &&
+      Date.parse(now) - Date.parse(v.usageDate) <= 2592000000 &&
+      v.seats &&
+      v.activeSeats &&
+      v.currency &&
+      v.frequency &&
+      v.amount &&
+      v.seatPrice &&
+      units(v.seatPrice) * BigInt(v.seats) <= units(v.amount)
+    ) {
+      const unused = BigInt(v.seats) - BigInt(v.activeSeats),
+        periods = { weekly: 52, monthly: 12, quarterly: 4, yearly: 1 }[v.frequency];
+      const annual = unused * units(v.seatPrice) * BigInt(periods);
+      if (annual > 0n)
+        c.saving = {
+          currency: v.currency,
+          amount: decimal(annual),
+          reason:
+            v.product +
+            " · " +
+            unused +
+            " unused licences on " +
+            date(v.usageDate) +
+            " × " +
+            cash(v.seatPrice, v.currency) +
+            " × " +
+            periods +
+            " periods = " +
+            cash(decimal(annual), v.currency) +
+            " potential annual savings. Medium confidence. Verify removal terms at renewal.",
+        };
+    }
     track(c);
+    if (c.saving) apps.get(c.group)!.saving = c.saving;
     if (billCategory(v.category)) bills.push(c);
     else subscriptions.push(c);
   }
@@ -138,7 +179,8 @@ export function project(
       (a, e) => a + (e.item.kind === "Payment" ? units(e.item.amount) : 0n),
       0n,
     );
-    const open = units(v.amount) - paid;
+    const state = list.filter((e) => e.item.state).at(-1)?.item.state;
+    const open = state === "Cancelled" ? 0n : units(v.amount) - paid;
     const c: Card = {
       id: b.id,
       entry: b,
@@ -147,17 +189,28 @@ export function project(
       supplier: v.supplier,
       logo: brand(v.supplier)?.key,
       category: v.category,
-      status: !open ? "Paid" : v.day < now ? "Overdue" : paid ? "Partially paid" : "Upcoming",
+      status:
+        state === "Cancelled" || state === "Disputed"
+          ? state
+          : !open
+            ? "Paid"
+            : v.day < now
+              ? "Overdue"
+              : paid
+                ? "Partially paid"
+                : "Upcoming",
       due: v.day,
       paid: decimal(paid),
       open: decimal(open),
-      rows: list.map((e) => ({
-        id: e.id,
-        item: e.item,
-        posted: e.posted,
-        source: e.item.origin,
-        provider: v.supplier,
-      })),
+      rows: list
+        .filter((e) => !e.item.state)
+        .map((e) => ({
+          id: e.id,
+          item: e.item,
+          posted: e.posted,
+          source: e.item.origin,
+          provider: v.supplier,
+        })),
     };
     c.rows.push({
       id: b.id,
@@ -166,7 +219,7 @@ export function project(
       source: "Invoice balance",
       item: { ...v, day: b.posted.slice(0, 10), amount: c.open! },
     });
-    if (!v.subscription) schedule(c, v.cycle, v.amount, v.currency, v.day);
+    if (state !== "Cancelled" && !v.subscription) schedule(c, v.cycle, v.amount, v.currency, v.day);
     sub?.rows.push(...c.rows);
     track(c);
     bills.push(c);
@@ -248,7 +301,7 @@ export function primary(c: Card, g = summarise(c.rows)): [string, string][] {
     ["Last payment", m("Last payment")],
     ["Next expected payment", m("Next expected")],
     ["12-month fixed forecast", m("12-month fixed forecast")],
-    ["Potential annual savings", m("Potential savings")],
+    ["Potential annual savings", c.saving ? cash(c.saving.amount, c.saving.currency) : "—"],
   ];
 }
 export function within(d: string, n: number) {
