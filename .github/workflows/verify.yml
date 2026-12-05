@@ -11,7 +11,7 @@ on:
         required: true
         description: Successful staging recovery run
   push:
-    branches: [production-hardening, main, release/matrixkeep-cloud-run]
+    branches: [feature/spend-commitments-subscriptions, production-hardening, main, release/matrixkeep-cloud-run]
   pull_request:
 permissions:
   contents: read
@@ -20,6 +20,7 @@ concurrency:
   cancel-in-progress: true
 jobs:
   verify:
+    if: github.ref != 'refs/heads/feature/spend-commitments-subscriptions'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     outputs:
@@ -425,3 +426,9 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           MODE: ${{ contains(github.event.head_commit.message, '[bind-providers]') && 'bind-provider-credentials' || 'connector-parity' }}
         run: gh workflow run promote.yml -R "$GITHUB_REPOSITORY" --ref main -f audit_only=true -f staging_run="$GITHUB_RUN_ID" -f acceptance="$MODE"
+  spend-staging:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/feature/spend-commitments-subscriptions'
+    uses: ./.github/workflows/spend-staging.yml
+    permissions:
+      contents: read
+      id-token: write

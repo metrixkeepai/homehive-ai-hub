@@ -1,7 +1,6 @@
 name: Spend and commitments staging
 on:
-  push:
-    branches: [feature/spend-commitments-subscriptions]
+  workflow_call:
 permissions:
   contents: read
 concurrency:
