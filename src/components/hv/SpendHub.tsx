@@ -1,3 +1,5 @@
+import { CardSummary, FinancialPanel } from "./Finops";
+import { operation } from "@/lib/finops";
 import { DetailHero, DetailTabs } from "./IntegrationDetailShell";
 import { useState, useRef } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
@@ -244,7 +246,18 @@ export function SpendHub({
             <Logo p={p} />
             <h2>{p.name}</h2>
             <p className="text-sm text-muted-foreground">{p.summary || p.categories.join(" · ")}</p>
-            <Badge label={p.tier} />
+            <Badge
+              label={
+                p.capabilities.includes("AUTH")
+                  ? p.auth_setup === "per_user"
+                    ? "Customer credentials"
+                    : "Authorisation available"
+                  : p.config_key
+                    ? "Setup required"
+                    : "Catalogue only"
+              }
+            />
+            <CardSummary provider={p.key} connected={connected.some((c) => c.provider === p.key)} />
             {connected
               .filter((c) => c.provider === p.key)
               .map((c) => (
@@ -289,6 +302,7 @@ export function SpendHub({
 }
 export function ProviderDetail({ provider }: { provider: string }) {
   const { current, email } = useStore();
+  const financial = useFeature("finops_ledger");
   const consentWindow = useRef<Window | null>(null);
   const [confirm, setConfirm] = useState(false);
   const [tab, setTab] = useState("Overview");
@@ -354,7 +368,10 @@ export function ProviderDetail({ provider }: { provider: string }) {
   const details = [
     ["Provider", p.name],
     ["Category", p.categories.map(categoryLabel).join(" · ") || "Other"],
-    ["MatrixKeep status", p.tier],
+    [
+      "Connection classification",
+      p.tier === "MatrixKeep Certified" ? "Authentication tested" : p.tier,
+    ],
     ["Connection status", status],
     [
       "Access",
@@ -381,7 +398,17 @@ export function ProviderDetail({ provider }: { provider: string }) {
         logo={<Logo p={p} />}
       >
         <div className="mt-5 flex flex-wrap gap-2">
-          <Badge label={p.tier} />
+          <Badge
+            label={
+              p.capabilities.includes("AUTH")
+                ? p.auth_setup === "per_user"
+                  ? "Customer credentials"
+                  : "Authorisation available"
+                : p.config_key
+                  ? "Setup required"
+                  : "Catalogue only"
+            }
+          />
           {c && <Badge label={status} />}
         </div>
         <div className="mt-4 flex flex-wrap gap-2">
@@ -420,6 +447,12 @@ export function ProviderDetail({ provider }: { provider: string }) {
             </Button>
           )}
         </div>
+        {financial && (
+          <p className="mt-4 text-sm opacity-85">
+            {operation(provider) ||
+              "Track expenditure with evidence · provider billing access unverified"}
+          </p>
+        )}
       </DetailHero>
       <DetailTabs
         selected={tab}
@@ -430,8 +463,14 @@ export function ProviderDetail({ provider }: { provider: string }) {
           "Related",
           "Activity",
           "AI insight",
-          ...(subscriptions ? ["Subscriptions"] : []),
+          ...(subscriptions && !financial ? ["Subscriptions"] : []),
         ]}
+      />
+      <FinancialPanel
+        key={email + current.id + provider}
+        provider={provider}
+        connected={c?.status === "connected"}
+        tab={tab}
       />
       <section className="rounded-3xl border bg-card p-6 shadow-soft">
         {tab === "Overview" && (
@@ -453,7 +492,7 @@ export function ProviderDetail({ provider }: { provider: string }) {
             ))
           ) : (
             <>
-              <h2>No evidence imported yet.</h2>
+              <h2>No subscription discoveries yet.</h2>
               <p className="text-sm text-muted-foreground">
                 Evidence appears here after a supported import.
               </p>
@@ -514,7 +553,7 @@ export function ProviderDetail({ provider }: { provider: string }) {
                 " · " +
                 evidence.length +
                 " records. Review each discovery to confirm it."
-              : "There is no imported provider evidence to analyse yet."}
+              : "No subscription discoveries to review."}
           </p>
         )}
       </section>
@@ -572,6 +611,16 @@ export function SpendAdmin() {
   return (
     <section className={box}>
       <h2 className="font-display text-2xl">Application integrations</h2>
+      {q.data && (
+        <div className="grid grid-cols-2 gap-2 md:grid-cols-4">
+          {q.data.finance.map(([label, count]) => (
+            <div className={box} key={label}>
+              <span className="text-xs">{label}</span>
+              <p>{count}</p>
+            </div>
+          ))}
+        </div>
+      )}
       <div className="my-3 flex flex-wrap gap-2">
         {["Catalogue", "Connected", "Health", "Usage"].map((t) => (
           <Button variant={t === tab ? "secondary" : "ghost"} key={t} onClick={() => setTab(t)}>
@@ -750,6 +799,33 @@ function AdminRow({ p, saved }: { p: Provider; saved: () => void }) {
         <input type="checkbox" checked={featured} onChange={(e) => setFeatured(e.target.checked)} />{" "}
         Featured
       </label>
+      {(
+        ["aws-sigv4", "azure-blob-storage", "google-cloud-storage", "xero", "digitalocean"] as const
+      )
+        .filter((k) => k === p.key && !p.capabilities.includes("AUTH"))
+        .map((k) => (
+          <Button
+            key={k}
+            variant="outline"
+            onClick={async () => {
+              if (
+                !window.confirm(
+                  "Have you verified a dedicated, read-only MatrixKeep staging integration? " +
+                    operation(k),
+                )
+              )
+                return;
+              try {
+                await governApp({ data: { action: "activateRead", key: k } });
+                saved();
+              } catch {
+                toast.error("Check development configuration and required fields.");
+              }
+            }}
+          >
+            Verify read-only setup
+          </Button>
+        ))}
       <Button disabled={update.isPending} onClick={() => update.mutate()}>
         Save
       </Button>

@@ -32,6 +32,12 @@ export async function syncCatalogue() {
   const result = z
     .object({ data: z.array(provider) })
     .parse(await (await nango("/providers")).json());
+  result.data = result.data.filter(
+    (p) =>
+      !/(^|[-_.])(gmail|outlook|google-mail|microsoft-mail|google-drive|google-calendar|onedrive|one-drive)([-_.]|$)/i.test(
+        p.name,
+      ),
+  );
   for (let i = 0; i < result.data.length; i += 100) {
     const r = await spendDb.from("spend_providers").upsert(
       result.data.slice(i, i + 100).map((v) => ({
@@ -55,7 +61,14 @@ export async function verifyConfig(provider: string, config: string) {
   if (!data.success) throw Error("This staging integration belongs to a different provider.");
 }
 function consentDefaults(provider: string, config: string) {
-  const scope = (wave.scopes as Record<string, string>)[provider];
+  const scope =
+    provider === "digitalocean"
+      ? "billing:read"
+      : provider === "google-cloud-storage"
+        ? "https://www.googleapis.com/auth/devstorage.read_only"
+        : provider === "azure-blob-storage"
+          ? "offline_access https://storage.azure.com/.default"
+          : (wave.scopes as Record<string, string>)[provider];
   if (!scope) return {};
   return {
     integrations_config_defaults: {
@@ -72,6 +85,19 @@ function consentUrl(response: unknown) {
 }
 export async function startConsent(user: string, ws: string | null, key: string, account = user) {
   await spendAccess(user, ws, "connected_apps", account);
+  const permission = await spendDb
+    .from("finops_catalogue")
+    .select("expanded,absent")
+    .eq("key", key)
+    .single();
+  if (
+    !permission.data ||
+    permission.data.absent ||
+    (key.endsWith("-admin") && ["openai-admin", "anthropic-admin"].includes(key)) ||
+    (permission.data.expanded && !(await (await import("./finops.server")).flag(user, "catalogue")))
+  )
+    throw Error("Provider unavailable");
+
   const p = await spendDb
     .from("spend_providers")
     .select("config_key")

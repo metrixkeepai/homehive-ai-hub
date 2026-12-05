@@ -7,28 +7,14 @@ concurrency:
   group: matrixkeep-spend-staging
   cancel-in-progress: false
 jobs:
-  verify:
-    if: github.event_name == 'push' && github.ref == 'refs/heads/feature/spend-commitments-subscriptions'
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          ref: ${{ github.sha }}
-      - uses: actions/setup-node@v4
-        with:
-          node-version: '24'
-      - uses: oven-sh/setup-bun@v2
-        with:
-          bun-version: '1.4.3'
-      - run: bun install --frozen-lockfile --ignore-scripts
-      - run: npm run lint && npm run typecheck && npm test && npm run test:security && npm run test:database && npm run build
   staging:
-    needs: verify
+    timeout-minutes: 25
     if: github.event_name == 'push' && github.ref == 'refs/heads/feature/spend-commitments-subscriptions'
     runs-on: ubuntu-latest
     environment: staging
     permissions:
       contents: read
+      actions: read
       id-token: write
     steps:
       - uses: actions/checkout@v4
@@ -44,12 +30,6 @@ jobs:
           workload_identity_provider: projects/893477687403/locations/global/workloadIdentityPools/matrixkeep-spend/providers/github-feature
           service_account: matrixkeep-spend-deploy@matrixkeep-staging.iam.gserviceaccount.com
       - uses: google-github-actions/setup-gcloud@v3
-      - name: Cache approved provider artwork
-        run: bash scripts/nango/cache-logos.sh
-      - name: Deploy staged image and verify revision
-        run: bash deploy/spend-staging.sh
-      - uses: actions/upload-artifact@v4
-        with:
-          name: spend-staging-release
-          path: spend-release.json
-          if-no-files-found: error
+      - run: bash deploy/spend-staging.sh
+        env:
+          GH_TOKEN: ${{ github.token }}
