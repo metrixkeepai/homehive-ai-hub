@@ -38,5 +38,3 @@ dist-ssr
 *.sln
 *.sw?
 test-results/
-
-/public/images/providers/catalogue/

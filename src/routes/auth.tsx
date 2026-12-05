@@ -1,5 +1,10 @@
+import {
+  onboardingPassword,
+  acceptMembership,
+  resolveMembershipLink,
+} from "@/lib/membership.functions";
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { z } from "zod";
 import { toast } from "sonner";
 import { Toaster } from "@/components/ui/sonner";
@@ -87,8 +92,55 @@ const schema = z.object({
 
 function AuthPage() {
   const navigate = useNavigate();
+  const [inviteSession, setInviteSession] = useState(false);
+  const [inviteError, setInviteError] = useState("");
+  const [inviteReady, setInviteReady] = useState(false);
+  const [reference, setReference] = useState<string | null>(null);
+  const attempt = useRef("");
+  useEffect(() => {
+    let active = true;
+    const url = new URL(window.location.href);
+    const token =
+      new URLSearchParams(url.hash.slice(1)).get("membership") ||
+      (url.searchParams.get("membership") === "1"
+        ? sessionStorage.getItem("membership-invitation")
+        : null);
+    async function initialise() {
+      let ref = url.searchParams.get("membership");
+      if (token) {
+        const invitation = await resolveMembershipLink({ data: { token } });
+        if (!active) return;
+        ref = invitation.reference;
+        if (invitation.email) setEmail(invitation.email);
+        url.searchParams.set("membership", ref ?? "invalid");
+        url.hash = "";
+        window.history.replaceState(null, "", url.pathname + url.search);
+        sessionStorage.removeItem("membership-invitation");
+      }
+      if (
+        (ref && !/^[0-9a-f-]{36}$/i.test(ref)) ||
+        (!ref && (token || url.searchParams.has("membership")))
+      ) {
+        setInviteSession(true);
+        setInviteError("This invitation is no longer valid.");
+      } else setReference(ref);
+      setInviteReady(true);
+    }
+    void initialise().catch(() => {
+      if (active) {
+        setInviteSession(true);
+        setInviteError("The invitation could not be checked. Reopen the email to retry.");
+      }
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
   const [mode, setMode] = useState<"in" | "up">("in");
   const [email, setEmail] = useState("");
+  const [changing, setChanging] = useState(false);
+  const [replacement, setReplacement] = useState("");
+  const [confirmation, setConfirmation] = useState("");
   const [password, setPassword] = useState("");
   const [name, setName] = useState("");
   const [kind, setKind] = useState<"individual" | "business">("individual");
@@ -119,7 +171,46 @@ function AuthPage() {
   }, []);
 
   useEffect(() => {
+    if (!inviteReady) return;
     let active = true;
+    async function goToWorkspace(userId: string) {
+      if (!reference) {
+        if (!new URLSearchParams(location.search).has("membership"))
+          void navigate({ to: "/app", replace: true });
+        return;
+      }
+      setInviteSession(true);
+      const key = userId + reference;
+      if (attempt.current === key) return;
+      attempt.current = key;
+      try {
+        const result = await acceptMembership({ data: { reference } });
+        if (!active) return;
+        if (result.id && (result.state === "joined" || result.state === "already_joined")) {
+          localStorage.setItem("hv-ws", "member-" + result.id);
+          if (result.state === "already_joined") {
+            setInviteError("You have already joined this workspace.");
+            return;
+          }
+          window.location.replace("/app");
+        } else {
+          setInviteError(
+            result.state === "wrong_account"
+              ? "This invitation was sent to another email address."
+              : result.state === "expired"
+                ? "This invitation has expired. Ask the workspace owner to resend it."
+                : "This invitation is no longer valid.",
+          );
+        }
+      } catch (e) {
+        if (active)
+          setInviteError(
+            e instanceof Error
+              ? e.message
+              : "The invitation could not be accepted. Please try again.",
+          );
+      }
+    }
     (async () => {
       const params = new URLSearchParams(window.location.search);
       const code = params.get("code");
@@ -127,15 +218,13 @@ function AuthPage() {
         setCheckingSession(true);
         const { error } = await supabase.auth.exchangeCodeForSession(code);
         if (!active) return;
-        if (!error || (await supabase.auth.getSession()).data.session) {
-          navigate({ to: "/app", replace: true });
-          return;
-        }
+        if (error && !(await supabase.auth.getSession()).data.session)
+          toast.error("Please sign in to continue.");
       }
       const { data } = await supabase.auth.getSession();
       if (!active) return;
       if (data.session) {
-        navigate({ to: "/app", replace: true });
+        void goToWorkspace(data.session.user.id);
         return;
       }
     })()
@@ -148,14 +237,15 @@ function AuthPage() {
     const { data } = supabase.auth.onAuthStateChange((_e, s) => {
       if (s)
         setTimeout(() => {
-          if (active) void navigate({ to: "/app", replace: true });
+          if (active) void goToWorkspace(s.user.id);
         }, 0);
     });
     return () => {
       active = false;
+      attempt.current = "";
       data.subscription.unsubscribe();
     };
-  }, [navigate]);
+  }, [navigate, reference, inviteReady]);
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -175,7 +265,9 @@ function AuthPage() {
       const { error } = await supabase.auth.signUp({
         ...p.data,
         options: {
-          emailRedirectTo: window.location.origin + "/app/plans",
+          emailRedirectTo:
+            window.location.origin +
+            (reference ? "/auth?membership=" + encodeURIComponent(reference) : "/app/plans"),
           data: {
             full_name: name.trim().slice(0, 100),
             account_type: kind,
@@ -190,8 +282,30 @@ function AuthPage() {
       if (error) toast.error(error.message);
       else setSent(true);
     } else {
-      const { error } = await supabase.auth.signInWithPassword(p.data);
-      if (error) toast.error(error.message);
+      try {
+        if (reference) {
+          if (changing && (replacement !== confirmation || !replacement))
+            throw Error("Enter the same new password twice.");
+          const state = await onboardingPassword({
+            data: { reference, ...p.data, ...(changing ? { replacement } : {}) },
+          });
+          if (state === "change") {
+            setChanging(true);
+            return;
+          }
+          if (changing && state !== "changed")
+            throw Error("Reopen the latest invitation and sign in again.");
+        }
+        const { error } = await supabase.auth.signInWithPassword({
+          ...p.data,
+          password: changing ? replacement : p.data.password,
+        });
+        if (error) toast.error(error.message);
+      } catch (error) {
+        toast.error(error instanceof Error ? error.message : "Sign-in failed.");
+      } finally {
+        setBusy(false);
+      }
     }
     setBusy(false);
   };
@@ -201,12 +315,76 @@ function AuthPage() {
     const r = await supabase.auth.signInWithOAuth({
       provider: "google",
       // Land on the app shell so a successful SSO never paints the login form.
-      options: { redirectTo: window.location.origin + "/app" },
+      options: {
+        redirectTo:
+          window.location.origin +
+          (reference ? "/auth?membership=" + encodeURIComponent(reference) : "/app"),
+      },
     });
     if (r.error) toast.error(r.error.message ?? "Google sign-in failed");
   };
 
-  if (checkingSession) {
+  if (changing && !inviteSession)
+    return (
+      <main className="mx-auto max-w-md space-y-5 px-6 py-16">
+        <Logo />
+        <h1 className="font-display text-3xl">Create your password</h1>
+        <form onSubmit={submit} className="grid gap-4">
+          <label>
+            New password
+            <input
+              required
+              minLength={8}
+              maxLength={72}
+              type="password"
+              autoComplete="new-password"
+              value={replacement}
+              onChange={(e) => setReplacement(e.target.value)}
+              className="block w-full rounded-xl border p-2"
+            />
+          </label>
+          <label>
+            Confirm password
+            <input
+              required
+              type="password"
+              autoComplete="new-password"
+              value={confirmation}
+              onChange={(e) => setConfirmation(e.target.value)}
+              className="block w-full rounded-xl border p-2"
+            />
+          </label>
+          <Button disabled={busy}>Save password &amp; continue</Button>
+        </form>
+        <Toaster />
+      </main>
+    );
+
+  if (inviteSession)
+    return (
+      <main className="mx-auto max-w-md space-y-5 px-6 py-16">
+        <Logo />
+        <h1 className="font-display text-3xl">Join your shared workspace</h1>
+        <p>Your workspace owner provides the subscription.</p>
+        {inviteError && <p role="alert">{inviteError}</p>}
+        {!inviteError && <p role="status">Joining your workspace…</p>}
+        {inviteError === "You have already joined this workspace." && (
+          <Button onClick={() => window.location.replace("/app")}>Open workspace</Button>
+        )}
+        <Button
+          variant="outline"
+          onClick={async () => {
+            await supabase.auth.signOut();
+            attempt.current = "";
+            setInviteSession(false);
+            setInviteError("");
+          }}
+        >
+          Use another login
+        </Button>
+      </main>
+    );
+  if (!inviteReady || checkingSession) {
     return (
       <div className="auth-experience flex min-h-screen items-center justify-center bg-background px-6">
         <div className="text-center">

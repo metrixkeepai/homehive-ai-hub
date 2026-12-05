@@ -45,8 +45,10 @@ export function attachVoice(server, env = process.env) {
       const admin = createClient(env.SUPABASE_URL, env.SUPABASE_SERVICE_ROLE_KEY, {
         auth: { persistSession: false },
       });
-      const reservation = await admin.rpc("reserve_operation", {
-        _user: data.user.id,
+      const owner = url.searchParams.get("owner") || data.user.id;
+      const reservation = await admin.rpc("reserve_workspace_operation", {
+        _actor: data.user.id,
+        _owner: owner,
         _workspace: workspace,
         _feature: "voice",
         _units: 5,
@@ -54,7 +56,7 @@ export function attachVoice(server, env = process.env) {
       if (reservation.error || !reservation.data || !env.OPENAI_API_KEY) return reject(403);
       if (socket.destroyed) return;
       wss.handleUpgrade(request, socket, head, (browser) =>
-        relay(browser, { db, admin, userId: data.user.id, workspace, property, env }),
+        relay(browser, { db, admin, userId: owner, workspace, property, env }),
       );
     } catch {
       reject(503);
@@ -162,7 +164,8 @@ function relay(browser, { db, admin, userId, workspace, property, env }) {
         if (++toolCalls > 20 || event.name !== "find_records") return close();
         const args = JSON.parse(event.arguments);
         const intent = seraIntent(String(args.query ?? "").slice(0, 500));
-        const result = await db.rpc("sera_retrieve", {
+        const result = await db.rpc("workspace_sera_retrieve", {
+          _owner: userId,
           _workspace: workspace,
           _property: property,
           _intent: intent,

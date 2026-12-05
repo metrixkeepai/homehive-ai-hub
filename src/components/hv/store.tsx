@@ -1,3 +1,4 @@
+import { joinedWorkspaces } from "@/lib/membership.functions";
 import {
   createContext,
   useCallback,
@@ -76,6 +77,11 @@ const emptyProfile: Profile = {
   trial_ends_at: null,
 };
 export type Workspace = {
+  selection?: string;
+  ownerId?: string;
+  role?: "admin" | "member";
+  plan?: string;
+  assignment?: string | null;
   id: string | null;
   name: string;
   type: "individual" | "business" | "enterprise";
@@ -89,6 +95,7 @@ export const isArchivedItem = (item: Item) =>
 type Ctx = {
   added: Record<string, Item[]>;
   add: (slug: string, item: Item) => Promise<boolean>;
+  checkSectionAdd: (slug: string) => ReturnType<typeof checkAdd>;
   addReturning: (slug: string, item: Item) => Promise<string | null>;
   remove: (slug: string, id: string) => Promise<void>;
   update: (id: string, item: Item) => Promise<boolean>;
@@ -111,6 +118,12 @@ const personal: Workspace = { id: null, name: "Personal", type: "individual" };
 const StoreCtx = createContext<Ctx>({
   added: {},
   add: async () => false,
+  checkSectionAdd: () => ({
+    ok: false,
+    reason: "locked",
+    feature: "rooms",
+    label: "rooms",
+  }),
   addReturning: async () => null,
   remove: async () => {},
   update: async () => false,
@@ -205,8 +218,25 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     const { data: u } = await supabase.auth.getUser();
     if (!u.user) return;
     setEmail(u.user.email ?? "");
-    let query = supabase.from("home_items").select(ROW_SELECT).eq("user_id", u.user.id);
-    query = wsId ? query.eq("workspace_id", wsId) : query.is("workspace_id", null);
+    let shared: Workspace[];
+    try {
+      shared = await joinedWorkspaces();
+    } catch {
+      if (sequence === loadSequence.current) {
+        setAllRows([]);
+        setAdded({});
+        setRawWs([]);
+        toast.error("Shared workspaces unavailable.");
+      }
+      return;
+    }
+    const grant = shared.find((w) => w.selection === wsId);
+    const activeId = grant ? grant.id : wsId;
+    let query = supabase
+      .from("home_items")
+      .select(ROW_SELECT)
+      .eq("user_id", grant?.ownerId ?? u.user.id);
+    query = activeId ? query.eq("workspace_id", activeId) : query.is("workspace_id", null);
     const [records, { data: p, error: profileError }, { data: ws, error: workspaceError }] =
       await Promise.all([
         query.order("created_at", { ascending: false }).order("id").range(0, 499),
@@ -226,13 +256,13 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     }
     // A saved selection can outlive a deleted workspace or belong to a previous account.
     // Reset the query scope as well as the displayed workspace, then reload personal records.
-    if (wsId && !(ws ?? []).some((workspace) => workspace.id === wsId)) {
+    if (wsId && !grant && !(ws ?? []).some((workspace) => workspace.id === wsId)) {
       ++loadSequence.current;
       setAllRows([]);
       setAdded({});
       setHasMore(false);
       cursor.current = null;
-      setRawWs((ws ?? []) as Workspace[]);
+      setRawWs([...((ws ?? []) as Workspace[]), ...shared]);
       setWsId(null);
       localStorage.removeItem("hv-ws");
       return;
@@ -245,7 +275,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     setHasMore(rows.length === 500);
     cursor.current = (rows.at(-1) as Row | undefined) ?? null;
     setAllRows((rows ?? []) as Row[]);
-    setRawWs((ws ?? []) as Workspace[]);
+    setRawWs([...((ws ?? []) as Workspace[]), ...shared]);
     const loaded = p ? { ...emptyProfile, ...(p as Partial<Profile>) } : emptyProfile;
     const expiredGrant =
       loaded.plan_source?.startsWith("voucher:") &&
@@ -266,6 +296,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     void load();
   }, [load]);
 
+  const selectedGrant = rawWs.find((w) => w.selection && w.selection === wsId);
+  const recordWorkspaceId = selectedGrant ? selectedGrant.id : wsId;
   const findRecord = useCallback(
     async (section: string, id: string) => {
       const sequence = loadSequence.current;
@@ -274,17 +306,19 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       let query = supabase
         .from("home_items")
         .select(ROW_SELECT)
-        .eq("user_id", auth.user.id)
+        .eq("user_id", selectedGrant?.ownerId ?? auth.user.id)
         .eq("id", id)
         .eq("section", section);
-      query = wsId ? query.eq("workspace_id", wsId) : query.is("workspace_id", null);
+      query = recordWorkspaceId
+        ? query.eq("workspace_id", recordWorkspaceId)
+        : query.is("workspace_id", null);
       const { data, error } = await query.maybeSingle();
       if (error) throw new Error("Record could not be loaded");
       if (sequence !== loadSequence.current || !data) return null;
       setAllRows((rows) => (rows.some((r) => r.id === id) ? rows : [...rows, data as Row]));
       return toItem(data as Row);
     },
-    [wsId],
+    [recordWorkspaceId, selectedGrant?.ownerId],
   );
   const searchRecords = useCallback(
     async (text: string) => {
@@ -292,22 +326,34 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       if (!words.length) return [];
       const { data: auth, error: authError } = await supabase.auth.getUser();
       if (authError || !auth.user) throw new Error("Sign in to search records");
-      let query = supabase.from("home_items").select(ROW_SELECT).eq("user_id", auth.user.id);
-      query = wsId ? query.eq("workspace_id", wsId) : query.is("workspace_id", null);
+      let query = supabase
+        .from("home_items")
+        .select(ROW_SELECT)
+        .eq("user_id", selectedGrant?.ownerId ?? auth.user.id);
+      query = recordWorkspaceId
+        ? query.eq("workspace_id", recordWorkspaceId)
+        : query.is("workspace_id", null);
       for (const word of words) query = query.or(`title.ilike.%${word}%,subtitle.ilike.%${word}%`);
       const { data, error } = await query.order("created_at", { ascending: false }).limit(20);
       if (error) throw new Error("Search is temporarily unavailable");
-      return (data ?? []).map((row) => ({ section: row.section, item: toItem(row as Row) }));
+      return (data ?? []).map((row) => ({
+        section: row.section,
+        item: toItem(row as Row),
+      }));
     },
-    [wsId],
+    [recordWorkspaceId, selectedGrant?.ownerId],
   );
 
   const personalWs: Workspace =
     profile && profile.account_type !== "individual"
-      ? { id: null, name: profile.org_name || "My organisation", type: profile.account_type }
+      ? {
+          id: null,
+          name: profile.org_name || "My organisation",
+          type: profile.account_type,
+        }
       : personal;
   const workspaces = [personalWs, ...rawWs];
-  const current = workspaces.find((w) => w.id === wsId) ?? personalWs;
+  const current = workspaces.find((w) => (w.selection ?? w.id) === wsId) ?? personalWs;
   const propertySlug: "my-home" | "locations" =
     current.type === "individual" ? "my-home" : "locations";
   useEffect(() => {
@@ -345,8 +391,18 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     const sequence = loadSequence.current;
     const last = cursor.current;
     setLoadingMore(true);
-    let query = supabase.from("home_items").select(ROW_SELECT);
-    query = wsId ? query.eq("workspace_id", wsId) : query.is("workspace_id", null);
+    const { data: auth } = await supabase.auth.getUser();
+    if (!auth.user) {
+      setLoadingMore(false);
+      return;
+    }
+    let query = supabase
+      .from("home_items")
+      .select(ROW_SELECT)
+      .eq("user_id", current.ownerId ?? auth.user.id);
+    query = recordWorkspaceId
+      ? query.eq("workspace_id", recordWorkspaceId)
+      : query.is("workspace_id", null);
     const { data, error } = await query
       .or(`created_at.lt.${last.created_at},and(created_at.eq.${last.created_at},id.gt.${last.id})`)
       .order("created_at", { ascending: false })
@@ -366,13 +422,16 @@ export function StoreProvider({ children }: { children: ReactNode }) {
 
   const add = async (slug: string, item: Item): Promise<boolean> =>
     (await addReturning(slug, item)) !== null;
-  const addReturning = async (slug: string, item: Item): Promise<string | null> => {
-    const plan = profile?.plan ?? "free";
-    const gate = checkAdd(
+  const checkSectionAdd = (slug: string) => {
+    const plan = current.plan ?? profile?.plan ?? "free";
+    return checkAdd(
       effective(plan, published[plan]),
       slug,
       allRows.filter((r) => r.section === slug).length,
     );
+  };
+  const addReturning = async (slug: string, item: Item): Promise<string | null> => {
+    const gate = checkSectionAdd(slug);
     if (!gate.ok) {
       openUpgrade(gate);
       return null;
@@ -380,12 +439,13 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     const { data, error } = await supabase
       .from("home_items")
       .insert({
+        ...(current.ownerId ? { user_id: current.ownerId } : {}),
         workspace_id: current.id,
         section: slug,
         title: item.title.slice(0, 200),
         subtitle: item.subtitle.slice(0, 500),
         fields: item.fields,
-        property_id: item.propertyId ?? null,
+        property_id: item.propertyId ?? current.assignment ?? null,
       })
       .select(ROW_SELECT)
       .single();
@@ -433,6 +493,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       value={{
         added,
         add,
+        checkSectionAdd,
         addReturning,
         remove,
         update,

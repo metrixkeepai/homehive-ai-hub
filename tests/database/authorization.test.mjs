@@ -30,7 +30,7 @@ before(async () => {
     CREATE SCHEMA auth; CREATE SCHEMA storage;
     CREATE FUNCTION auth.uid() RETURNS uuid LANGUAGE sql STABLE AS $$ SELECT nullif(current_setting('request.jwt.claim.sub', true), '')::uuid $$;
     CREATE FUNCTION auth.role() RETURNS text LANGUAGE sql STABLE AS $$ SELECT nullif(current_setting('request.jwt.claim.role', true), '') $$;
-    CREATE TABLE auth.users(id uuid PRIMARY KEY, email text, email_confirmed_at timestamptz, raw_user_meta_data jsonb DEFAULT '{}');
+    CREATE TABLE auth.users(id uuid PRIMARY KEY, email text, email_confirmed_at timestamptz, encrypted_password text, raw_app_meta_data jsonb default '{}', raw_user_meta_data jsonb DEFAULT '{}');
     CREATE TABLE storage.objects(id uuid DEFAULT gen_random_uuid(), bucket_id text, name text, metadata jsonb);
     ALTER TABLE storage.objects ENABLE ROW LEVEL SECURITY;
     CREATE FUNCTION storage.foldername(text) RETURNS text[] LANGUAGE sql AS $$ SELECT string_to_array($1, '/') $$;
@@ -326,7 +326,7 @@ test("expired Stripe periods fail closed without waiting for webhooks", async ()
   const actual = (await db.query("SELECT public.account_entitlements($1) AS ent", [a])).rows[0].ent;
   const free = (
     await db.query(
-      "SELECT entitlements AS ent FROM public.plan_defaults WHERE plan_key='business_free'",
+      "SELECT entitlements AS ent FROM public.effective_plan_catalogue() WHERE plan_key='business_free'",
     )
   ).rows[0].ent;
   assert.deepEqual(actual, free);
@@ -769,7 +769,7 @@ test("approved capture allowance reaches the catalogue and shared receipt/speech
   await db.exec("update runtime_limits set ai_enabled=true");
   const version =
     await db.query(`insert into plan_versions(plan_key,version,name,audience,monthly,yearly,capacity,benefits,status,entitlements)
-    values('home',999,'QA Home','individual',4.99,49,'{}','{}','draft','{"ai_captures":{"on":true,"limit":2}}') returning id`);
+    values('home',999,'QA Home','individual',4.99,49,'{}','{}','draft','{"ai_captures":{"on":true,"limit":2},"connected_apps":{"on":true,"limit":3,"unit":"count"}}') returning id`);
   await db.query("select approve_catalogue_version($1,$2)", [version.rows[0].id, b]);
   const published = await db.query(
     "select name,entitlements->'ai_captures' as capture from effective_plan_catalogue() where plan_key='home'",
@@ -887,84 +887,452 @@ test("voucher reservations enforce eligibility, release abandonment and finalise
   }
 });
 
-test("subscription confirmation, renewal links and audit are atomic and tenant scoped", async () => {
-  const id = await db.query(
-    "insert into spend_candidates(user_id,source,evidence_key,facts) values($1,'documents','qa-proof','{}') returning id",
-    [a],
-  );
-  const candidate = id.rows[0].id;
-  const args = [
-    a,
-    null,
-    null,
-    "Broadband",
-    "Provider",
-    '[["Currency","GBP"],["Amount","29"],["Frequency","monthly"]]',
-    candidate,
-    [],
-    "2027-01-31",
-  ];
-  const rpc = "select save_spend_passport($1,$2,$3,$4,$5,$6,$7,$8,$9) as id";
-  await assert.rejects(asUser(a, rpc, args), /permission denied/);
-  const saved = (await db.query(rpc, args)).rows[0].id;
-  assert.equal((await db.query(rpc, args)).rows[0].id, saved);
+test("household and business seats reserve once, require the verified recipient, rotate, expire and release", async () => {
+  for (const [plan, ws] of [
+    ["home", null],
+    ["business_starter", workspace],
+  ]) {
+    const owner = ws ? b : a;
+    const email = (ws ? "office" : "family") + "@example.test";
+    await db.query("update profiles set plan=$1,plan_source='admin' where id=$2", [plan, owner]);
+    const invitee = (
+      await db.query("insert into auth.users(id,email) values(gen_random_uuid(),$1) returning id", [
+        email,
+      ])
+    ).rows[0].id;
+    const token = "1".repeat(64),
+      replacement = "2".repeat(64);
+    const issue = (hash, address = email) =>
+      db.query("select issue_member_invitation($1,$1,$2,$3,'Guest','member',null,$4) as id", [
+        owner,
+        ws,
+        address,
+        hash,
+      ]);
+    const id = (await issue(token)).rows[0].id;
+    const dispatch = async () =>
+      (
+        await db.query(
+          "select dispatch_id,token_hash from workspace_invitations where member_id=$1",
+          [id],
+        )
+      ).rows[0];
+    const firstDispatch = await dispatch();
+    await db.query("select issue_member_invitation($1,$1,$2,$3,'Guest','member',null,$4,false)", [
+      owner,
+      ws,
+      email,
+      replacement,
+    ]);
+    assert.deepEqual(await dispatch(), firstDispatch);
+    assert.equal(
+      (
+        await db.query(
+          "select has_function_privilege('authenticated','public.member_email_matches(uuid,text,boolean)','execute') allowed",
+        )
+      ).rows[0].allowed,
+      false,
+    );
+    const usage = async () =>
+      Number((await db.query("select member_seats($1) as n", [owner])).rows[0].n);
+    assert.equal(await usage(), 2);
+    assert.equal((await issue(replacement)).rows[0].id, id);
+    assert.equal(await usage(), 2);
+    await assert.rejects(asUser(invitee, "select token_hash from workspace_invitations"));
+    assert.equal(
+      (await asUser(invitee, "select id from workspace_members where id=$1", [id])).rows.length,
+      0,
+    );
+    await assert.rejects(
+      db.query("select accept_member_invitation($1,$2)", [invitee, replacement]),
+      /Invitation unavailable/,
+    );
+    await db.query("update auth.users set email_confirmed_at=now() where id=$1", [invitee]);
+    const accept = (actor, hash) =>
+      db.query("select accept_member_invitation($1,$2)", [actor, hash]);
+    await assert.rejects(accept(owner, replacement), /Invitation unavailable/);
+    await assert.rejects(accept(invitee, token), /Invitation unavailable/);
+    await db.query(
+      "update workspace_invitations set expires_at=now()-interval '1 second' where member_id=$1",
+      [id],
+    );
+    assert.equal(await usage(), 1);
+    await assert.rejects(accept(invitee, replacement), /Invitation unavailable/);
+    await issue(token);
+    const reference = (await db.query("select membership_link_reference($1) as ref", [token]))
+      .rows[0].ref;
+    const join = async (actor) =>
+      (
+        await db.query("select join_member_invitation($1,$2)->>'state' as state", [
+          actor,
+          reference,
+        ])
+      ).rows[0].state;
+    assert.equal(await join(owner), "wrong_account");
+    assert.equal(await join(invitee), "joined");
+    assert.equal(await join(invitee), "already_joined");
+    assert.equal(
+      (await db.query("select membership_link_reference($1) as ref", [token])).rows[0].ref,
+      reference,
+    );
+    await assert.rejects(accept(invitee, token), /Invitation unavailable/);
+    assert.equal(await usage(), 2);
+    const cap = Number(
+      (await db.query("select account_entitlements($1)->'users'->>'limit' as cap", [owner])).rows[0]
+        .cap,
+    );
+    for (let n = 2; n < cap; n++) await issue(n.toString(16).padStart(64, "0"), n + "-" + email);
+    await assert.rejects(issue(replacement, "limit-" + email), /allowance reached/);
+    const manage = (actor, action) =>
+      db.query("select manage_workspace_member($1,$2,$3)", [actor, id, action]);
+    await assert.rejects(manage(invitee, "edit"), /Administrator required/);
+    await manage(owner, "deactivate");
+    assert.equal(await usage(), cap - 1);
+    await manage(owner, "reactivate");
+    assert.equal(await usage(), cap);
+    await manage(owner, "remove");
+    assert.equal(await usage(), cap - 1);
+    assert.equal(
+      (await db.query("select id from auth.users where id=$1", [invitee])).rows.length,
+      1,
+    );
+    await db.query("delete from workspace_members where owner_id=$1", [owner]);
+  }
+});
+
+test("member writes draw on the owner's document allowance and survive access revocation", async () => {
+  for (const [audience, plan] of [
+    ["individual", "home"],
+    ["business", "business_starter"],
+  ]) {
+    const makeUser = async (name) =>
+      (
+        await db.query(
+          "insert into auth.users(id,email,email_confirmed_at) values(gen_random_uuid(),$1,now()) returning id",
+          [audience + name + "@example.test"],
+        )
+      ).rows[0].id;
+    const owner = await makeUser("owner"),
+      guest = await makeUser("guest");
+    await db.query(
+      "update profiles set account_type=$2,plan=$3,plan_source='admin',limit_overrides=$4 where id=$1",
+      [owner, audience, plan, '{"docs":3}'],
+    );
+    const ws =
+      audience === "business"
+        ? (
+            await db.query("insert into workspaces(owner_id,name) values($1,'QA') returning id", [
+              owner,
+            ])
+          ).rows[0].id
+        : null;
+    const id = (
+      await db.query(
+        "select issue_member_invitation($1,$1,$2,$3,'QA','member',null,repeat('3',64)) id",
+        [owner, ws, audience + "guest@example.test"],
+      )
+    ).rows[0].id;
+    await db.query("select accept_member_invitation($1,repeat('3',64))", [guest]);
+    const add = (actor) =>
+      asUser(
+        actor,
+        "insert into home_items(user_id,workspace_id,section,title) values($1,$2,'documents','Shared') returning id,created_by",
+        [owner, ws],
+      );
+    await add(owner);
+    const written = await add(guest);
+    assert.equal(written.rows[0].created_by, guest);
+    await add(guest);
+    for (const actor of [owner, guest]) await assert.rejects(add(actor), /Plan capacity reached/);
+    const list = (actor) =>
+      asUser(actor, "select id from home_items where user_id=$1 and section='documents'", [owner]);
+    assert.equal((await list(owner)).rows.length, 3);
+    assert.equal((await list(guest)).rows.length, 3);
+    assert.equal((await list(a)).rows.length, 0);
+    await db.query("select manage_workspace_member($1,$2,'deactivate')", [owner, id]);
+    assert.equal((await list(guest)).rows.length, 0);
+    await db.query("select manage_workspace_member($1,$2,'reactivate')", [owner, id]);
+    assert.equal((await list(guest)).rows.length, 3);
+    await db.query("select manage_workspace_member($1,$2,'remove')", [owner, id]);
+    assert.equal((await list(guest)).rows.length, 0);
+    assert.equal((await list(owner)).rows.length, 3);
+  }
+});
+
+test("owner and accepted members share one Sera ledger, with scope changes and revocation", async () => {
+  for (const business of [false, true]) {
+    const make = async () =>
+      (
+        await db.query(
+          "insert into auth.users(id,email,email_confirmed_at) values(gen_random_uuid(),gen_random_uuid()::text||'@example.test',now()) returning id,email",
+        )
+      ).rows[0];
+    const owner = await make(),
+      guest = await make();
+    const plan = business ? "business_starter" : "home";
+    await db.query("update profiles set plan_source='admin',plan=$2,account_type=$3 where id=$1", [
+      owner.id,
+      plan,
+      business ? "business" : "individual",
+    ]);
+    const ws = business
+      ? (
+          await db.query(
+            "insert into workspaces(owner_id,name) values($1,'Sera QA') returning id",
+            [owner.id],
+          )
+        ).rows[0].id
+      : null;
+    await db.query("begin");
+    try {
+      await db.query(
+        "update plan_defaults set entitlements=jsonb_set(entitlements,'{sera_questions}',jsonb_build_object('on',true,'limit',2)) where plan_key=$1",
+        [plan],
+      );
+      await db.query(
+        "update plan_versions set entitlements=jsonb_set(entitlements,'{sera_questions}',jsonb_build_object('on',true,'limit',2)) where plan_key=$1 and status='approved'",
+        [plan],
+      );
+      const grant = (
+        await db.query(
+          "select issue_member_invitation($1,$1,$2,$3,'Guest','member',null,repeat('a',64)) id",
+          [owner.id, ws, guest.email],
+        )
+      ).rows[0].id;
+      await db.query("select accept_member_invitation($1,repeat('a',64))", [guest.id]);
+      const charge = (actor, account, space) =>
+        db.query("select reserve_workspace_operation($1,$2,$3,'sera',1,0)", [
+          actor,
+          account,
+          space,
+        ]);
+      const used = async (account) =>
+        (await db.query("select membership_usage($1) usage", [account])).rows[0].usage.sera_used;
+      // A native OAuth request holds capacity through code exchange. Consent remains user-bound.
+      const hold = (actor, provider) =>
+        db.query(
+          "insert into connector_oauth_requests(state_hash,user_id,account_id,workspace_id,provider,verifier,redirect_uri) values(gen_random_uuid()::text,$1,$2,$3,$4,'qa-only','https://example.test/return')",
+          [actor, owner.id, ws, provider],
+        );
+      await db.query("savepoint missing_policy");
+      for (const table of ["plan_defaults", "plan_versions"])
+        await db.query(
+          `update ${table} set entitlements=entitlements-'connected_apps' where plan_key=$1`,
+          [plan],
+        );
+      await assert.rejects(hold(guest.id, "onedrive"), { code: "MK001" });
+      await db.query("rollback to savepoint missing_policy");
+      for (const table of ["plan_defaults", "plan_versions"]) {
+        await db.query(
+          `update ${table} set entitlements=jsonb_set(entitlements,'{connected_apps}',jsonb_build_object('on',true,'limit',2)) where plan_key=$1` +
+            (table === "plan_versions" ? " and status='approved'" : ""),
+          [plan],
+        );
+      }
+      await hold(owner.id, "outlook");
+      await hold(guest.id, "onedrive");
+      const capacity = async (id) =>
+        Number((await db.query("select connected_app_usage($1) n", [id])).rows[0].n);
+      assert.equal(await capacity(owner.id), 2);
+      assert.equal(await capacity(guest.id), 0);
+      for (const [actor, provider] of [
+        [owner.id, "onedrive"],
+        [guest.id, "outlook"],
+      ]) {
+        await db.query("savepoint cap");
+        await assert.rejects(hold(actor, provider), /Connected app allowance reached/);
+        await db.query("rollback to savepoint cap");
+      }
+      await db.query(
+        "update connector_oauth_requests set claimed=true where user_id=$1 and account_id=$2",
+        [guest.id, owner.id],
+      );
+      await db.query(
+        "insert into app_user_connections(user_id,account_id,workspace_id,connector_id,connection_key_ciphertext) values($1,$2,$3,'onedrive','qa-only')",
+        [guest.id, owner.id, ws],
+      );
+      assert.equal(await capacity(owner.id), 2);
+      await db.query("select disconnect_connector($1,'onedrive')", [guest.id]);
+      assert.equal(await capacity(owner.id), 1);
+      await db.query("delete from connector_oauth_requests where account_id=$1", [owner.id]);
+      assert.equal(await capacity(owner.id), 0);
+      await charge(owner.id, owner.id, ws);
+      await charge(guest.id, owner.id, ws);
+      assert.equal(await used(owner.id), 2);
+      assert.equal(await used(guest.id), 0);
+      // Use savepoints because a rejected SQL statement aborts the current transaction.
+      const denied = async (fn, message) => {
+        await db.query("savepoint denied");
+        await assert.rejects(fn(), message);
+        await db.query("rollback to savepoint denied");
+      };
+      for (const actor of [owner.id, guest.id])
+        await denied(() => charge(actor, owner.id, ws), /Monthly quota reached/);
+      await charge(guest.id, guest.id, null);
+      assert.equal(await used(guest.id), 1);
+      assert.equal(await used(owner.id), 2);
+      for (const action of ["deactivate", "reactivate", "remove"]) {
+        await db.query("select manage_workspace_member($1,$2,$3)", [owner.id, grant, action]);
+        if (action !== "reactivate")
+          await denied(() => charge(guest.id, owner.id, ws), /Workspace unavailable/);
+      }
+    } finally {
+      await db.query("rollback");
+    }
+  }
+});
+
+test("temporary credentials rotate only for the provisioned account and retire atomically on private password change", async () => {
+  const owner = (
+    await db.query(
+      "insert into auth.users(id,email) values(gen_random_uuid(),'password-owner@example.test') returning id",
+    )
+  ).rows[0].id;
+  await db.query("update profiles set plan='family',plan_source='admin' where id=$1", [owner]);
+  const email = "password-member@example.test";
+  let ref = crypto.randomUUID();
+  const verifier = "a".repeat(64),
+    link = "e".repeat(64),
+    envelope = "Q".repeat(80);
+  async function issue(resend) {
+    return (
+      await db.query(
+        "select prepare_member_delivery($1,$1,null,$2,'QA','member',null,$3,$4,$5,$6,$7) issued",
+        [
+          owner,
+          email,
+          resend,
+          ref,
+          crypto.randomUUID().replaceAll("-", "").repeat(2),
+          envelope,
+          verifier,
+        ],
+      )
+    ).rows[0].issued;
+  }
+  const first = await issue(false);
+  assert.equal(first.provision, true);
   assert.equal(
-    (await asUser(b, "select * from spend_events where passport_id=$1", [saved])).rows.length,
+    (await db.query("select * from matrixkeep_mail.claim_invitation_delivery($1,$2)", [ref, link]))
+      .rows.length,
     0,
   );
-  assert.equal(
-    (await asUser(a, "select * from spend_events where passport_id=$1", [saved])).rows.length,
-    1,
-  );
+  const user = (
+    await db.query(
+      "insert into auth.users(id,email,raw_app_meta_data,encrypted_password) values(gen_random_uuid(),$1,jsonb_build_object('mk_onboarding_member',$2::text),'bootstrap') returning id",
+      [email, first.member],
+    )
+  ).rows[0].id;
+  await db.query("select finish_member_provisioning($1)", [first.member]);
+  const old = ref;
+  ref = crypto.randomUUID();
+  assert.equal((await issue(true)).member, first.member);
+  await db.query("select finish_member_provisioning($1)", [first.member]);
   assert.equal(
     (
       await db.query(
-        "select count(*)::int as n from record_links where source_item_id=$1 and relationship_type='SUBSCRIPTION_RENEWAL'",
-        [saved],
+        "select count(*)::int n from matrixkeep_mail.invitation_credentials where dispatch_id=$1",
+        [old],
       )
     ).rows[0].n,
-    1,
-  );
-  await assert.rejects(
-    db.query(rpc, [a, workspace, null, "Other", "Provider", "[]", null, [], null]),
-    /Workspace unavailable/,
-  );
-  await assert.rejects(
-    db.query(rpc, [a, null, saved, "Other", "Provider", "[]", null, [item], null]),
-    /Related record unavailable/,
-  );
-  assert.equal(
-    (await asUser(b, "select * from spend_candidates where id=$1", [candidate])).rows.length,
     0,
   );
-  await assert.rejects(
-    asUser(a, "insert into home_items(section,title) values ('subscriptions','Bypass')"),
+  assert.equal(
+    (await db.query("select * from matrixkeep_mail.claim_invitation_delivery($1,$2)", [ref, link]))
+      .rows[0].envelope,
+    envelope,
+  );
+  await db.query("select matrixkeep_mail.finish_membership_message($1,true)", [ref]);
+  assert.equal(
+    (
+      await db.query(
+        "select count(*)::int n from matrixkeep_mail.invitation_credentials where dispatch_id=$1",
+        [ref],
+      )
+    ).rows[0].n,
+    0,
+  );
+  const check = async (proof, change) =>
+    (
+      await db.query("select check_member_password($1,$2,$3,$4,$5) result", [
+        ref,
+        email,
+        proof,
+        link,
+        change,
+      ])
+    ).rows[0].result;
+  assert.equal((await check("b".repeat(64), false)).state, "invalid");
+  const challenge = await check(verifier, true);
+  assert.equal(challenge.identity, user);
+  const change = async (nonce) =>
+    db.transaction(async (tx) => {
+      await tx.query("update auth.users set encrypted_password='private' where id=$1", [user]);
+      await tx.query(
+        "update auth.users set raw_app_meta_data=jsonb_build_object('mk_onboarding_member',$2::text,'mk_password_change',$3::text) where id=$1",
+        [user, first.member, nonce],
+      );
+    });
+  await assert.rejects(change(crypto.randomUUID()), /setup unavailable/);
+  await change(challenge.nonce);
+  assert.equal((await check(verifier, true)).state, "ordinary");
+  assert.equal(
+    (await db.query("select raw_app_meta_data as meta from auth.users where id=$1", [user])).rows[0]
+      .meta.mk_onboarding_member,
+    undefined,
+  );
+  ref = crypto.randomUUID();
+  assert.equal((await issue(true)).provision, false);
+  assert.equal(
+    (await db.query("select * from matrixkeep_mail.claim_invitation_delivery($1,$2)", [ref, link]))
+      .rows[0].envelope,
+    null,
   );
 });
-test("passport and connected app allowances are independent and a consent lease expires", async () => {
-  const who = "77777777-7777-4777-8777-777777777777";
-  await db.query("insert into auth.users(id,email) values($1,'spend-cap@example.test')", [who]);
-  for (const key of ["test-one", "test-two"])
-    await db.query(
-      "insert into spend_providers(key,name,config_key,tier,visible,capabilities) values($1,$1,$1,'Beta',true,'{AUTH}')",
-      [key],
-    );
-  await db.query("select reserve_spend_connection($1,null,'test-one')", [who]);
+
+test("Help CMS restricts editing and customer reads by publication and audience", async () => {
+  const {
+    rows: [category],
+  } = await asUser(
+    b,
+    "insert into help_categories(name,slug,published) values('Help QA','help-qa',true) returning id",
+  );
+  const {
+    rows: [article],
+  } = await asUser(
+    b,
+    "insert into help_articles(category_id,title,slug,summary,body,audience,published) values($1,'Guide','guide-qa','Summary','Body','business',false) returning id,updated_by",
+    [category.id],
+  );
+  assert.equal(article.updated_by, b);
+  const read = () => asUser(a, "select title from help_articles where id=$1", [article.id]);
+  assert.equal((await read()).rows.length, 0);
   await assert.rejects(
-    db.query("select reserve_spend_connection($1,null,'test-two')", [who]),
-    /allowance reached/,
+    asUser(a, "insert into help_categories(name,slug) values('Forbidden','forbidden-qa')"),
+    /row-level security/,
   );
-  await db.query(
-    "update spend_connections set expires_at=now()-interval '1 minute' where user_id=$1",
-    [who],
+  assert.equal(
+    (
+      await asUser(a, "update help_articles set published=true where id=$1 returning id", [
+        article.id,
+      ])
+    ).rows.length,
+    0,
   );
-  await db.query("select reserve_spend_connection($1,null,'test-two')", [who]);
-  for (let i = 0; i < 10; i++)
-    await db.query("select save_spend_passport($1,null,null,'Test','Vendor','[]',null,'{}',null)", [
-      who,
-    ]);
+  await db.query("update profiles set account_type='business' where id=$1", [a]);
+  await asUser(b, "update help_articles set title='Updated',published=true where id=$1", [
+    article.id,
+  ]);
+  assert.equal((await read()).rows[0].title, "Updated");
+  await asUser(b, "update help_articles set audience='individual' where id=$1", [article.id]);
+  assert.equal((await read()).rows.length, 0);
+  await asUser(b, "update help_articles set audience='all' where id=$1", [article.id]);
+  await asUser(b, "update help_categories set published=false where id=$1", [category.id]);
+  assert.equal((await read()).rows.length, 0);
   await assert.rejects(
-    db.query("select save_spend_passport($1,null,null,'Test','Vendor','[]',null,'{}',null)", [who]),
-    /capacity reached/,
+    asUser(b, "delete from help_categories where id=$1", [category.id]),
+    /foreign key/,
   );
+  await asUser(b, "delete from help_articles where id=$1", [article.id]);
+  await asUser(b, "delete from help_categories where id=$1", [category.id]);
 });

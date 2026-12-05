@@ -11,6 +11,7 @@ export async function cachedOperation<T extends Json>(
   version: string,
   inputs: unknown,
   perform: () => Promise<T>,
+  onCacheHit?: () => Promise<unknown>,
 ): Promise<T> {
   const key = createHash("sha256")
     .update(JSON.stringify([user, workspace, feature, version, inputs]))
@@ -29,7 +30,10 @@ export async function cachedOperation<T extends Json>(
     });
     if (claim.error) throw new OperationFailure(claim.error.message, "claim");
     const state = claim.data as { state: string; result?: T };
-    if (state.state === "hit" && state.result !== undefined) return state.result;
+    if (state.state === "hit" && state.result !== undefined) {
+      await onCacheHit?.();
+      return state.result;
+    }
     if (state.state === "owner") {
       let result: T;
       const meter: OperationMeter = { calls: 0, complete: true };

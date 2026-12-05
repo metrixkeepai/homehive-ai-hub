@@ -432,29 +432,85 @@
     {
       "idx": 61,
       "version": "7",
-      "when": 1795900000000,
-      "tag": "0061_spend_commitments",
+      "when": 1796054400000,
+      "tag": "0065_workspace_membership",
       "breakpoints": true
     },
     {
       "idx": 62,
       "version": "7",
-      "when": 1795901000000,
-      "tag": "0062_integration_catalogue",
+      "when": 1796054500000,
+      "tag": "0066_shared_account_usage",
       "breakpoints": true
     },
     {
       "idx": 63,
       "version": "7",
-      "when": 1795902000000,
-      "tag": "0063_staging_provider_setup",
+      "when": 1796054800000,
+      "tag": "0067_native_connection_account",
       "breakpoints": true
     },
     {
       "idx": 64,
       "version": "7",
-      "when": 1795903000000,
-      "tag": "0064_recurring_passport_sections",
+      "when": 1796054900000,
+      "tag": "0068_member_account_meters",
+      "breakpoints": true
+    },
+    {
+      "idx": 65,
+      "version": "7",
+      "when": 1796055000000,
+      "tag": "0069_membership_invitation_identity",
+      "breakpoints": true
+    },
+    {
+      "idx": 66,
+      "version": "7",
+      "when": 1796055100000,
+      "tag": "0070_membership_invitation_resume",
+      "breakpoints": true
+    },
+    {
+      "idx": 67,
+      "version": "7",
+      "when": 1796100000000,
+      "tag": "0071_invitation_delivery_secret",
+      "breakpoints": true
+    },
+    {
+      "idx": 72,
+      "version": "7",
+      "when": 1796101000000,
+      "tag": "0072_member_password_onboarding",
+      "breakpoints": true
+    },
+    {
+      "idx": 73,
+      "version": "7",
+      "when": 1796150000000,
+      "tag": "0073_connected_app_policy",
+      "breakpoints": true
+    },
+    {
+      "idx": 74,
+      "version": "7",
+      "when": 1796151000000,
+      "tag": "0074_help_centre",
+      "breakpoints": true
+    },
+    {
+      "idx": 75,
+      "version": "7",
+      "when": 1796251000000,
+      "tag": "0075_help_category_directory",
+      "breakpoints": true
+    },
+    {
+      "idx": 76,
+      "version": "7",
+      "when": 1796252000000,
+      "tag": "0076_help_workspace_audience",
       "breakpoints": true
     }
   ]

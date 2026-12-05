@@ -48,11 +48,12 @@ vi.mock("./connector-review.server", () => ({
         fx.saved.set(row["state_hash"]!, row);
         return { error: null };
       },
-      delete: () => {
+      delete: () => ({ lt: async () => ({}) }),
+      update: () => {
         const filters = new Map<string, string>();
         const q = {
           eq: (k: string, v: string) => {
-            filters.set(k, v);
+            if (k !== "claimed") filters.set(k, v);
             return q;
           },
           lt: async () => ({}),

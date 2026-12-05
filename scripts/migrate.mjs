@@ -61,32 +61,6 @@ try {
       throw Error("Unexpected voucher migration baseline");
     migrations = [target];
   }
-  if (process.env.ONLY_SPEND_STREAM === "true") {
-    if (
-      process.env.APP_ENV !== "staging" ||
-      process.env.EXPECTED_SUPABASE_REF !== "cdfpupivjjamhvmfcvry"
-    )
-      throw Error("Invalid spend staging target");
-    const [last] =
-      await sql`select created_at,hash from drizzle.__drizzle_migrations order by created_at desc limit 1`;
-    const parent = migrations.find((m) => m.folderMillis === 1795785232235);
-    const feature = migrations.find((m) => m.folderMillis === 1795900000000);
-    const catalogue = migrations.find((m) => m.folderMillis === 1795901000000);
-    const exports = migrations.find((m) => m.folderMillis === 1795903000000);
-    const setup = migrations.find((m) => m.folderMillis === 1795902000000);
-    if (
-      !exports ||
-      !setup ||
-      !catalogue ||
-      !parent ||
-      !feature ||
-      ![parent, feature, catalogue, setup, exports].some(
-        (m) => m.folderMillis === Number(last?.created_at) && m.hash === last.hash,
-      )
-    )
-      throw Error("Unexpected staging schema baseline");
-    migrations = [feature, catalogue, setup, exports];
-  }
   const db = drizzle(sql);
   await db.dialect.migrate(migrations, db.session, config);
   console.info(JSON.stringify({ event: "migrations_applied", environment: process.env.APP_ENV }));

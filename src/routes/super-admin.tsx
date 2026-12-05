@@ -77,6 +77,7 @@ const groups = [
   [
     "Platform",
     [
+      { to: "/super-admin/help", label: "Help & Support", icon: ScrollText },
       { to: "/super-admin/health", label: "Health", icon: HeartPulse },
       { to: "/super-admin/integrations", label: "Integrations", icon: Plug },
       { to: "/super-admin/flags", label: "Feature switches", icon: ToggleLeft },

@@ -34,5 +34,3 @@
 - Marketing primary photographs are assigned by route slug in the media manifest so unrelated industry and use-case openings cannot share a primary photograph.
 - Public scroll-linked stories use one ScrollStory component fed by page data in src/components/marketing/stories.ts, so every page gets its own story without duplicating the motion logic.
 - Public marketing binaries live under public/images/marketing and are referenced through src/components/marketing/media.ts with root-relative local paths; retained .asset.json files are provenance only, so source exports do not require Lovable's asset-serving route.
-
-A saved Subscription Passport counts as one saved workspace record and uses one subscription slot. Discovery candidates consume neither. Committed spend uses active accepted records with a known amount, currency and billing frequency. Passport exports count only the selected linked records visible to the exporting workspace. Connected-app usage is a separate account quota.

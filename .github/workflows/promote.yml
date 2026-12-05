@@ -71,6 +71,8 @@ jobs:
       CONCURRENCY: ${{ vars.RUN_CONCURRENCY || '8' }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       - name: Verify the selected staging release
         env:
           GH_TOKEN: ${{ github.token }}
@@ -80,7 +82,16 @@ jobs:
           set -euo pipefail
           [[ $RUN_ID =~ ^[0-9]+$ && -n $ACCEPTANCE ]]
           gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN_ID" > "$RUNNER_TEMP/run.json"
-          jq -e --arg sha "$GITHUB_SHA" '.path == ".github/workflows/verify.yml" and .event == "push" and .head_branch == "main" and .head_sha == $sha and .status == "completed" and (.conclusion == "success" or .conclusion == "failure")' "$RUNNER_TEMP/run.json"
+          source_sha=$(jq -er '.head_sha | select(test("^[0-9a-f]{40}$"))' "$RUNNER_TEMP/run.json")
+          if [[ "$source_sha" != "$GITHUB_SHA" ]]; then
+            git merge-base --is-ancestor "$source_sha" "$GITHUB_SHA"
+            git diff --quiet "$source_sha" "$GITHUB_SHA" -- . ':!deploy/membership-release.sh' ':!.github/workflows/promote.yml'
+            [[ $(git log -1 --format=%s "$source_sha") == *"[membership-release]"* ]]
+            git checkout --detach "$source_sha"
+            git show "$GITHUB_SHA:deploy/membership-release.sh" > deploy/membership-release.sh
+          fi
+          echo "RELEASE_SOURCE_SHA=$source_sha" >> "$GITHUB_ENV"
+          jq -e --arg sha "$source_sha" '.path == ".github/workflows/verify.yml" and .event == "push" and .head_branch == "main" and .head_sha == $sha and .status == "completed" and (.conclusion == "success" or .conclusion == "failure")' "$RUNNER_TEMP/run.json"
           attempt=$(jq -er .run_attempt "$RUNNER_TEMP/run.json")
           gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN_ID/attempts/$attempt/jobs" |
             jq -e 'any(.jobs[]; .name=="verify" and .conclusion=="success") and
@@ -88,7 +99,7 @@ jobs:
               any(.jobs[]; .name=="staging" and all(.steps[]; .conclusion!="failure" or .name=="Functional browser QA on the published deployment") and any(.steps[];
                 .name=="Migrate staging, deploy and verify HTTPS health" and .conclusion=="success"))' >/dev/null
           gh run download "$RUN_ID" -n matrixkeep-staging-release -D "$RUNNER_TEMP/staging"
-          jq -e --arg sha "$GITHUB_SHA" '.sha == $sha and .service == "matrixkeep-staging-web"' "$RUNNER_TEMP/staging/release.json"
+          jq -e --arg sha "$source_sha" '.sha == $sha and .service == "matrixkeep-staging-web"' "$RUNNER_TEMP/staging/release.json"
       - uses: google-github-actions/auth@v3
         with:
           workload_identity_provider: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
@@ -108,6 +119,7 @@ jobs:
           gcloud auth configure-docker "$REGION-docker.pkg.dev,$region-docker.pkg.dev" --quiet
           images=(web:image migrator:migrator)
           if [[ $(git log -1 --format=%s) == *"[connector-execution]"* ]]; then images+=(connector-worker:worker); fi
+          if [[ $(git log -1 --format=%s) == *"[membership-release]"* ]]; then images+=(mail-worker:mail_worker); fi
           for pair in "${images[@]}"; do
             name=${pair%:*}
             source=$(jq -er --arg field "${pair#*:}" '.[$field]' "$manifest")
@@ -120,10 +132,11 @@ jobs:
             field=IMAGE
             if [[ $name == migrator ]]; then field=MIGRATOR_IMAGE; fi
             if [[ $name == connector-worker ]]; then field=WORKER_IMAGE; fi
+            if [[ $name == mail-worker ]]; then field=MEMBERSHIP_MAIL_IMAGE; fi
             echo "$field=$dest@$digest" >> "$GITHUB_ENV"
           done
       - name: Migrate production, deploy and verify customer HTTPS
-        run: bash deploy/cloud-run.sh
+        run: GITHUB_SHA="$RELEASE_SOURCE_SHA" bash deploy/cloud-run.sh
       - uses: actions/upload-artifact@v4
         with:
           name: matrixkeep-production-release
@@ -280,6 +293,7 @@ jobs:
     secrets:
       CAPTURE_QA_INDIVIDUAL_PASSWORD: ${{ secrets.CAPTURE_QA_INDIVIDUAL_PASSWORD }}
       CAPTURE_QA_BUSINESS_PASSWORD: ${{ secrets.CAPTURE_QA_BUSINESS_PASSWORD }}
+      CAPTURE_QA_INTERNAL_BUSINESS_PASSWORD: ${{ secrets.CAPTURE_QA_INTERNAL_BUSINESS_PASSWORD }}
     with:
       target: production
 
@@ -390,6 +404,7 @@ jobs:
     secrets:
       CAPTURE_QA_INDIVIDUAL_PASSWORD: ${{ secrets.CAPTURE_QA_INDIVIDUAL_PASSWORD }}
       CAPTURE_QA_BUSINESS_PASSWORD: ${{ secrets.CAPTURE_QA_BUSINESS_PASSWORD }}
+      CAPTURE_QA_INTERNAL_BUSINESS_PASSWORD: ${{ secrets.CAPTURE_QA_INTERNAL_BUSINESS_PASSWORD }}
     with:
       target: production
 
@@ -411,8 +426,20 @@ jobs:
         if: inputs.acceptance == 'connector-parity'
         run: bash deploy/connector-bindings.sh
       - name: Read production serving identity and mail status
-        if: inputs.acceptance != 'connector-parity'
-        run: bash deploy/recovery/read-serving.sh
+        if: inputs.acceptance != 'connector-parity' && inputs.acceptance != 'membership-outbox-readiness'
+        env:
+          AUDIT_REQUEST: ${{ inputs.acceptance }}
+        run: |
+          if [[ "$AUDIT_REQUEST" == current-inventory ]]; then
+            bash deploy/recovery/read-serving.sh current-inventory
+          else
+            bash deploy/recovery/read-serving.sh
+          fi
+      - name: Verify production membership outbox key metadata
+        if: inputs.acceptance == 'membership-outbox-readiness'
+        run: |
+          set -euo pipefail
+          gcloud secrets versions describe 1 --secret=MEMBERSHIP_OUTBOX_KEY --project=matrixkeep-production --format='value(state)' | grep -qx ENABLED
 
   connector-browser:
     needs: [promote, audit-serving-release, recover-production, website-production, mail]

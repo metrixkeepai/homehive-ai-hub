@@ -3,7 +3,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { discover } from "./spend";
 export const spendDb: SupabaseClient = supabaseAdmin;
 export async function spendRollout(user: string) {
-  if (process.env["APP_ENV"] !== "staging") return false;
+  if (process.env["EXPECTED_SUPABASE_REF"] !== "cdfpupivjjamhvmfcvry" || process.env["APP_ENV"] !== "staging") return false;
   const [flag, qa] = await Promise.all([
     spendDb.rpc("feature_enabled", { _user: user, _key: "subscription_intelligence" }),
     spendDb.from("spend_qa_users").select("user_id").eq("user_id", user).maybeSingle(),
@@ -29,17 +29,11 @@ export async function spendAccess(
 }
 export async function evidenceDiscovery(user: string, ws: string | null) {
   await spendAccess(user, ws, "subscription_email_discovery");
-  for (const source of ["documents", "google_mail", "outlook"] as const) {
+  for (const source of ["documents"] as const) {
     const isDoc = source === "documents";
     let last = "";
     for (;;) {
-      let q = isDoc
-        ? spendDb.from("home_items").select("id,title,fields").eq("section", "documents")
-        : spendDb
-            .from("connector_reviews")
-            .select("id,title,proposals")
-            .eq("provider", source)
-            .in("state", ["pending", "approved", "pending_evidence"]);
+      let q = spendDb.from("home_items").select("id,title,fields").eq("section","documents");
       q = q.eq("user_id", user).order("id").limit(150);
       q = ws ? q.eq("workspace_id", ws) : q.is("workspace_id", null);
       if (last) q = q.gt("id", last);

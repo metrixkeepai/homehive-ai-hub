@@ -24,6 +24,9 @@ else
 fi
 
 subject=$(git log -1 --format=%s)
+if [[ $subject == *"[membership-release]"* ]]; then
+  exec bash deploy/membership-release.sh
+fi
 if [[ $subject == *"[public-copy]"* || $subject == *"[connector-execution]"* ]]; then
   # This release inherits the serving template and only replaces its image.
   env_flags=""
@@ -68,6 +71,7 @@ if [[ $APP_ENV == staging && $subject =~ \[inspect-ms:(matrixkeep-staging-web-[0
   ((latest > pinned)) || { echo "No newer enabled version to deploy"; exit 1; }
 fi
 secrets=()
+bind MEMBERSHIP_OUTBOX_KEY
 for key in SUPABASE_URL SUPABASE_PUBLISHABLE_KEY SUPABASE_SERVICE_ROLE_KEY; do bind "$key"; done
 bind VITE_SUPABASE_URL SUPABASE_URL
 bind VITE_SUPABASE_PUBLISHABLE_KEY SUPABASE_PUBLISHABLE_KEY

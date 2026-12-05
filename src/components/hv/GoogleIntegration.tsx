@@ -93,8 +93,8 @@ export function GoogleIntegration({ id }: { id: string }) {
   const qc = useQueryClient();
   const { current } = useStore();
   const status = useQuery({
-    queryKey: ["google-status"],
-    queryFn: () => getGoogleStatus(),
+    queryKey: ["google-status", current.ownerId, current.id],
+    queryFn: () => getGoogleStatus({ data: { ownerId: current.ownerId, workspaceId: current.id } }),
     retry: 2,
   });
   const st = status.data?.[connector];
@@ -116,7 +116,12 @@ export function GoogleIntegration({ id }: { id: string }) {
     setBusy("connect");
     try {
       const { authorizationUrl, state } = await startGoogleConnect({
-        data: { connector, origin: location.origin },
+        data: {
+          connector,
+          origin: location.origin,
+          ownerId: current.ownerId,
+          workspaceId: current.id,
+        },
       });
       const done = waitForOAuth(popup, state);
       popup.location.href = authorizationUrl;
@@ -246,8 +251,8 @@ export function GoogleOverviewFields({ id }: { id: string }) {
   const connector = googleConnectorFor[id] as GoogleConnector;
   const { current } = useStore();
   const status = useQuery({
-    queryKey: ["google-status"],
-    queryFn: () => getGoogleStatus(),
+    queryKey: ["google-status", current.ownerId, current.id],
+    queryFn: () => getGoogleStatus({ data: { ownerId: current.ownerId, workspaceId: current.id } }),
     retry: 2,
   });
   const st = status.data?.[connector];

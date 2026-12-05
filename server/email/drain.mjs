@@ -1,10 +1,12 @@
-import { createHash } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import postgres from "postgres";
 import { readFileSync } from "node:fs";
 import { spawn } from "node:child_process";
 import { fileURLToPath } from "node:url";
+import { renderEmail } from "./render.mjs";
 import { deliverEmail } from "./delivery.mjs";
 
+import { openInvitationPassword } from "./invitation-envelope.mjs";
 import { billingOwners } from "./ownership.mjs";
 
 const config = process.env;
@@ -36,7 +38,11 @@ function send(message) {
     child.once("error", reject);
     child.stdin.on("error", reject);
     child.once("close", (code) =>
-      code === 0 ? resolve() : reject(Error("Email submission did not complete")),
+      code === 0
+        ? resolve()
+        : reject(
+            Object.assign(Error("Email submission did not complete"), { retryable: code === 75 }),
+          ),
     );
     child.stdin.end(JSON.stringify(message));
   });
@@ -62,6 +68,41 @@ try {
   ) {
     const { exerciseControlledDelivery } = await import("./staging-acceptance.mjs");
     await exerciseControlledDelivery({ sql, send, environment: config.APP_ENV, to: qaRecipient });
+  }
+  await sql`select matrixkeep_mail.erase_expired_invitation_credentials()`;
+  const invitations = await sql`select * from matrixkeep_mail.membership_queue
+    where (${qaRecipient}::text is null or email=${qaRecipient}::text) order by dispatch_id limit 50`;
+  for (const invite of invitations) {
+    const token = randomBytes(32).toString("base64url");
+    const digest = createHash("sha256").update(token).digest("hex");
+    const [claim] =
+      await sql`select envelope from matrixkeep_mail.claim_invitation_delivery(${invite.dispatch_id},${digest})`;
+    if (!claim) continue;
+    try {
+      const temporaryPassword = claim.envelope
+        ? openInvitationPassword(
+            claim.envelope,
+            config.APP_ENV,
+            invite.email,
+            invite.dispatch_id,
+            config.MEMBERSHIP_OUTBOX_KEY,
+          )
+        : undefined;
+      const message = renderEmail(
+        "workspace_invitation",
+        { ...invite, invitation_token: token, temporaryPassword },
+        config.APP_ENV,
+      );
+      await send({ ...message, to: invite.email, idempotencyKey: invite.dispatch_id });
+    } catch (error) {
+      if (error?.retryable) {
+        await sql`select matrixkeep_mail.retry_invitation_delivery(${invite.dispatch_id})`;
+        continue;
+      }
+      await sql`select matrixkeep_mail.finish_membership_message(${invite.dispatch_id},false)`;
+      continue;
+    }
+    await sql`select matrixkeep_mail.finish_membership_message(${invite.dispatch_id},true)`;
   }
   const messages =
     await sql`SELECT * FROM matrixkeep_mail.messages WHERE (${qaRecipient}::text IS NULL OR lower(email)=${qaRecipient}::text) ORDER BY source_id`;

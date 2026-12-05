@@ -15,6 +15,7 @@ const SECTIONS = [
 
 export const Input = z.object({
   mode: z.string().max(40),
+  ownerId: z.uuid().optional(),
   workspaceId: z.string().uuid().nullable().optional(),
   /** User's local calendar day (YYYY-MM-DD) so "yesterday"/"last Friday" resolve correctly. */
   referenceDate: z
@@ -81,11 +82,16 @@ export async function runExtraction(
         "Upload a valid JPEG, PNG, WebP or PDF within the capture size limits. Remote image URLs are not accepted.",
     };
   }
+  const receiptCapture = data.mode === "Scan receipt";
   const speakLike = /speak|voice|email|import email|paste/i.test(data.mode);
   const dateRules = speakLike
     ? `DATE RULES (spoken/written narrative — mode "${data.mode}"): When the user mentions when they bought, fitted, serviced or started something, ALWAYS fill "Purchase date", "Service date" and/or "Start date" with their exact wording — including relative phrases such as "yesterday", "today", "last Friday", "3 days ago", "15 March 2026". Do not invent dates they did not say. When they mention a warranty or cover length, fill both "Duration" and "Term" with that length (e.g. "three years", "approximately 3 years", "12 months") and copy the same purchase/start date onto the warranty record. Do not convert relative dates yourself; a later system turns them into YYYY-MM-DD.`
     : `DATE RULES (document/photo): Prefer YYYY-MM-DD when a full calendar date is clearly printed. You may also copy the printed form (e.g. 15/03/2026). Never invent or calculate dates that are not visible — omit those fields.`;
-  const instructions = `You are MatrixKeep's capture agent. The user used "${data.mode}". Extract every distinct real-world record (items/assets, rooms, receipts/documents, warranties, vehicles, maintenance jobs, tasks, insurance policies) you can see or read. For a room photo list each visible item as an asset with a "Room" field. For a receipt create a document record AND one asset per purchased product with Brand, Model, Price, Purchase date, Retailer where known, plus a warranty record if a warranty term is stated. Always write final record text in British English, translating faithfully when needed; use the currency shown, else £. Never invent values you cannot see or hear — omit those fields. Keep titles short. Set relates_to to the exact title of the asset or vehicle (in this same list) that a maintenance, warranty, insurance or task record is about, otherwise an empty string. Not every receipt line is an asset: labour, call-out fees, delivery, VAT and parts used in a repair belong in the document/maintenance fields, not as assets. Maximum 15 records. relates_to may also name the document record. For a document record include all shared header fields you can read using these labels: Invoice number, Invoice date, Due date, Supplier, Supplier address, Supplier email, Supplier telephone, Bill to, Total, and one field per invoice line labelled "Line 1", "Line 2"… with value "description — qty × unit price = line total". For every other record created from that document include ONLY its own line-item data where visible: Category, Brand, Model, Serial number, Issue / Description, Quantity, Unit price, Line total, Purchase date or Service date, Room — never copy another line's description or amounts into it.  For any contract, agreement, tenancy, lease, policy, licence, subscription or certificate: the document record must include "Document type" (one of Contract, Agreement, Tenancy Agreement, Lease, Rental Agreement, Employment Contract, Supplier Contract, Customer Contract, Service Agreement, NDA, Insurance Policy, Warranty, Invoice, Receipt, Certificate, Licence, Maintenance Document, Vehicle Document, Property Document, Bank/Finance Document, Subscription Agreement, Utility Agreement, Software Licence, Purchase Agreement, Legal Document, HR Document, Compliance Document, Other) and where stated: Contract type, Parties, Provider, Landlord, Tenant, Reference, Property, Start date, End date, Term (e.g. "12 months"), Review date, Notice period (e.g. "90 days" or "3 months"), Notice deadline, Auto-renewal (Yes/No/Unknown), Renewal frequency, Rent / Payment, Payment frequency, Deposit, Break clause, Confidence (High/Medium/Needs review). ${dateRules} If the document has an end, expiry, renewal or review date, a term, or an auto-renewal clause, ALSO create one "renewals" record (title like "Tenancy Agreement — 14 Elm Grove") with Provider, Category, Start date, Term, Renewal date (only if printed), Notice period, Notice deadline (only if printed), Auto-renewal, Reference, Confidence, and set its relates_to to the document record's exact title. Always classify any uploaded document even without dates. For imported order or warranty emails, include one document record identifying the source email by its stated subject and sender. Link extracted records only to records actually returned. Return JSON.`;
+  const instructions =
+    `You are MatrixKeep's capture agent. The user used "${data.mode}". Extract every distinct real-world record (items/assets, rooms, receipts/documents, warranties, vehicles, maintenance jobs, tasks, insurance policies) you can see or read. For a room photo list each visible item as an asset with a "Room" field. For a receipt create a document record AND one asset per purchased product with Brand, Model, Price, Purchase date, Retailer where known, plus a warranty record if a warranty term is stated. Always write final record text in British English, translating faithfully when needed; use the currency shown, else £. Never invent values you cannot see or hear — omit those fields. Keep titles short. Set relates_to to the exact title of the asset or vehicle (in this same list) that a maintenance, warranty, insurance or task record is about, otherwise an empty string. Not every receipt line is an asset: labour, call-out fees, delivery, VAT and parts used in a repair belong in the document/maintenance fields, not as assets. Maximum 15 records. relates_to may also name the document record. For a document record include all shared header fields you can read using these labels: Invoice number, Invoice date, Due date, Supplier, Supplier address, Supplier email, Supplier telephone, Bill to, Total, and one field per invoice line labelled "Line 1", "Line 2"… with value "description — qty × unit price = line total". For every other record created from that document include ONLY its own line-item data where visible: Category, Brand, Model, Serial number, Issue / Description, Quantity, Unit price, Line total, Purchase date or Service date, Room — never copy another line's description or amounts into it.  For any contract, agreement, tenancy, lease, policy, licence, subscription or certificate: the document record must include "Document type" (one of Contract, Agreement, Tenancy Agreement, Lease, Rental Agreement, Employment Contract, Supplier Contract, Customer Contract, Service Agreement, NDA, Insurance Policy, Warranty, Invoice, Receipt, Certificate, Licence, Maintenance Document, Vehicle Document, Property Document, Bank/Finance Document, Subscription Agreement, Utility Agreement, Software Licence, Purchase Agreement, Legal Document, HR Document, Compliance Document, Other) and where stated: Contract type, Parties, Provider, Landlord, Tenant, Reference, Property, Start date, End date, Term (e.g. "12 months"), Review date, Notice period (e.g. "90 days" or "3 months"), Notice deadline, Auto-renewal (Yes/No/Unknown), Renewal frequency, Rent / Payment, Payment frequency, Deposit, Break clause, Confidence (High/Medium/Needs review). ${dateRules} If the document has an end, expiry, renewal or review date, a term, or an auto-renewal clause, ALSO create one "renewals" record (title like "Tenancy Agreement — 14 Elm Grove") with Provider, Category, Start date, Term, Renewal date (only if printed), Notice period, Notice deadline (only if printed), Auto-renewal, Reference, Confidence, and set its relates_to to the document record's exact title. Always classify any uploaded document even without dates. For imported order or warranty emails, include one document record identifying the source email by its stated subject and sender. Link extracted records only to records actually returned. Return JSON.` +
+    (receiptCapture
+      ? ` RECEIPT FIDELITY RULES: Read the whole receipt header, including the receipt or transaction reference, independently of the product lines. If a receipt number, transaction ID, invoice number or reference is clearly printed, put its complete literal value in the document record under the field label "Reference". Preserve every letter, digit, leading zero, hyphen, slash, and meaningful separator exactly as printed. Do not translate, shorten, normalise, substitute, or infer identifiers. Re-read the identifier from the source before returning the JSON; if it is genuinely missing or unreadable, omit the field rather than inventing a value. Keep the printed merchant, product model, purchase date, total and currency faithfully. Use "Document type" Receipt or Invoice according to the source.`
+      : "");
   const content: unknown[] = [
     {
       type: "input_text",
@@ -109,19 +115,28 @@ export async function runExtraction(
     for (const f of data.images) content.push({ type: "input_image", image_url: f });
   }
   if (!userId) return { error: "Please sign in to extract records." };
-  const { reserveOperation, reserveQualityRetry } = await import("./operation.server");
+  const { allowanceAccount, reserveOperation, reserveQualityRetry } =
+    await import("./operation.server");
   const { responseText, AIProviderError } = await import("./openai.server");
   const { cachedOperation } = await import("./ai-cache.server");
   try {
+    const actor = userId;
+    const owner = await allowanceAccount(actor, data.ownerId, data.workspaceId ?? null);
     return await cachedOperation(
-      userId,
+      owner,
       data.workspaceId ?? null,
       data.images?.length ? "video" : "capture",
-      data.mode === "Speak" ? "capture-speak-v2" : "capture-v1-luna-sol-schema1",
-      reviewAttempt ? [instructions, schema, data, reviewAttempt] : [instructions, schema, data],
+      receiptCapture
+        ? "capture-receipt-v2"
+        : data.mode === "Speak"
+          ? "capture-speak-v2"
+          : "capture-v1-luna-sol-schema1",
+      reviewAttempt
+        ? [actor, instructions, schema, data, reviewAttempt]
+        : [actor, instructions, schema, data],
       async () => {
         const reservation = await reserveOperation(
-          userId,
+          owner,
           data.workspaceId ?? null,
           data.images?.length ? "video" : "capture",
           1,
@@ -132,6 +147,7 @@ export async function runExtraction(
               : data.image
                 ? 0.01
                 : 0.004 + data.text.length * 0.0000001,
+          actor,
         );
         if (data.image?.startsWith("data:application/pdf")) {
           const { prosePdfText } = await import("./pdf-text.server");
@@ -140,10 +156,11 @@ export async function runExtraction(
         }
         const extract = (maxOutput: number, escalate = false) =>
           responseText({
-            userId,
+            userId: owner,
             feature: "capture",
             workspaceId: data.workspaceId ?? null,
             instructions,
+            ...(receiptCapture ? { promptVersion: "capture-receipt-v2" } : {}),
             input: [{ role: "user", content }],
             maxOutput,
             escalate,
@@ -197,7 +214,7 @@ export async function runExtraction(
             (error instanceof Error && error.message === "unresolved_relationship");
           if (!invalid && !truncated) throw error;
           // Keep full evidence for the single corrective attempt; truncation alone does not warrant Sol.
-          await reserveQualityRetry(userId, reservation, truncated ? 0.03 : 0.65);
+          await reserveQualityRetry(owner, reservation, truncated ? 0.03 : 0.65);
           parsed = parse(await extract(6000, !truncated));
         }
         const { deriveContractDates } = await import("./contract-dates");

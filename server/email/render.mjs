@@ -90,11 +90,16 @@ function render(kind, data, environment, native) {
     name = value("first_name");
   const title = kind === "welcome" && name ? t.title + ", " + name : fill(t.title);
   const greeting = kind === "welcome" && name ? "" : "Hi " + (name || "there") + ",";
-  const url = t.signed
-    ? native
-      ? "{{ .ConfirmationURL }}"
-      : signedAction(data.action_url, origin, authOrigin, kind)
-    : origin + t.path;
+  if (kind === "workspace_invitation" && !/^[A-Za-z0-9_-]{43}$/.test(data.invitation_token ?? ""))
+    throw Error("Invalid membership invitation");
+  const url =
+    kind === "workspace_invitation"
+      ? origin + "/auth#membership=" + data.invitation_token
+      : t.signed
+        ? native
+          ? "{{ .ConfirmationURL }}"
+          : signedAction(data.action_url, origin, authOrigin, kind)
+        : origin + t.path;
   const paragraphs = t.before.map(fill);
   if (kind === "cancelled" && data.end_of_period === true)
     paragraphs.push(
@@ -105,6 +110,14 @@ function render(kind, data, environment, native) {
     if (key === "voucher_code_masked" && v && !/^[*•]+[-\w]{0,4}$/.test(v)) v = "••••";
     return v ? [[label, v]] : [];
   });
+  if (kind === "workspace_invitation" && data.temporaryPassword !== undefined) {
+    paragraphs.push(
+      "Use this temporary password for your first sign-in. You will be asked to create your own password after signing in.",
+    );
+    details.push(["Email", data.email], ["Temporary password", data.temporaryPassword]);
+  }
+  if (kind === "workspace_invitation" && data.temporaryPassword === undefined)
+    paragraphs.push("Sign in using your existing MatrixKeep credentials.");
   const p = (line) =>
     '<p style="margin:0 0 16px">' +
     escape(line).replaceAll(

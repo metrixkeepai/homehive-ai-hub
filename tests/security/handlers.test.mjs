@@ -61,7 +61,8 @@ const mocks = {
   "@/server/connectionKeyCrypto":
     "export const encryptConnectionKey=s=>s;export const decryptConnectionKey=s=>s;",
   "./ai-cache.server": "export const cachedOperation=async(u,w,f,v,i,perform)=>perform();",
-  "./operation.server": "export const reserveOperation=async()=>{};",
+  "./operation.server":
+    "export const allowanceAccount=async(actor)=>actor; export const reserveOperation=async()=>{};",
   "./ai-usage.server": "export const logAiUsage=async()=>{};",
   zod: 'const chain=new Proxy(function(){return chain},{get:(_,key)=>key==="parse"?value=>value:chain,apply:()=>chain});export const z=chain;',
 };

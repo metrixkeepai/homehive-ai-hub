@@ -33,11 +33,11 @@ gcloud run jobs deploy matrixkeep-production-mail-migrate "${common[@]}" --image
 job=matrixkeep-production-mail-worker
 identity="matrixkeep-mail@$GCP_PROJECT_ID.iam.gserviceaccount.com"
 bindings=()
-for key in MAIL_DATABASE_URL MATRIXKEEP_SMTP_HOST MATRIXKEEP_SMTP_PORT MATRIXKEEP_SMTP_USER MATRIXKEEP_SMTP_PASSWORD; do
+for key in MEMBERSHIP_OUTBOX_KEY MAIL_DATABASE_URL MATRIXKEEP_SMTP_HOST MATRIXKEEP_SMTP_PORT MATRIXKEEP_SMTP_USER MATRIXKEEP_SMTP_PASSWORD; do
   number=$(version "$key") || { echo "::error::Cannot list versions for $key"; continue; }
   if [[ $number =~ ^[1-9][0-9]*$ ]]; then bindings+=("$key=$key:$number"); else echo "::error::No enabled version for $key"; fi
 done
-[[ ${#bindings[@]} == 5 ]]
+[[ ${#bindings[@]} == 6 ]]
 gcloud run jobs deploy "$job" "${common[@]}" --image="${images[mail-worker]}" --service-account="$identity" \
   --tasks=1 --parallelism=1 --max-retries=0 --task-timeout=15m --set-secrets="$(IFS=,; echo "${bindings[*]}")" \
   --set-env-vars='APP_ENV=production' --execute-now --wait

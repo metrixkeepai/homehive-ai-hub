@@ -18,7 +18,7 @@ import {
   addRecordedPayment,
 } from "@/lib/spend.functions";
 import { analyseCandidate, loadInsights } from "@/lib/spend.functions";
-import { setCheck } from "@/lib/connector-checks.functions";
+
 import {
   amountText,
   commitment,
@@ -268,13 +268,6 @@ function Review({ edit }: { edit: (d: Draft) => void }) {
     onSuccess: () => cache.invalidateQueries({ queryKey: ["spend-review"] }),
     onError: (e) => toast.error(e.message),
   });
-  const scan = useMutation({
-    mutationFn: (provider: "outlook" | "google_mail") =>
-      setCheck({ data: { workspaceId, provider, action: "scan" } }),
-    onSuccess: () =>
-      toast.success("Check queued. Refresh discoveries when the mailbox check finishes."),
-    onError: (e) => toast.error(e.message),
-  });
   const analyse = useMutation({
     mutationFn: (id: string) => analyseCandidate({ data: { workspaceId, id } }),
     onSuccess: () => {
@@ -292,19 +285,9 @@ function Review({ edit }: { edit: (d: Draft) => void }) {
     <section className={panel}>
       <h2 className="font-display text-2xl">Find what I’m paying for</h2>
       <p className="text-sm text-muted-foreground">
-        Check your connected mailbox or review evidence already in MatrixKeep.
+        Review saved documents already in MatrixKeep.
       </p>
       <div className="my-4 flex flex-wrap gap-2">
-        <Button
-          variant="outline"
-          disabled={scan.isPending}
-          onClick={() => scan.mutate("google_mail")}
-        >
-          Check Gmail
-        </Button>
-        <Button variant="outline" disabled={scan.isPending} onClick={() => scan.mutate("outlook")}>
-          Check Outlook
-        </Button>
         <Button disabled={refresh.isPending} onClick={() => refresh.mutate()}>
           Refresh discoveries
         </Button>

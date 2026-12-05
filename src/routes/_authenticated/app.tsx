@@ -308,7 +308,6 @@ function Avatar() {
     ["Security", "security"],
     ["Integrations", "integrations"],
     ["Notifications", "notifications"],
-    ["Privacy", "privacy"],
     ["Settings", "settings"],
     ["Help", "help"],
   ];
@@ -368,12 +367,17 @@ function WorkspaceSwitcher() {
         <DropdownMenuContent align="start" className="w-64">
           <DropdownMenuLabel>Workspaces</DropdownMenuLabel>
           {workspaces.map((w) => (
-            <DropdownMenuItem key={w.id ?? "personal"} onSelect={() => switchWorkspace(w.id)}>
+            <DropdownMenuItem
+              key={w.selection ?? w.id ?? "personal"}
+              onSelect={() => switchWorkspace(w.selection ?? w.id)}
+            >
               <span className="flex-1 truncate">
                 {w.name}
                 <span className="ml-2 text-xs capitalize text-muted-foreground">{w.type}</span>
               </span>
-              {w.id === current.id && <Check className="h-4 w-4" />}
+              {(w.selection ?? w.id) === (current.selection ?? current.id) && (
+                <Check className="h-4 w-4" />
+              )}
             </DropdownMenuItem>
           ))}
           <DropdownMenuSeparator />
