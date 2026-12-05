@@ -94,6 +94,21 @@ try {
     const page = await browser.newPage({ viewport: { width: 1280, height: 850 } });
     try {
       QApage = page;
+      await page.route(/https:\/\/[^/]*stripe\.com\//, (route) => route.abort());
+      const plan = audience === "individual" ? "plus" : "business";
+      assert.ifError(
+        (
+          await db
+            .from("profiles")
+            .update({ account_type: audience, plan, plan_source: "admin" })
+            .eq("id", user)
+        ).error,
+      );
+      assert.equal(
+        (await db.from("profiles").select("plan").eq("id", user).single()).data.plan,
+        plan,
+      );
+
       assert.equal((await db.from("spend_qa_users").insert({ user_id: user })).error, null);
       await verify(audience + " login", async () => {
         await page.goto(base + "/auth");
@@ -195,6 +210,71 @@ try {
           );
         }
       });
+      await independently(audience + " print PDF and secure share", async () => {
+        checkpoint = "subscription anchor";
+        await go("subscriptions");
+        await button("Add manually").click();
+        const dialog = page.getByRole("dialog");
+        for (const [k, v] of [
+          ["Provider", "GitHub"],
+          ["Product", "QA software"],
+          ["Amount", "10.00"],
+          ["Currency", "GBP"],
+        ])
+          await dialog.getByLabel(k, { exact: true }).fill(v);
+        await dialog.getByRole("combobox", { name: /^Frequency/i }).selectOption("monthly");
+        await dialog.getByRole("combobox", { name: /^Status/i }).selectOption("active");
+        await dialog
+          .getByLabel("Renewal date", { exact: true })
+          .fill(new Date(Date.now() + 86400000 * 5).toISOString().slice(0, 10));
+        await dialog.getByRole("button", { name: "Save subscription" }).click();
+        await page.getByRole("link").filter({ hasText: "QA software" }).first().waitFor();
+        await go("integrations/app-github");
+        await page.getByText("Download or share financial passport").click();
+        checkpoint = "PDF";
+        const popup = page.waitForEvent("popup", { timeout: 15000 });
+        await button("Print / PDF").click();
+        const print = await popup;
+        await print.getByText(/Recorded net cash .*115.00/).waitFor();
+        assert((await print.pdf()).subarray(0, 4).toString() === "%PDF");
+        await print.close();
+        checkpoint = "share";
+        await label("Share under subscription").selectOption({ index: 1 });
+        await button("Create 24-hour link").click();
+        const input = label("Snapshot link");
+        await input.waitFor();
+        const link = new URL(await input.inputValue());
+        assert.equal(link.origin, base);
+        const token = link.pathname.split("/").at(-1);
+        const share = await db
+          .from("passport_shares")
+          .select("id,html,expires_at")
+          .eq("token", token)
+          .eq("user_id", user)
+          .single();
+        assert(share.data?.html.includes("115.00") && !share.data.html.includes("Manual ·"));
+        assert(Date.parse(share.data.expires_at) - Date.now() <= 86410000);
+        checkpoint = "guest";
+        const guest = await browser.newPage();
+        try {
+          await guest.goto(link.href);
+          await guest.locator("iframe").first().waitFor();
+        } finally {
+          await guest.close();
+        }
+        checkpoint = "revoke";
+        assert.ifError(
+          (
+            await db
+              .from("passport_shares")
+              .update({ revoked: true })
+              .eq("id", share.data.id)
+              .eq("user_id", user)
+          ).error,
+        );
+        const no = await db.rpc("open_passport_share", { _token: token });
+        assert(!JSON.stringify(no.data).includes("115.00"));
+      });
       await independently(audience + " cloud exports", async () => {
         for (const [provider, name] of [
           ["aws", "AWS"],
@@ -234,6 +314,21 @@ try {
     } finally {
       await page.close();
       assert.ifError((await db.auth.admin.deleteUser(user)).error);
+      await verify(audience + " cleanup", async () => {
+        for (const table of [
+          "finops_rows",
+          "spend_qa_users",
+          "spend_connections",
+          "home_items",
+          "passport_shares",
+        ]) {
+          const res = await db
+            .from(table)
+            .select("user_id", { head: true, count: "exact" })
+            .eq("user_id", user);
+          assert.equal(res.count, 0);
+        }
+      });
     }
   }
   await independently("Super Admin aggregate health", async () => {
