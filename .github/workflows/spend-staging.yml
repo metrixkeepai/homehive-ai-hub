@@ -14,6 +14,7 @@ jobs:
     environment: staging
     permissions:
       contents: read
+      actions: read
       id-token: write
     steps:
       - uses: actions/checkout@v4
@@ -30,3 +31,5 @@ jobs:
           service_account: matrixkeep-spend-deploy@matrixkeep-staging.iam.gserviceaccount.com
       - uses: google-github-actions/setup-gcloud@v3
       - run: bash deploy/spend-staging.sh
+        env:
+          GH_TOKEN: ${{ github.token }}

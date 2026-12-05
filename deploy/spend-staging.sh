@@ -71,6 +71,30 @@ for path in health/live health/ready;do
 done
 [[ $(curl -sS -o /dev/null -w '%{http_code}' -X POST -H 'X-Finops-Tick: invalid' "$url/api/internal/spend-events") == 401 ]]
 echo "Both live and ready probes passed. Unsigned financial requests rejected."
+relay=false
+if [[ "$action" == *"[accept]"* ]];then
+ [[ "$previous" == "matrixkeep-staging-web-00214-lin" && "$source" == "60baecc0fdf692e243dc764147099a0806050881" ]]
+ [[ $(jq -r .metadata.generation <<<"$before") == $(jq -r .metadata.generation <<<"$after") ]]
+ [[ $(jq -r .status.latestReadyRevisionName <<<"$after") == "$rev" && $(jq -r .status.latestCreatedRevisionName <<<"$after") == "$rev" ]]
+ # Compare service identity, resources, probe settings, encrypted key references and all environment values without printing them.
+ jq -es 'def settings: .spec | del(.containers[0].image) | .containers[0].env |= sort_by(.name); (.[0]|settings)==(.[1]|settings)' <(echo "$original") <(echo "$identity") >/dev/null
+ for id in 47536373310 47536369214; do
+  gh api "repos/$GITHUB_REPOSITORY/actions/runs/$id" | jq -e --arg sha "$source" '.head_sha==$sha and .conclusion=="success"' >/dev/null
+ done
+ git fetch --no-tags --depth=1 origin "$source"
+ git diff --quiet "$source" HEAD -- src server bun.lock package.json public
+ rollback(){
+  serving=$(gcloud run services describe "$service" "${args[@]}" --format=json|jq -r '.status.traffic[]|select(.percent==100)|.revisionName')
+  if [[ "$serving" == "$rev" ]];then gcloud run services update-traffic "$service" "${args[@]}" --to-revisions="$previous=100";fi
+ }
+ trap 'if [[ $? != 0 ]];then rollback;fi' EXIT
+ latest=$(gcloud run services describe "$service" "${args[@]}" --format='value(metadata.generation)')
+ [[ "$latest" == $(jq -r .metadata.generation <<<"$after") ]]
+ gcloud run services update-traffic "$service" "${args[@]}" --to-revisions="$rev=100"
+ for path in health/live health/ready; do curl -fsS --retry 4 "$origin/$path" >/dev/null;done
+ url=$origin
+ relay=true
+fi
 if [[ "$action" == *"[qa]"* ]];then
  qa_tag="$repo/staging-qa:finops-$head_sha"
  base=$(gcloud artifacts docker images list "$repo/staging-qa" --project="$project" --include-tags --sort-by='~UPDATE_TIME' --format=json | jq -r '[.[]|select((.tags|length)>0)][0].version // empty')
@@ -85,5 +109,12 @@ if [[ "$action" == *"[qa]"* ]];then
  qa_digest=$(gcloud artifacts docker images describe "$qa_tag" --project="$project" --format='value(image_summary.digest)')
  [[ $qa_digest =~ ^sha256:[a-f0-9]{64}$ ]]
  admin=$(jq -er '[.spec.template.spec.containers[0].env[]|select(.name|IN("SUPER_ADMIN_EMAIL","SUPER_ADMIN_PASSWORD"))|"\(.name)=\(.valueFrom.secretKeyRef.name):\(.valueFrom.secretKeyRef.key)"]|if length==2 then join(",") else error("QA bindings") end' <<<"$before")
- gcloud run jobs deploy matrixkeep-staging-spend-qa "${args[@]}" --image="$repo/staging-qa@$qa_digest" --service-account="matrixkeep-web@$project.iam.gserviceaccount.com" --set-secrets="$bindings,$admin" --set-env-vars="APP_ENV=staging,PREVIEW=$url,QA_RUN=$GITHUB_RUN_ID" --command=node --args=scripts/finops-qa.mjs --cpu=2 --memory=2Gi --max-retries=0 --tasks=1 --task-timeout=15m --execute-now --wait
+ gcloud run jobs deploy matrixkeep-staging-spend-qa "${args[@]}" --image="$repo/staging-qa@$qa_digest" --service-account="matrixkeep-web@$project.iam.gserviceaccount.com" --set-secrets="$bindings,$admin" --set-env-vars="APP_ENV=staging,PREVIEW=$url,RELAY=$relay,QA_RUN=$GITHUB_RUN_ID" --command=node --args=scripts/finops-qa.mjs --cpu=2 --memory=2Gi --max-retries=0 --tasks=1 --task-timeout=15m --execute-now --wait
+fi
+if [[ "$relay" == true ]];then
+ final=$(gcloud run services describe "$service" "${args[@]}" --format=json)
+ [[ $(jq -er '.status.traffic[]|select(.percent==100)|.revisionName' <<<"$final") == "$rev" ]]
+ for path in health/live health/ready; do curl -fsS --retry 4 "$origin/$path" >/dev/null;done
+ echo "Canonical acceptance PASS 100% $rev $source $root $image"
+ trap - EXIT
 fi

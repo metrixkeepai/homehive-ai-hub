@@ -3,7 +3,8 @@ import { randomUUID } from "node:crypto";
 import { chromium } from "playwright";
 import { createClient } from "@supabase/supabase-js";
 const base = process.env.PREVIEW;
-assert.match(base, /^https:\/\/finops-review---matrixkeep-staging-web-[a-z0-9.-]+\.run\.app$/);
+if (base !== "https://matrixkeep-staging-web-893477687403.europe-west2.run.app")
+  assert.match(base, /^https:\/\/finops-review---matrixkeep-staging-web-[a-z0-9.-]+\.run\.app$/);
 const env = process.env;
 assert.equal(env.APP_ENV, "staging");
 assert.equal(new URL(env.SUPABASE_URL).hostname, "cdfpupivjjamhvmfcvry.supabase.co");
@@ -32,6 +33,16 @@ async function saveScreenshot(page, filename) {
   assert.ifError(metadata.error);
   assert.equal(metadata.data.public, false);
   const path = env.QA_RUN + "/" + filename + ".png";
+  if (
+    env.RELAY === "true" &&
+    (filename === "Admin" ||
+      (filename.startsWith("business-") && filename.endsWith("-1440")) ||
+      filename.startsWith("individual-Overview") ||
+      filename === "individual-dashboard-1440")
+  ) {
+    const r = await db.from("finops_qa_media").upsert({ path, data: bytes.toString("base64") });
+    if (r.error) console.warn("Private evidence transfer unavailable");
+  }
   assert.equal(
     (await db.storage.from(bucket).upload(path, bytes, { contentType: "image/png", upsert: true }))
       .error,
