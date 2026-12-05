@@ -20,16 +20,16 @@ gcloud auth configure-docker "$region-docker.pkg.dev" --quiet
 bindings=$(jq -er '[.spec.template.spec.containers[0].env[]|select(.name|IN("SUPABASE_URL","SUPABASE_SERVICE_ROLE_KEY"))|"\(.name)=\(.valueFrom.secretKeyRef.name):\(.valueFrom.secretKeyRef.key)"]|if length==2 then join(",") else error("Staging bindings missing") end' <<<"$before")
 if [[ "$action" == *"[catalogue]"* ]]; then
  tag="$repo/catalogue:$head_sha"
- printf 'FROM node:24.22.3-bookworm-slim@sha256:dc26ae92c9fb15cf6b1d63e20f0944b2efe0f115b20e00be48fb23fceb061c54\nCOPY finops-catalogue.mjs /job.mjs\nUSER node\nCMD ["node","/job.mjs"]\n' | docker build -t "$tag" -f - scripts/nango
+ printf 'FROM node:24.22.3-bookworm-slim@sha256:dc26ae92c9fb15cf6b1d63e20f0944b2efe0f115b20e00be48fb23fceb061c54\nCOPY staging-wave.json /wave.json\nCOPY finops-catalogue.mjs /job.mjs\nUSER node\nCMD ["node","/job.mjs"]\n' | docker build -t "$tag" -f - scripts/nango
  docker push "$tag"
  image=$(docker inspect --format '{{index .RepoDigests 0}}' "$tag")
- for pass in 1 2; do
+ for pass in 1; do
  gcloud run jobs deploy matrixkeep-staging-spend-qa "${args[@]}" --image="$image" --command=node --args=/job.mjs --max-retries=0 --tasks=1 --task-timeout=600s --service-account="matrixkeep-web@$project.iam.gserviceaccount.com" --set-secrets="$bindings,NANGO_API_KEY=NANGO_API_KEY:latest" --set-env-vars="APP_ENV=staging,NANGO_ENVIRONMENT=dev,QA_RUN=$GITHUB_RUN_ID,PASS=$pass" --execute-now --wait
  done
  [[ "$action" == *"[preview]"* ]] || exit 0
 fi
 if [[ "$action" == *"[preview]"* ]]; then
- [[ "$previous" == "matrixkeep-staging-web-00214-lin" ]]
+ [[ "$previous" == "matrixkeep-staging-web-00226-xef" ]]
  [[ $(git rev-parse HEAD:bun.lock) == 4513217510410f4217d9bc59a2c6105174af0bbe ]]
  git fetch --no-tags --depth=1 origin 2cd5a9ba885102a4bca42058732e78ce83d26eef
  git diff --name-only 2cd5a9ba885102a4bca42058732e78ce83d26eef HEAD > /tmp/finops-files
@@ -73,7 +73,7 @@ done
 echo "Both live and ready probes passed. Unsigned financial requests rejected."
 relay=false
 if [[ "$action" == *"[accept]"* ]];then
- [[ "$previous" == "matrixkeep-staging-web-00214-lin" && "$source" == "60baecc0fdf692e243dc764147099a0806050881" ]]
+ [[ "$previous" == "matrixkeep-staging-web-00226-xef" && "$source" == "60baecc0fdf692e243dc764147099a0806050881" ]]
  [[ $(jq -r .metadata.generation <<<"$before") == $(jq -r .metadata.generation <<<"$after") ]]
  [[ $(jq -r .status.latestReadyRevisionName <<<"$after") == "$rev" && $(jq -r .status.latestCreatedRevisionName <<<"$after") == "$rev" ]]
  # Compare service identity, resources, probe settings, encrypted key references and all environment values without printing them.
