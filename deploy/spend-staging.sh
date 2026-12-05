@@ -20,7 +20,7 @@ gcloud auth configure-docker "$region-docker.pkg.dev" --quiet
 bindings=$(jq -er '[.spec.template.spec.containers[0].env[]|select(.name|IN("SUPABASE_URL","SUPABASE_SERVICE_ROLE_KEY"))|"\(.name)=\(.valueFrom.secretKeyRef.name):\(.valueFrom.secretKeyRef.key)"]|if length==2 then join(",") else error("Staging bindings missing") end' <<<"$before")
 if [[ "$action" == *"[catalogue]"* ]]; then
  tag="$repo/catalogue:$head_sha"
- printf 'FROM node:24.22.3-bookworm-slim@sha256:dc26ae92c9fb15cf6b1d63e20f0944b2efe0f115b20e00be48fb23fceb061c54\nCOPY staging-wave.json /wave.json\nCOPY finops-catalogue.mjs /job.mjs\nUSER node\nCMD ["node","/job.mjs"]\n' | docker build -t "$tag" -f - scripts/nango
+ printf 'FROM node:24.22.3-bookworm-slim@sha256:dc26ae92c9fb15cf6b1d63e20f0944b2efe0f115b20e00be48fb23fceb061c54\nCOPY staging-wave.json /wave.json\nCOPY readiness.mjs /job.mjs\nUSER node\nCMD ["node","/job.mjs"]\n' | docker build -t "$tag" -f - scripts/nango
  docker push "$tag"
  image=$(docker inspect --format '{{index .RepoDigests 0}}' "$tag")
  for pass in 1; do
@@ -34,7 +34,7 @@ if [[ "$action" == *"[preview]"* ]]; then
  git fetch --no-tags --depth=1 origin 2cd5a9ba885102a4bca42058732e78ce83d26eef
  git diff --name-only 2cd5a9ba885102a4bca42058732e78ce83d26eef HEAD > /tmp/finops-files
  cat /tmp/finops-files
- if grep -Ev '^(bun[.]lock|[.]dockerignore|[.]github/workflows/(verify|spend-staging)[.]yml|deploy/(finops[a-z.-]*[.]sql|spend-staging[.]sh)|scripts/(nango/finops-catalogue|finops-qa)[.]mjs|src/components/hv/(Finops|Spend|SpendHub)[.]tsx|src/lib/(finops[a-z.-]*|spend-integrations[.]functions|spend-nango[.]server|spend[.]server)[.]ts|src/routes/api/internal/spend-events[.]ts)$' /tmp/finops-files;then exit 1;fi
+ if grep -Ev '^(scripts/nango/staging-wave[.]json|bun[.]lock|[.]dockerignore|[.]github/workflows/(verify|spend-staging)[.]yml|deploy/(finops[a-z.-]*[.]sql|spend-staging[.]sh)|scripts/(nango/(finops-catalogue|readiness)|finops-qa)[.]mjs|src/components/hv/(Finops|Spend|SpendHub)[.]tsx|src/lib/(finops[a-z.-]*|spend-integrations[.]functions|spend-nango[.]server|spend[.]server)[.]ts|src/routes/api/internal/spend-events[.]ts)$' /tmp/finops-files;then exit 1;fi
  bash scripts/nango/cache-logos.sh
  tag="$repo/web:finops-$head_sha"
  docker build --target runtime --label "org.opencontainers.image.revision=$head_sha" -t "$tag" .
