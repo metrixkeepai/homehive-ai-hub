@@ -85,11 +85,23 @@ function useScope() {
   return { w: current.id, owner: current.ownerId };
 }
 function Logo({ c, b }: { c: Card; b: Book }) {
-  const src = b.brands.find((x) => x.key === c.logo)?.logo_path;
+  const local =
+    c.supplier.toLowerCase() === "microsoft 365"
+      ? "microsoft"
+      : ["aws", "aws-sigv4"].includes(c.logo || "")
+        ? "aws"
+        : ["google-cloud-storage", "mk-google-cloud-billing"].includes(c.logo || "")
+          ? "google"
+          : ["azure-blob-storage", "mk-azure-billing"].includes(c.logo || "")
+            ? "microsoft"
+            : undefined;
+  const src = local
+    ? "/images/providers/" + local + ".svg"
+    : b.brands.find((x) => x.key === c.logo)?.logo_path;
   const [error, set] = useState(false);
   return (
     <span className="flex size-11 shrink-0 items-center justify-center rounded-xl border bg-white p-2 text-lg font-semibold text-primary">
-      {c.logo && !error ? (
+      {(c.logo || src) && !error ? (
         <img
           alt=""
           className="size-full object-contain"
@@ -97,7 +109,7 @@ function Logo({ c, b }: { c: Card; b: Book }) {
           src={
             src?.startsWith("/images/providers/")
               ? src
-              : "/images/providers/catalogue/" + encodeURIComponent(c.logo) + ".svg"
+              : "/images/providers/catalogue/" + encodeURIComponent(c.logo || "") + ".svg"
           }
         />
       ) : (
@@ -137,11 +149,11 @@ function KPIs({ values }: { values: Pair[] }) {
   );
 }
 const colors = ["#5264c8", "#30a697", "#a078d3", "#e69743", "#449add"];
-function Charts({ records }: { records: Row[] }) {
+function Charts({ records, apps = [] }: { records: Row[]; apps?: Card[] }) {
   const [range, set] = useState(6),
     [basis, mode] = useState("Periods");
   return (
-    <section className="space-y-4">
+    <section className="min-w-0 space-y-4">
       <div className={row}>
         <h2 className={heading + " mr-auto"}>Monthly expenditure</h2>
         <select
@@ -186,6 +198,26 @@ function Charts({ records }: { records: Row[] }) {
           summarise(
             records.filter((r) => !range || r.item.day.slice(0, 7) >= period(1 - range)),
           ).find((x) => x.currency === g.currency)?.dimensions ?? [];
+        const visible = new Set(records);
+        const costs = new Map<string, bigint>();
+        for (const app of apps)
+          for (const r of app.rows) {
+            const v = r.item;
+            if (
+              !visible.has(r) ||
+              v.currency !== g.currency ||
+              v.day > today() ||
+              (range && v.day.slice(0, 7) < period(1 - range)) ||
+              !["Payment", "Refund"].includes(v.kind)
+            )
+              continue;
+            costs.set(
+              app.category,
+              (costs.get(app.category) ?? 0n) + units(v.amount) * (v.kind === "Refund" ? -1n : 1n),
+            );
+          }
+        for (const [key, value] of costs)
+          dimensions.push(["Paid category · " + key, decimal(value)]);
         return (
           <div key={g.currency} className="space-y-4">
             <div className={panel}>
@@ -194,7 +226,12 @@ function Charts({ records }: { records: Row[] }) {
                 fixed terms.
               </p>
               {points.length ? (
-                <ResponsiveContainer minWidth={0} width="100%" height={260}>
+                <ResponsiveContainer
+                  className="[contain:layout_paint]"
+                  minWidth={0}
+                  width="100%"
+                  height={260}
+                >
                   <BarChart data={points}>
                     <CartesianGrid vertical={false} strokeDasharray="3 5" />
                     <XAxis dataKey="month" tick={{ fontSize: 11 }} />
@@ -204,6 +241,7 @@ function Charts({ records }: { records: Row[] }) {
                     {(basis === "Periods" ? ["Paid", "Incurred", "Forecast"] : ["Cumulative"]).map(
                       (k, i) => (
                         <Bar
+                          isAnimationActive={false}
                           key={k}
                           dataKey={k}
                           fill={[colors[0], colors[4], colors[1]][i]}
@@ -233,6 +271,7 @@ function Charts({ records }: { records: Row[] }) {
                 "SKU",
                 "Category",
                 "Cash",
+                "Paid category",
                 "Provider",
               ].map((k) => {
                 const items = dimensions
@@ -248,21 +287,37 @@ function Charts({ records }: { records: Row[] }) {
                 return (
                   <div className={panel} key={k}>
                     <h3 className="font-display text-xl">
-                      {k === "Cash" ? "Net cash by supplier" : "Charges by " + k.toLowerCase()}
+                      {k === "Paid category"
+                        ? "Net cash by category"
+                        : k === "Cash"
+                          ? "Net cash by supplier"
+                          : "Charges by " + k.toLowerCase()}
                       {items.length > 8 ? " · top 8" : ""}
                     </h3>
-                    {["Service", "Category"].includes(k) && top.every((x) => x.value >= 0) && (
-                      <ResponsiveContainer minWidth={0} width="100%" height={175}>
-                        <PieChart>
-                          <Pie data={top} dataKey="value" innerRadius={48} outerRadius={77}>
-                            {top.map((v, i) => (
-                              <Cell key={v.name} fill={colors[i % 5]} />
-                            ))}
-                          </Pie>
-                          <Tooltip />
-                        </PieChart>
-                      </ResponsiveContainer>
-                    )}
+                    {["Service", "Paid category", "Category"].includes(k) &&
+                      top.every((x) => x.value >= 0) && (
+                        <ResponsiveContainer
+                          className="[contain:layout_paint]"
+                          minWidth={0}
+                          width="100%"
+                          height={175}
+                        >
+                          <PieChart>
+                            <Pie
+                              isAnimationActive={false}
+                              data={top}
+                              dataKey="value"
+                              innerRadius={48}
+                              outerRadius={77}
+                            >
+                              {top.map((v, i) => (
+                                <Cell key={v.name} fill={colors[i % 5]} />
+                              ))}
+                            </Pie>
+                            <Tooltip />
+                          </PieChart>
+                        </ResponsiveContainer>
+                      )}
                     {top.map((v, i) => (
                       <div key={v.name} className="mt-4 text-sm">
                         <div className="flex justify-between gap-3">
@@ -420,10 +475,15 @@ function Listing({ b, k, cards }: { b: Book; k: Section; cards: Card[] }) {
             : "Tracked subscriptions"}
       </h2>
       <div className={row} onChange={() => paginate(0)}>
-        <label className={field + " flex flex-1 items-center gap-2 basis-56"}>
+        <label
+          className={
+            field +
+            " flex flex-1 items-center gap-2 basis-56 focus-within:ring-2 focus-within:ring-primary"
+          }
+        >
           <Search className="size-4" />
           <input
-            className="min-w-0 w-full bg-transparent"
+            className="min-w-0 w-full bg-transparent focus:outline-none"
             placeholder={"Search " + (k === "apps" ? "applications" : k)}
             value={search}
             onChange={(e) => query(e.target.value)}
@@ -896,7 +956,14 @@ function Sera({
   allowed: boolean;
   review: () => void;
 }) {
-  const notes = summarise(records).flatMap((g) => g.notes.map((x) => g.currency + " · " + x));
+  const notes = summarise(records).flatMap((g) =>
+    g.notes.map(
+      (x) =>
+        g.currency +
+        " · " +
+        x.replace(/[a-f0-9]{8}-[a-f0-9-]{27}/gi, "record").replace(/\d{4}-\d\d-\d\d/g, date),
+    ),
+  );
   return (
     <section className={panel}>
       <h2 className={heading + " flex items-center gap-2"}>
@@ -1286,7 +1353,7 @@ function Analytics({ p, b }: { p: Data; b: Book }) {
             </div>
           );
         })}
-      <Charts records={records} />
+      <Charts records={records} apps={p.apps} />
       {opportunities.map((x) => (
         <a key={x.id} href={url("apps", x)} className={panel + " block text-primary"}>
           {x.saving!.reason}

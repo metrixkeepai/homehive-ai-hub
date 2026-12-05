@@ -158,9 +158,10 @@ try {
               " " +
               (await page.evaluate(
                 () =>
-                  Array.from(document.querySelectorAll("main *")).find(
-                    (e) => e.getBoundingClientRect().right > innerWidth + 1,
-                  )?.tagName || "shell",
+                  Array.from(document.querySelectorAll("main *"))
+                    .find((e) => e.getBoundingClientRect().right > innerWidth + 1)
+                    ?.getAttribute("class")
+                    ?.slice(0, 100) || "shell",
               ));
           });
         assert(
@@ -529,6 +530,21 @@ try {
         await metric("Outstanding balance", "£100.00");
         await page.reload();
         await metric("Outstanding balance", "£100.00");
+        for (const [change, balance] of [
+          ["Cancelled", "£0.00"],
+          ["Disputed", "£100.00"],
+          ["Confirmed", "£100.00"],
+        ]) {
+          checkpoint = change;
+          page.once("dialog", (d) => d.accept());
+          await label("Change bill status").selectOption(change);
+          await metric("Outstanding balance", balance);
+          await page
+            .getByText(change === "Confirmed" ? "Upcoming" : change, { exact: true })
+            .filter({ visible: true })
+            .first()
+            .waitFor();
+        }
         for (const [action, ref, n, origin, open] of [
           ["Record payment", "TX7", "100", "Statement reviewed", "0"],
           ["Record payment", "TX7", "100", "Receipt reviewed", "0"],
@@ -572,6 +588,7 @@ try {
           const data = await db.from("finops_entries").select("item").eq("user_id", user);
           assert.equal(data.data.filter((x) => x.item.kind === "Payment").length, 1);
         }
+        await page.waitForTimeout(4400);
         await shot("V2-Invoice", 1440);
         await go("subscriptions/" + id);
         checkpoint = "subscription net";
@@ -629,11 +646,14 @@ try {
           .getByText(/19.5% used/)
           .first()
           .waitFor();
+        await page.waitForTimeout(4400);
         await shot("V2-Budget", 1440);
         checkpoint = "cloud detail";
         await page.getByPlaceholder("Search applications").fill("AWS");
         await page.locator("#records a").first().click();
         await find("Charges by region");
+        await page.locator(".recharts-pie-sector path").first().waitFor();
+        await page.waitForTimeout(1500);
         for (const tab of ["Overview", "Evidence", "Related", "Activity", "AI insight"]) {
           await button(tab).first().click();
           await shot("V2-" + tab.replace(" ", "-"), 1440);
