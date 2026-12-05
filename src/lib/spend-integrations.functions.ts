@@ -247,6 +247,16 @@ export const governApp = createServerFn({ method: "POST" })
       .discriminatedUnion("action", [
         z.object({ action: z.literal("ingest") }),
         z.object({
+          action: z.literal("activateRead"),
+          key: z.enum([
+            "aws-sigv4",
+            "azure-blob-storage",
+            "google-cloud-storage",
+            "xero",
+            "digitalocean",
+          ]),
+        }),
+        z.object({
           action: z.literal("bulk"),
           keys: z.array(z.string().max(100)).min(1).max(24),
           change: z.enum(["Enable", "Mark Available", "Mark Coming soon", "Feature", "Hide"]),
@@ -266,6 +276,46 @@ export const governApp = createServerFn({ method: "POST" })
     const db = await adminClient(context as Ctx);
     if (process.env["APP_ENV"] !== "staging") throw Error("Staging only.");
     const { spendDb } = await import("./spend.server");
+    if (data.action === "activateRead") {
+      const { nango, stagingNango } = await import("./spend-nango.server");
+      if (!stagingNango() || process.env["NANGO_ENVIRONMENT"] !== "dev")
+        throw Error("Development only");
+      const config = "matrixkeep-" + data.key + "-staging";
+      const result = await (await nango("/integrations/" + config)).json();
+      z.object({
+        data: z.object({
+          provider: z.literal(data.key),
+          unique_key: z.literal(config),
+          missing_fields: z.array(z.unknown()).length(0),
+        }),
+      }).parse(result);
+      const prior = await spendDb
+        .from("spend_providers")
+        .select("config_key,capabilities")
+        .eq("key", data.key)
+        .eq("visible", true)
+        .single();
+      if (!prior.data || (prior.data.config_key && prior.data.config_key !== config))
+        throw Error("Existing mapping protected");
+      if (prior.data.capabilities.includes("AUTH")) return;
+      await audit(db, context.userId, "finops_scope_review", data.key, null, { config });
+      const q = spendDb
+        .from("spend_providers")
+        .update({
+          config_key: config,
+          tier: "Beta",
+          capabilities: [...prior.data.capabilities, "AUTH"],
+        })
+        .eq("key", data.key)
+        .eq("visible", true);
+      const updated = await (
+        prior.data.config_key ? q.eq("config_key", config) : q.is("config_key", null)
+      )
+        .select("key")
+        .single();
+      if (updated.error) throw Error("Mapping unavailable");
+      return;
+    }
     if (data.action === "ingest") {
       const n = await (await import("./spend-nango.server")).syncCatalogue();
       await audit(db, context.userId, "sync_provider_catalogue", null, null, { count: n });

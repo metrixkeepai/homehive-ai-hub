@@ -1,6 +1,17 @@
 import { z } from "zod";
 import { createHash } from "node:crypto";
-import { cloud, units, decimal, kinds, cadence, month, today, type Item } from "./finops";
+import {
+  parseFile,
+  stores,
+  cloud,
+  units,
+  decimal,
+  kinds,
+  cadence,
+  month,
+  today,
+  type Item,
+} from "./finops";
 const short = z.string().trim().max(300);
 const day = z.iso.date().refine((d) => d >= "1900-01-01" && d < "2200-01-01");
 const money = z.string().regex(/^-?\d{1,18}(\.\d{1,12})?$/);
@@ -98,13 +109,86 @@ export function focus(key: string, raw: unknown) {
     });
   });
 }
+export function objectRead(key: string, locator: string) {
+  const parts = locator.split("/");
+  const zone = key === "google-cloud-storage" ? "" : (parts.shift() ?? "");
+  const bucket = parts.shift() ?? "";
+  if (
+    !stores.includes(key) ||
+    !/^[-a-z0-9]{3,63}$/.test(bucket) ||
+    !parts.length ||
+    parts.some((t) => !/^[-a-zA-Z0-9_.=]+$/.test(t) || t === ".." || t === ".") ||
+    !/[.](csv|json)$/i.test(parts.at(-1)!) ||
+    locator.length > 300
+  )
+    throw Error("Invalid export path");
+  let host: string;
+  let path = "/" + bucket + "/" + parts.map(encodeURIComponent).join("/");
+  if (key === "aws-sigv4") {
+    if (!/^[a-z]{2}-[a-z]+-[1-9]$/.test(zone)) throw Error("Invalid region");
+    host = "https://s3." + zone + ".amazonaws.com";
+  } else if (key === "azure-blob-storage") {
+    if (!/^[a-z0-9]{3,24}$/.test(zone)) throw Error("Invalid account");
+    host = "https://" + zone + ".blob.core.windows.net";
+  } else {
+    host = "https://storage.googleapis.com";
+    path = "/storage/v1/b/" + bucket + "/o/" + encodeURIComponent(parts.join("/")) + "?alt=media";
+  }
+  return { path, host };
+}
 type Read = (path: string, headers?: Record<string, string>) => Promise<unknown>;
 const numeric = z.union([z.string(), z.number().finite()]).transform(String);
-export async function retrieve(key: string, read: Read, initial: boolean, now = today()) {
+export async function retrieve(
+  key: string,
+  read: Read,
+  initial: boolean,
+  now = today(),
+  locator = "",
+) {
   const rows: Item[] = [],
     stats: Record<string, string> = {};
   const add = (v: unknown) => rows.push(validate(v, now));
-  if (key === "github" || key === "github-pat") {
+  if (stores.includes(key)) {
+    const { path, host } = objectRead(key, locator);
+    const content = await read(path, { "Base-Url-Override": host, Accept: "*/*" });
+    if (typeof content !== "string") throw Error("Expected a text export");
+    const lines = focus(cloud[stores.indexOf(key)]!, parseFile(content));
+    rows.push(...lines);
+    stats["Coverage"] = "Selected customer export · incurred costs only";
+  } else if (key === "cloudflare") {
+    if (!/^[a-f0-9]{32}$/.test(locator)) throw Error("Invalid billing account");
+    const res = z
+      .object({
+        success: z.literal(true),
+        result: z
+          .array(
+            z.object({
+              id: short,
+              state: short.optional(),
+              price: numeric.optional(),
+              currency: short.optional(),
+              current_period_end: short.optional(),
+              frequency: short.optional(),
+              rate_plan: z.object({ id: short.optional() }).nullish(),
+            }),
+          )
+          .max(100),
+      })
+      .parse(await read("/v4/accounts/" + locator + "/subscriptions"));
+    stats["Coverage"] = "Account subscription snapshot · no payments or invoices";
+    stats["Subscriptions"] = String(res.result.length);
+    for (const r of res.result) {
+      stats["Subscription " + r.id] = [
+        r.rate_plan?.id,
+        r.state,
+        r.price && r.currency ? r.currency + " " + r.price : "Price unavailable",
+        r.frequency,
+        r.current_period_end?.slice(0, 10),
+      ]
+        .filter(Boolean)
+        .join(" · ");
+    }
+  } else if (key === "github" || key === "github-pat") {
     const user = z
       .object({
         login: z.string().regex(/^[a-zA-Z0-9-]{1,39}$/),

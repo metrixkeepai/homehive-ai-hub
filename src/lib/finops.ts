@@ -30,7 +30,15 @@ export type Item = {
   basis?: string;
 };
 export type Row = { provider: string; item: Item; source: string; id: string; posted: string };
-export const cloud = ["aws", "mk-azure-billing", "mk-google-cloud-billing", "digitalocean"];
+export const stores = ["aws-sigv4", "azure-blob-storage", "google-cloud-storage"];
+export const cloud = [
+  "aws",
+  "mk-azure-billing",
+  "mk-google-cloud-billing",
+  "digitalocean",
+  "cloudflare",
+  ...stores,
+];
 export const ai = [
   "openai",
   "openai-admin",
@@ -50,6 +58,14 @@ export function sector(key: string) {
   return cloud.includes(key) ? "cloud" : ai.includes(key) ? "ai" : "apps";
 }
 export const operations: Record<string, string> = {
+  "aws-sigv4":
+    "Daily · read one existing S3 FOCUS export. Use only s3:GetObject restricted to that object. Service must be s3. Enter region/bucket/object.csv. Reads can incur request and transfer charges.",
+  "azure-blob-storage":
+    "Daily · read one existing Azure FOCUS blob. Use a dedicated principal with Storage Blob Data Reader only. Enter account/container/object.csv. Reads can incur request and transfer charges.",
+  "google-cloud-storage":
+    "Daily · read one existing Google Cloud FOCUS export. Use a dedicated principal limited to storage.objects.get. Enter bucket/object.csv. Reads can incur request and transfer charges.",
+  cloudflare:
+    "Daily · subscription status and quoted price for one billing account. Enter the account ID and supply only an account-scoped Billing Read token. Quoted prices do not confirm payment.",
   "github-pat":
     "Weekly personal metered charges · use a fine-grained token with Plan read only. No private repository access.",
   github:

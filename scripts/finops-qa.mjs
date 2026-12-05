@@ -138,6 +138,48 @@ try {
         );
         await saveScreenshot(page, audience + "-" + name + "-" + width);
       };
+      await independently(audience + " scope and shared quota", async () => {
+        const call = (proc, args) => db.rpc(proc, args);
+        const usage = async () => {
+          const r = await call("connected_app_usage", { _account: user });
+          assert.ifError(r.error);
+          return Number(r.data);
+        };
+        const before = await usage();
+        const args = { _actor: user, _account: user, _workspace: null, _provider: "github-pat" };
+        checkpoint = "unauthorised scope";
+        const denied = await call("reserve_workspace_connection", {
+          ...args,
+          _account: randomUUID(),
+        });
+        assert(denied.error);
+        const bad = await call("finops_post", {
+          u: user,
+          w: randomUUID(),
+          p: "github",
+          s: "Manual",
+          items: [],
+        });
+        assert(bad.error);
+        checkpoint = "reserve without contacting provider";
+        const res = await call("reserve_workspace_connection", args);
+        assert.ifError(res.error);
+        try {
+          assert.equal(await usage(), before + 1);
+        } finally {
+          assert.ifError(
+            (
+              await db
+                .from("spend_connections")
+                .delete()
+                .eq("id", res.data)
+                .eq("user_id", user)
+                .eq("status", "pending")
+            ).error,
+          );
+        }
+        assert.equal(await usage(), before);
+      });
       await independently(audience + " Hub and protected routes", async () => {
         await go("integrations");
         checkpoint = "hub";

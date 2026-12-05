@@ -61,7 +61,14 @@ export async function verifyConfig(provider: string, config: string) {
   if (!data.success) throw Error("This staging integration belongs to a different provider.");
 }
 function consentDefaults(provider: string, config: string) {
-  const scope = (wave.scopes as Record<string, string>)[provider];
+  const scope =
+    provider === "digitalocean"
+      ? "billing:read"
+      : provider === "google-cloud-storage"
+        ? "https://www.googleapis.com/auth/devstorage.read_only"
+        : provider === "azure-blob-storage"
+          ? "offline_access https://storage.azure.com/.default"
+          : (wave.scopes as Record<string, string>)[provider];
   if (!scope) return {};
   return {
     integrations_config_defaults: {

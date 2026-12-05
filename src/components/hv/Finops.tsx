@@ -13,6 +13,7 @@ import {
   financialReport,
 } from "@/lib/finops.functions";
 import {
+  stores,
   parseFile,
   sections,
   kinds,
@@ -511,8 +512,13 @@ function Evidence({ scope, rows, refresh }: { scope: Scope; rows: Row[]; refresh
             · {r.item.ref}
           </summary>
           <p>
-            {r.source} · {r.source === "Provider" ? "Provider reported" : "User confirmed"} ·{" "}
-            {new Date(r.posted).toLocaleString()}
+            {r.source} ·{" "}
+            {r.source === "Provider"
+              ? "Provider reported"
+              : r.source === "FOCUS"
+                ? "Customer export"
+                : "User confirmed"}{" "}
+            · {new Date(r.posted).toLocaleString()}
           </p>
           {Object.entries(r.item)
             .filter(([k]) => !["kind", "day", "ref", "currency", "amount"].includes(k))
@@ -571,6 +577,7 @@ export function FinancialPanel({
     cache = useQueryClient(),
     [busy, setBusy] = useState(false);
   const scope = { provider, workspaceId: current.id };
+  const [locator, setLocator] = useState("");
   const refresh = () => {
     void cache.invalidateQueries({ queryKey: ["finops"] });
     void cache.invalidateQueries({ queryKey: ["spend-provider"] });
@@ -578,7 +585,7 @@ export function FinancialPanel({
   async function read(action: "once" | "monitor" | "stop") {
     setBusy(true);
     try {
-      await changeFinance({ data: { ...scope, action } });
+      await changeFinance({ data: { ...scope, action, locator: q.data?.job?.locator || locator } });
     } catch (e) {
       toast.error(e instanceof Error ? e.message : "Read unavailable");
     } finally {
@@ -607,6 +614,17 @@ export function FinancialPanel({
             {op || "Manual evidence supported. Direct financial access is unverified."} Existing
             access is unaffected if you decline. Review permissions with the account administrator.
           </p>
+          {connected && (stores.includes(provider) || provider === "cloudflare") && (
+            <label>
+              Authorised scope
+              <input
+                className={field}
+                disabled={!!job?.locator}
+                value={job?.locator || locator}
+                onChange={(e) => setLocator(e.target.value.trim())}
+              />
+            </label>
+          )}
           {connected && op && !provider.endsWith("-admin") && (
             <div className="flex flex-wrap gap-2">
               <Button disabled={busy} onClick={() => read("once")}>

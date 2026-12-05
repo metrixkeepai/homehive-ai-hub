@@ -186,3 +186,60 @@ it("requires three recorded closed months for a usage forecast", () => {
   expect(summarise(a, now)[0]!.variable?.annual).toBe("360.00");
   expect(summarise(a.slice(1), now)[0]!.variable).toBeNull();
 });
+it.each([
+  ["aws-sigv4", "eu-west-2/billing/report.csv", "AWS", "https://s3.eu-west-2.amazonaws.com"],
+  ["google-cloud-storage", "billing/report.csv", "Google Cloud", "https://storage.googleapis.com"],
+  [
+    "azure-blob-storage",
+    "workspace/billing/report.csv",
+    "Microsoft",
+    "https://workspace.blob.core.windows.net",
+  ],
+])("bounds %s storage reads and treats export as cost", async (provider, locator, name, host) => {
+  const { objectRead } = await import("./finops-read");
+  expect(() => objectRead(provider!, locator!.replace("report", "../secret"))).toThrow();
+  expect(() => objectRead(provider!, "https://untrusted.example/export.csv")).toThrow();
+  const v = await retrieve(
+    provider!,
+    async (path, headers) => {
+      expect(headers?.["Base-Url-Override"]).toBe(host);
+      expect(path).toContain("report.csv");
+      return (
+        "ProviderName,BillingAccountId,ServiceName,ChargePeriodStart,BillingCurrency,BilledCost\n" +
+        name +
+        ",a,Compute,2025-06-01,GBP,9.99"
+      );
+    },
+    true,
+    now,
+    locator,
+  );
+  expect(v.rows[0]).toMatchObject({ kind: "Incurred", amount: "9.99" });
+});
+it("does not turn Cloudflare prices or a GitHub 404 into payments", async () => {
+  const c = await retrieve(
+    "cloudflare",
+    async () => ({ success: true, result: [{ id: "A", price: 10, currency: "USD" }] }),
+    true,
+    now,
+    "a".repeat(32),
+  );
+  expect(c.rows).toHaveLength(0);
+  expect(c.stats["Subscription A"]).toBe("USD 10");
+  const gh = await retrieve(
+    "github",
+    async (path) => {
+      if (path === "/user") return { login: "qa", id: 1 };
+      throw Error("Provider request failed (404)");
+    },
+    true,
+    now,
+  );
+  expect(gh.stats["Failure"]).toContain("404");
+  expect(gh.rows).toHaveLength(0);
+});
+it("rejects a mismatched cloud, forged provenance and invalid currency", () => {
+  expect(() => focus("aws", [{ ProviderName: "Microsoft" }])).toThrow();
+  expect(() => validate({ ...row("5").item, source: "Provider" })).toThrow();
+  expect(() => validate({ ...row("5").item, currency: "XXX" })).toThrow();
+});

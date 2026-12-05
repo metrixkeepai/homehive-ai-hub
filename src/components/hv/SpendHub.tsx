@@ -799,6 +799,33 @@ function AdminRow({ p, saved }: { p: Provider; saved: () => void }) {
         <input type="checkbox" checked={featured} onChange={(e) => setFeatured(e.target.checked)} />{" "}
         Featured
       </label>
+      {(
+        ["aws-sigv4", "azure-blob-storage", "google-cloud-storage", "xero", "digitalocean"] as const
+      )
+        .filter((k) => k === p.key && !p.capabilities.includes("AUTH"))
+        .map((k) => (
+          <Button
+            key={k}
+            variant="outline"
+            onClick={async () => {
+              if (
+                !window.confirm(
+                  "Have you verified a dedicated, read-only MatrixKeep staging integration? " +
+                    operation(k),
+                )
+              )
+                return;
+              try {
+                await governApp({ data: { action: "activateRead", key: k } });
+                saved();
+              } catch {
+                toast.error("Check development configuration and required fields.");
+              }
+            }}
+          >
+            Verify read-only setup
+          </Button>
+        ))}
       <Button disabled={update.isPending} onClick={() => update.mutate()}>
         Save
       </Button>

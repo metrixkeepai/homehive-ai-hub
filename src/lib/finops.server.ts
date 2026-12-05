@@ -1,8 +1,8 @@
 import { randomUUID } from "node:crypto";
 import { spendDb as db, spendAccess } from "./spend.server";
 import { nango, stagingNango, verifyConfig } from "./spend-nango.server";
-import { operation, sector, type Row } from "./finops";
-import { retrieve, validate, focus } from "./finops-read";
+import { stores, operation, sector, type Row } from "./finops";
+import { objectRead, retrieve, validate, focus } from "./finops-read";
 
 export async function flag(u: string, k: string) {
   if (!stagingNango()) return false;
@@ -51,6 +51,7 @@ async function connection(u: string, w: string | null, p: string) {
   return res.data;
 }
 export type Job = {
+  locator: string;
   attempted: string | null;
   success: string | null;
   due: string;
@@ -67,7 +68,7 @@ export async function snapshot(u: string, w: string | null, p: string | null) {
   const job = c
     ? await db
         .from("finops_jobs")
-        .select("attempted,success,due,recurring,error,stats")
+        .select("locator,attempted,success,due,recurring,error,stats")
         .eq("connection", c.id)
         .maybeSingle()
     : null;
@@ -77,7 +78,7 @@ export async function snapshot(u: string, w: string | null, p: string | null) {
     monitor,
     job: (job?.data ?? null) as Job | null,
     insights: plan.subscription_spend_insights?.on === true,
-    exportable: plan.asset_passport?.on === true,
+    exportable: plan.asset_passport?.on === true || plan.equipment_digital_passports?.on === true,
   };
 }
 export async function confirmRows(
@@ -116,6 +117,7 @@ export async function consent(
   w: string | null,
   p: string,
   mode: "once" | "monitor" | "stop",
+  locator = "",
 ) {
   const gate = await access(u, w, p);
   const c = await connection(u, w, p);
@@ -132,7 +134,15 @@ export async function consent(
   if (mode === "monitor" && !gate.monitor) throw Error("Automatic monitoring unavailable");
   if (!gate.plan.connected_apps?.on || c.status !== "connected")
     throw Error("Connection unavailable");
+  if (stores.includes(p)) objectRead(p, locator);
+  if (p === "cloudflare" && !/^[a-f0-9]{32}$/.test(locator)) throw Error("Invalid billing account");
+  if (locator) {
+    const old = await db.from("finops_jobs").select("locator").eq("connection", c.id).maybeSingle();
+    if (old.error || (old.data && old.data.locator !== locator))
+      throw Error("Reconnect to review a different scope");
+  }
   const jobData = {
+    locator,
     connection: c.id,
     approved_remote: c.remote_id,
     ...(mode === "monitor" ? { recurring: true } : {}),
@@ -215,15 +225,18 @@ async function run(id: string, automatic: boolean) {
           const v = await reader.read();
           if (v.done) break;
           size += v.value.length;
-          if (size > 4000000) {
+          if (size > (stores.includes(p) ? 750000 : 4000000)) {
             await reader.cancel();
             throw Error("Response too large");
           }
           parts.push(v.value);
         }
-        return JSON.parse(Buffer.concat(parts).toString("utf8"));
+        const body = Buffer.concat(parts).toString("utf8");
+        return stores.includes(p) ? body : JSON.parse(body);
       },
       !job.success,
+      undefined,
+      job.locator,
     );
     if (stats["Failure"]) {
       partial = stats;
@@ -234,7 +247,7 @@ async function run(id: string, automatic: boolean) {
       u,
       w,
       p,
-      s: "Provider",
+      s: stores.includes(p) ? "FOCUS" : "Provider",
       items: rows,
       job: id,
       ticket,

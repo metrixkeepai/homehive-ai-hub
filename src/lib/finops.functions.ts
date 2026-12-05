@@ -33,14 +33,18 @@ export const changeFinance = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((v: unknown) =>
     scope
-      .extend({ action: z.enum(["once", "monitor", "stop", "retire"]), id: z.uuid().optional() })
+      .extend({
+        action: z.enum(["once", "monitor", "stop", "retire"]),
+        locator: z.string().max(300).optional(),
+        id: z.uuid().optional(),
+      })
       .parse(v),
   )
   .handler(async ({ data: d, context: c }) => {
     const server = await import("./finops.server");
     if (d.action === "retire")
       return server.retire(c.userId, d.workspaceId, d.provider, z.uuid().parse(d.id));
-    await server.consent(c.userId, d.workspaceId, d.provider, d.action);
+    await server.consent(c.userId, d.workspaceId, d.provider, d.action, d.locator);
   });
 export const anchors = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
