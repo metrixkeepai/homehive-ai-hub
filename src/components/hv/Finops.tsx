@@ -257,71 +257,96 @@ function Passport({ scope, insights }: { scope: Scope; insights: boolean }) {
     }
   }
   return (
-    <details onToggle={(e) => setOpen(e.currentTarget.open)} className="rounded-xl border p-3">
-      <summary>Download or share financial passport</summary>
-      <div className="my-3 flex flex-wrap gap-3">
-        {sections
-          .filter((k) => k !== "Insights" || insights)
-          .map((k) => (
-            <label key={k}>
-              <input
-                type="checkbox"
-                checked={selected.includes(k)}
-                onChange={(e) =>
-                  setSelected(e.target.checked ? [...selected, k] : selected.filter((v) => v !== k))
-                }
-              />{" "}
-              {k}
-            </label>
-          ))}
-      </div>
+    <>
       <div className="flex flex-wrap gap-2">
-        {(["html", "pdf", "word"] as const).map((k) => (
+        {["Download passport", "Share passport"].map((v, i) => (
           <Button
-            variant="outline"
-            key={k}
-            disabled={!selected.length || busy}
-            onClick={() => generate(k)}
+            key={v}
+            variant="secondary"
+            onClick={() => {
+              const d = document.querySelector<HTMLDetailsElement>("#finance-report");
+              if (d) {
+                d.open = true;
+                d.querySelector<HTMLElement>(i ? "select" : "input")?.focus();
+              }
+            }}
           >
-            {k === "pdf" ? "Print / PDF" : k === "word" ? "Word" : "HTML"}
+            {v}
           </Button>
         ))}
       </div>
-      <p className={"my-3 " + mute}>
-        Anyone with the link can read the selected snapshot for 24 hours. Associate it with your
-        subscription passport to manage or revoke it there. Evidence can contain billing
-        identifiers.
-      </p>
-      <select
-        className={field}
-        aria-label="Share under subscription"
-        value={anchor}
-        onChange={(e) => setAnchor(e.target.value)}
+      <details
+        id="finance-report"
+        onToggle={(e) => setOpen(e.currentTarget.open)}
+        className="mt-2 rounded-xl bg-card p-3"
       >
-        <option value="">Select an owned subscription</option>
-        {items.data?.map((r) => (
-          <option key={r.id} value={r.id}>
-            {r.title}
-          </option>
-        ))}
-      </select>
-      <Button
-        className="mt-2"
-        disabled={!anchor || !selected.length || busy}
-        onClick={() => generate("link")}
-      >
-        Create 24-hour link
-      </Button>
-      {token && (
-        <input
-          readOnly
-          aria-label="Snapshot link"
-          onFocus={(e) => e.target.select()}
+        <summary>Download or share financial passport</summary>
+        <div className="my-3 flex flex-wrap gap-3">
+          {sections
+            .filter((k) => k !== "Insights" || insights)
+            .map((k) => (
+              <label key={k}>
+                <input
+                  type="checkbox"
+                  checked={selected.includes(k)}
+                  onChange={(e) =>
+                    setSelected(
+                      e.target.checked ? [...selected, k] : selected.filter((v) => v !== k),
+                    )
+                  }
+                />{" "}
+                {k}
+              </label>
+            ))}
+        </div>
+        <div className="flex flex-wrap gap-2">
+          {(["html", "pdf", "word"] as const).map((k) => (
+            <Button
+              variant="outline"
+              key={k}
+              disabled={!selected.length || busy}
+              onClick={() => generate(k)}
+            >
+              {k === "pdf" ? "Print / PDF" : k === "word" ? "Word" : "HTML"}
+            </Button>
+          ))}
+        </div>
+        <p className={"my-3 " + mute}>
+          Anyone with the link can read the selected snapshot for 24 hours. Associate it with your
+          subscription passport to manage or revoke it there. Evidence can contain billing
+          identifiers.
+        </p>
+        <select
           className={field}
-          value={window.location.origin + "/p/" + encodeURIComponent(token) + "?k=evidence"}
-        />
-      )}
-    </details>
+          aria-label="Share under subscription"
+          value={anchor}
+          onChange={(e) => setAnchor(e.target.value)}
+        >
+          <option value="">Select an owned subscription</option>
+          {items.data?.map((r) => (
+            <option key={r.id} value={r.id}>
+              {r.title}
+            </option>
+          ))}
+        </select>
+        <Button
+          className="mt-2"
+          disabled={!anchor || !selected.length || busy}
+          onClick={() => generate("link")}
+        >
+          Create 24-hour link
+        </Button>
+        {token && (
+          <input
+            readOnly
+            aria-label="Snapshot link"
+            onFocus={(e) => e.target.select()}
+            className={field}
+            value={window.location.origin + "/p/" + encodeURIComponent(token) + "?k=evidence"}
+          />
+        )}
+      </details>
+    </>
   );
 }
 function Evidence({ scope, rows, refresh }: { scope: Scope; rows: Row[]; refresh: () => void }) {
@@ -593,11 +618,67 @@ export function FinancialPanel({
       setBusy(false);
     }
   }
-  if (!on || !["Overview", "Evidence", "AI insight"].includes(tab)) return null;
+  if (!on || !["Controls", "Overview", "Evidence", "AI insight"].includes(tab)) return null;
   if (!q.data)
     return <section className={panel}>{q.error?.message || "Loading financial records…"}</section>;
   const { rows, job, insights, exportable, monitor } = q.data,
     op = operation(provider);
+  if (tab === "Controls")
+    return (
+      <div className="mt-4 space-y-3">
+        {connected && (stores.includes(provider) || provider === "cloudflare") && (
+          <label>
+            Authorised scope
+            <input
+              className={field}
+              disabled={!!job?.locator}
+              value={job?.locator || locator}
+              onChange={(e) => setLocator(e.target.value.trim())}
+            />
+          </label>
+        )}
+        {connected && op && !provider.endsWith("-admin") && (
+          <div className="flex flex-wrap gap-2">
+            <Button disabled={busy} onClick={() => read("once")}>
+              {job?.success ? "Sync finances now" : "Enable financial access · once"}
+            </Button>
+            {(monitor || job?.recurring) && (
+              <Button
+                variant="outline"
+                disabled={busy}
+                onClick={() => read(job?.recurring ? "stop" : "monitor")}
+              >
+                {job?.recurring ? "Pause monitoring" : "Authorise recurring reads"}
+              </Button>
+            )}
+          </div>
+        )}
+        {job && (
+          <div className="rounded-xl bg-muted/40 p-3 break-words text-sm">
+            <p>
+              Last success · {job.success ? new Date(job.success).toLocaleString() : "None"} ·{" "}
+              {job.recurring && monitor
+                ? "Due " + new Date(job.due).toLocaleString()
+                : "Monitoring off"}
+            </p>
+            {(job.error || (job.success && Date.parse(job.due) < Date.now())) && (
+              <p>Data may be stale. {job.error}</p>
+            )}
+            {Object.entries(job.stats).map(([k, v]) => (
+              <p key={k}>
+                {k} · {v}
+              </p>
+            ))}
+          </div>
+        )}
+
+        {exportable && (
+          <div className="text-foreground">
+            <Passport scope={scope} insights={insights} />
+          </div>
+        )}
+      </div>
+    );
   const notes = insights && tab === "AI insight" ? summarise(rows).flatMap((s) => s.notes) : [];
   return (
     <section className={panel}>
@@ -614,53 +695,7 @@ export function FinancialPanel({
             {op || "Manual evidence supported. Direct financial access is unverified."} Existing
             access is unaffected if you decline. Review permissions with the account administrator.
           </p>
-          {connected && (stores.includes(provider) || provider === "cloudflare") && (
-            <label>
-              Authorised scope
-              <input
-                className={field}
-                disabled={!!job?.locator}
-                value={job?.locator || locator}
-                onChange={(e) => setLocator(e.target.value.trim())}
-              />
-            </label>
-          )}
-          {connected && op && !provider.endsWith("-admin") && (
-            <div className="flex flex-wrap gap-2">
-              <Button disabled={busy} onClick={() => read("once")}>
-                Read finances once
-              </Button>
-              {(monitor || job?.recurring) && (
-                <Button
-                  variant="outline"
-                  disabled={busy}
-                  onClick={() => read(job?.recurring ? "stop" : "monitor")}
-                >
-                  {job?.recurring ? "Pause monitoring" : "Authorise recurring reads"}
-                </Button>
-              )}
-            </div>
-          )}
-          {job && (
-            <div className="rounded-xl bg-muted/40 p-3 break-words text-sm">
-              <p>
-                Last success · {job.success ? new Date(job.success).toLocaleString() : "None"} ·{" "}
-                {job.recurring && monitor
-                  ? "Due " + new Date(job.due).toLocaleString()
-                  : "Monitoring off"}
-              </p>
-              {(job.error || (job.success && Date.parse(job.due) < Date.now())) && (
-                <p>Data may be stale. {job.error}</p>
-              )}
-              {Object.entries(job.stats).map(([k, v]) => (
-                <p key={k}>
-                  {k} · {v}
-                </p>
-              ))}
-            </div>
-          )}
           <Summary rows={rows} />
-          {exportable && <Passport scope={scope} insights={insights} />}
         </>
       )}
       {tab === "Evidence" && <Evidence scope={scope} rows={rows} refresh={refresh} />}

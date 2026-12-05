@@ -25,6 +25,7 @@ const filters = z.object({
   managed: z.boolean().optional(),
   configured: z.boolean().optional(),
   featuredOnly: z.boolean().optional(),
+  evidenceOnly: z.boolean().optional(),
   connectedOnly: z.boolean().optional(),
 });
 export type Provider = {
@@ -56,8 +57,8 @@ async function list(
         count: "exact",
       },
     );
-  if (!admin) q = q.eq("visible", true).eq("absent", false);
-  if (!expanded) q = q.eq("expanded", false);
+  if (!admin && !connectedKeys) q = q.eq("visible", true).eq("absent", false);
+  if (!expanded && !connectedKeys) q = q.eq("expanded", false);
   if (f.search) q = q.ilike("search_text", "%" + f.search.replaceAll("_", "\\_") + "%");
   if (f.category === "other") q = q.or("categories.eq.{},categories.cs.{other}");
   else if (f.category) q = q.contains("categories", [f.category]);
@@ -142,33 +143,50 @@ export const hub = createServerFn({ method: "GET" })
       .select("account_type")
       .eq("id", context.userId)
       .single();
-    const [catalog, facets, available] = await Promise.all([
+    const expanded = await (await import("./finops.server")).flag(context.userId, "catalogue");
+    let inventory = spendDb
+      .from("finops_catalogue")
+      .select("key")
+      .eq("absent", false)
+      .eq("visible", true)
+      .contains("capabilities", ["AUTH"])
+      .neq("tier", "Coming soon")
+      .not("config_key", "is", null);
+    if (!expanded) inventory = inventory.eq("expanded", false);
+    const enabled = await inventory;
+    if (enabled.error) throw Error("Readiness unavailable");
+    const group = (k: string) => (k === "github-pat" ? "github" : k);
+    const ready = new Map<string, string>();
+    if (entitlements.connected_apps?.on)
+      for (const r of enabled.data) {
+        if (!ready.has(group(r.key)) || r.key === group(r.key)) ready.set(group(r.key), r.key);
+      }
+    const shown = new Map(data.connectedOnly ? [] : ready);
+    for (const c of connections.data) shown.set(group(c.provider), c.provider);
+    for (const c of active.filter((v) => v.status === "connected"))
+      shown.set(group(c.provider), c.provider);
+    const [catalog, facets] = await Promise.all([
       list(
         data,
         false,
-        data.connectedOnly ? active.map((c) => c.provider) : undefined,
+        data.evidenceOnly ? undefined : [...shown.values()],
         profile.data?.account_type === "business",
-        await (await import("./finops.server")).flag(context.userId, "catalogue"),
+        expanded,
       ),
       spendDb
         .from("spend_catalogue_facets")
         .select("category")
         .eq("visible", true)
         .order("category"),
-      spendDb
-        .from("spend_providers")
-        .select("key", { head: true, count: "exact" })
-        .eq("visible", true)
-        .contains("capabilities", ["AUTH"])
-        .neq("tier", "Coming soon")
-        .not("config_key", "is", null),
     ]);
-    if (facets.error || available.error) throw Error("Catalogue details unavailable.");
+    if (facets.error) throw Error("Categories unavailable");
     return {
       canAdd: await connectionRoom(account, entitlements.connected_apps),
       ...catalog,
       categories: (facets.data ?? []).map((v) => String(v.category)),
-      available: available.count ?? 0,
+      available: ready.size,
+      healthy: new Set(active.filter((c) => c.status === "connected").map((c) => group(c.provider)))
+        .size,
       connections: connections.data ?? [],
     };
   });

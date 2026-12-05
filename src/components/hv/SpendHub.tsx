@@ -20,7 +20,7 @@ import {
 import type { Item } from "./data";
 const box = "rounded-2xl border bg-card p-4 shadow-soft";
 const field = "rounded-xl border bg-background px-3 py-2 text-sm";
-const tabs = ["All", "Connected", "Recommended"];
+const tabs = ["Available", "Connected", "Recommended", "Evidence tracking"];
 function Badge({ label }: { label: string }) {
   return (
     <span className="rounded-full bg-secondary text-secondary-foreground px-2 py-1 text-xs">
@@ -66,7 +66,16 @@ function ProviderLogo({ name, path }: { name: string; path?: string | null }) {
 function Logo({ p }: { p: Provider }) {
   return <ProviderLogo name={p.key} path={p.logo_path} />;
 }
+function display(p: Provider) {
+  return p.key === "github" || p.key === "github-pat" ? "GitHub" : p.name;
+}
+function stamp(v: string | null | undefined) {
+  return v
+    ? new Date(v).toLocaleString("en-GB", { dateStyle: "medium", timeStyle: "short" })
+    : "No completed sync";
+}
 function categoryLabel(key: string) {
+  if (key === "cloud") return "Cloud Infrastructure";
   const labels: Record<string, string> = {
     ai: "AI",
     crm: "CRM",
@@ -112,7 +121,7 @@ export function SpendHub({
     [search, setSearch] = useState(""),
     [category, setCategory] = useState(""),
     [page, setPage] = useState(0),
-    [tab, setTab] = useState("All");
+    [tab, setTab] = useState("Available");
   const data = {
     workspaceId: current.id,
     ownerId: current.ownerId,
@@ -120,6 +129,7 @@ export function SpendHub({
     category,
     page,
     featured: tab === "Recommended",
+    evidenceOnly: tab === "Evidence tracking",
     connectedOnly: tab === "Connected",
   };
   const q = useQuery({ queryKey: ["spend-hub", email, data], queryFn: () => hub({ data }) });
@@ -128,8 +138,7 @@ export function SpendHub({
   const nativeConnected = (n: (typeof native)[number]) =>
     n.connectorInfo?.connected ?? ["Connected", "Reconnect needed"].includes(n.status?.[0] ?? "");
   const count =
-    connected.filter((c) => ["connected", "attention"].includes(c.status)).length +
-    actualNative.filter(nativeConnected).length;
+    (q.data?.healthy ?? 0) + actualNative.filter((n) => n.status?.[0] === "Connected").length;
   const categories = [
     ...new Set([...Object.values(nativeCategory), ...(q.data?.categories ?? [])]),
   ].sort();
@@ -209,6 +218,7 @@ export function SpendHub({
         {actualNative
           .filter(
             (n) =>
+              tab !== "Evidence tracking" &&
               page === 0 &&
               (n.title + " " + nativeCategory[n.id]).toLowerCase().includes(search.toLowerCase()) &&
               (!category || nativeCategory[n.id] === category) &&
@@ -229,7 +239,7 @@ export function SpendHub({
               {tab === "Connected" && (
                 <div className="mt-2 text-sm">
                   <p>{n.connectorInfo?.account}</p>
-                  <p>Last sync · {n.connectorInfo?.lastSync ?? "No completed sync"}</p>
+                  <p>Last sync · {stamp(n.connectorInfo?.lastSync)}</p>
                   <p>{n.connectorInfo?.records ?? 0} records found</p>
                   <strong>Manage</strong>
                 </div>
@@ -238,50 +248,44 @@ export function SpendHub({
           ))}
         {(q.data?.providers ?? []).map((p) => (
           <Link
-            className={box}
+            className={box + " flex min-h-44 flex-col gap-1"}
             key={p.key}
             to="/app/$section/$id"
             params={{ section: "integrations", id: "app-" + p.key }}
           >
             <Logo p={p} />
-            <h2>{p.name}</h2>
-            <p className="text-sm text-muted-foreground">{p.summary || p.categories.join(" · ")}</p>
-            <Badge
-              label={
-                p.capabilities.includes("AUTH")
-                  ? p.auth_setup === "per_user"
-                    ? "Customer credentials"
-                    : "Authorisation available"
-                  : p.config_key
-                    ? "Setup required"
-                    : "Catalogue only"
-              }
-            />
-            <CardSummary provider={p.key} connected={connected.some((c) => c.provider === p.key)} />
-            {connected
-              .filter((c) => c.provider === p.key)
-              .map((c) => (
-                <div key={c.id}>
-                  <p>{connectionLabel(c.status)}</p>
-                  <p>Last sync · {c.synced_at ?? "No completed sync"}</p>
-                  <p>{c.records_found} records found</p>
-                </div>
-              ))}
-            <p className="mt-3 text-sm font-semibold text-primary">
-              {tab === "Connected"
-                ? "Manage"
-                : p.config_key && p.capabilities.includes("AUTH") && p.tier !== "Coming soon"
-                  ? !q.data?.canAdd
-                    ? "Plan limit reached"
-                    : p.auth_setup === "per_user"
-                      ? "Set up"
-                      : p.tier === "Beta"
-                        ? "Connect beta"
-                        : "Connect"
-                  : p.tier === "Available"
-                    ? "Setup required"
-                    : "View details"}
+            <h2 className="font-semibold">{display(p)}</h2>
+            <p className="text-sm text-muted-foreground">
+              {p.categories.map(categoryLabel).join(" · ")}
             </p>
+            <CardSummary
+              provider={p.key}
+              connected={connected.some((c) => c.provider === p.key && c.status === "connected")}
+            />
+            <div className="mt-auto pt-3">
+              {connected.some((c) => c.provider === p.key) ? (
+                connected
+                  .filter((c) => c.provider === p.key)
+                  .map((c) => (
+                    <div key={c.id}>
+                      <Badge label={connectionLabel(c.status)} />
+                      <span className="ml-3 text-sm font-semibold text-primary">
+                        {c.status === "attention" ? "Reconnect" : "Manage"}
+                      </span>
+                    </div>
+                  ))
+              ) : (
+                <strong className="text-sm text-primary">
+                  {tab === "Evidence tracking"
+                    ? "Track evidence"
+                    : !q.data?.canAdd
+                      ? "Plan limit reached"
+                      : p.auth_setup === "per_user"
+                        ? "Connect with credentials"
+                        : "Connect"}
+                </strong>
+              )}
+            </div>
           </Link>
         ))}
       </section>
@@ -382,9 +386,9 @@ export function ProviderDetail({ provider }: { provider: string }) {
     ["Provider account", "Selected with the provider during consent"],
     [
       "Connected since",
-      c && c.status !== "pending" ? c.created_at.slice(0, 10) : "No confirmed connection",
+      c && c.status !== "pending" ? stamp(c.created_at) : "No confirmed connection",
     ],
-    ["Last sync", c?.synced_at ?? "No completed sync"],
+    ["Last sync", stamp(c?.synced_at)],
     ["Records found", String(c?.records_found ?? 0)],
     ["Subscription discovery", subscriptions ? "Supported" : "Unavailable"],
   ];
@@ -393,33 +397,27 @@ export function ProviderDetail({ provider }: { provider: string }) {
       <DetailHero
         section="integrations"
         category="Integrations"
-        title={p.name}
+        title={display(p)}
         description={p.summary || p.categories.map(categoryLabel).join(" · ") + " integration"}
         logo={<Logo p={p} />}
       >
         <div className="mt-5 flex flex-wrap gap-2">
-          <Badge
-            label={
-              p.capabilities.includes("AUTH")
-                ? p.auth_setup === "per_user"
-                  ? "Customer credentials"
-                  : "Authorisation available"
-                : p.config_key
-                  ? "Setup required"
-                  : "Catalogue only"
-            }
-          />
-          {c && <Badge label={status} />}
+          <Badge label={c ? status : canConnect ? "Not connected" : "Evidence tracking"} />
         </div>
         <div className="mt-4 flex flex-wrap gap-2">
           {!c && canConnect && !q.data?.canAdd && (
             <p>Your connected-app allowance is full or unavailable on this plan.</p>
           )}
-          {!c && !canConnect && p.tier === "Available" && <p>Setup required</p>}
+          {!c && !canConnect && (
+            <p>
+              MatrixKeep has no approved connection for this service. You can record costs in
+              Evidence.
+            </p>
+          )}
           {!c && canConnect && q.data?.canAdd && (
             <Button disabled={act.isPending} onClick={() => consent("connect")}>
               {p.auth_setup === "per_user"
-                ? "Set up"
+                ? "Connect with credentials"
                 : p.tier === "Beta"
                   ? "Connect beta"
                   : "Connect"}
@@ -453,6 +451,28 @@ export function ProviderDetail({ provider }: { provider: string }) {
               "Track expenditure with evidence · provider billing access unverified"}
           </p>
         )}
+        {canConnect && !c && p.auth_setup === "per_user" && (
+          <p className="mt-3 text-sm">
+            Enter a dedicated read-only credential in the secure Nango window. If your provider
+            cannot restrict access, use Evidence instead.
+          </p>
+        )}
+        {provider === "github" && (
+          <Link
+            className="block mt-3 underline"
+            to="/app/$section/$id"
+            params={{ section: "integrations", id: "app-github-pat" }}
+          >
+            Use GitHub Plan read token
+          </Link>
+        )}
+        {c && <p className="mt-3 text-sm">Account sync · {stamp(c.synced_at)}</p>}
+        <FinancialPanel
+          key={email + current.id + provider}
+          provider={provider}
+          connected={c?.status === "connected"}
+          tab="Controls"
+        />
       </DetailHero>
       <DetailTabs
         selected={tab}
