@@ -1,0 +1,172 @@
+import { describe, it, expect } from "vitest";
+import { summarise, report, dates, type Row, type Kind } from "./finops";
+import { focus, retrieve, validate } from "./finops-read";
+const now = "2026-12-05";
+function row(amount: string, kind: Kind = "Payment", ref = amount, currency = "GBP"): Row {
+  return {
+    id: ref,
+    provider: "example",
+    source: "Provider",
+    posted: now,
+    item: validate({ day: now, kind, currency, ref, amount }, now),
+  };
+}
+describe("connector financial ledger", () => {
+  it("replays, refunds and leaves open invoices and credits out of cash", () => {
+    const entries = [
+      row("100"),
+      row("20"),
+      row("20"),
+      row("5", "Refund"),
+      row("30", "Outstanding"),
+      row("3", "Credit"),
+    ];
+    expect(
+      entries.map(
+        (_, i) => summarise(entries.slice(0, i + 1), now)[0]!.metrics["Recorded net cash"],
+      ),
+    ).toEqual(["100.00", "120.00", "120.00", "115.00", "115.00", "115.00"]);
+    const g = summarise(entries, now)[0]!;
+    expect(g.metrics["Outstanding"]).toBe("30.00");
+    expect(g.metrics["Provider-confirmed net"]).toBe("115.00");
+    expect(report("<script>", entries, ["Overview"], now)).toContain("115.00");
+    expect(report("<script>", entries, ["Forecast"], now)).not.toMatch(/115.00|<script>/);
+  });
+  it("separates currencies, preserves small amounts and excludes future cash", () => {
+    const a = summarise(
+      [row("0.1"), row("0.2"), row("0.000000000001", "Incurred", "C", "USD")],
+      now,
+    );
+    expect(a[0]!.metrics["Recorded net cash"]).toBe("0.30");
+    expect(a[1]!.metrics["Recorded net cash"]).toBe("Unavailable");
+    expect(() => validate({ ...row("1").item, day: "2027-01-01" }, now)).toThrow();
+  });
+  it("anchors dates at month end and stops at termination", () => {
+    expect(
+      dates({ ...row("4", "Monthly").item, day: "2028-01-31", end: "2028-03-31" }, "2028-01-10"),
+    ).toEqual(["2028-01-31", "2028-02-29", "2028-03-31"]);
+    expect(summarise([row("7", "Quarterly")], now)[0]!.metrics["12-month fixed forecast"]).toBe(
+      "28.00",
+    );
+  });
+  it.each([
+    ["aws", "AWS"],
+    ["mk-azure-billing", "Microsoft"],
+    ["mk-google-cloud-billing", "Google Cloud"],
+  ])("imports %s billed costs as charges", (key, name) => {
+    const v = {
+      ProviderName: name,
+      BillingAccountId: "a",
+      ServiceName: "Compute",
+      RegionId: "UK",
+      ChargePeriodStart: "2025-01-01",
+      BilledCost: "-0.04",
+      BillingCurrency: "GBP",
+    };
+    expect(focus(key!, [v])[0]).toMatchObject({ kind: "Incurred", amount: "-0.04", region: "UK" });
+    expect(() => focus(key!, [v, v])).toThrow();
+  });
+  it("normalises AI costs and unit usage without cash", async () => {
+    const a = await retrieve(
+      "openai-admin",
+      async () => ({
+        has_more: false,
+        data: [
+          {
+            start_time: Date.parse(now) / 1000,
+            results: [
+              { amount: { value: 0.06, currency: "usd" }, line_item: "input", project_id: "a" },
+            ],
+          },
+        ],
+      }),
+      true,
+      now,
+    );
+    const b = await retrieve(
+      "anthropic-admin",
+      async () => ({
+        has_more: false,
+        data: [
+          {
+            starting_at: now,
+            results: [{ amount: "6", currency: "USD", description: "input", workspace_id: "a" }],
+          },
+        ],
+      }),
+      true,
+      now,
+    );
+    for (const v of [a, b]) expect(v.rows[0]).toMatchObject({ amount: "0.06", kind: "Incurred" });
+    const c = await retrieve(
+      "elevenlabs",
+      async () => ({ tier: "starter", character_count: 3, character_limit: 100 }),
+      true,
+      now,
+    );
+    expect(c.rows).toHaveLength(0);
+    expect(c.stats["Characters"]).toBe("3 / 100");
+  });
+  it("rejects unknown operations, unsafe identities and sales invoices", async () => {
+    await expect(retrieve("gmail", async () => ({}), true, now)).rejects.toThrow();
+    await expect(
+      retrieve("github", async () => ({ id: 1, login: "../other" }), true, now),
+    ).rejects.toThrow();
+    const uuid = "161280bb-8f0e-403a-95d4-79e6fddbbd65";
+    const x = (Type: string) =>
+      retrieve(
+        "xero",
+        async (p) =>
+          p === "/connections"
+            ? [{ tenantId: uuid }]
+            : {
+                Invoices: [
+                  {
+                    Type,
+                    InvoiceID: uuid,
+                    Status: "AUTHORISED",
+                    DateString: now,
+                    AmountDue: 30,
+                    CurrencyCode: "GBP",
+                    Contact: { Name: "Vendor" },
+                  },
+                ],
+              },
+        true,
+        now,
+      );
+    await expect(x("ACCREC")).rejects.toThrow();
+    expect((await x("ACCPAY")).rows[0]!.kind).toBe("Outstanding");
+  });
+  it("deduplicates stable invoice identities and aggregates GitHub metering", async () => {
+    const result = await retrieve(
+      "digitalocean",
+      async () => ({
+        billing_history: [{ amount: "-20", date: now, description: "Payment", type: "Payment" }],
+      }),
+      true,
+      now,
+    );
+    expect(result.rows[0]).toMatchObject({ amount: "20.00", kind: "Payment" });
+    const gh = await retrieve(
+      "github",
+      async (p) =>
+        p === "/user"
+          ? { login: "qa", id: 1 }
+          : {
+              usageItems: [1, 2].map((quantity) => ({
+                quantity,
+                netAmount: 0.1,
+                unitType: "minute",
+                sku: "Linux",
+                product: "Actions",
+                date: p.includes("month=11") ? "2026-11-02" : now,
+              })),
+            },
+      true,
+      now,
+    );
+    expect(gh.rows).toHaveLength(2);
+    expect(gh.rows[0]).toMatchObject({ amount: "0.20", quantity: "3.00" });
+  });
+});

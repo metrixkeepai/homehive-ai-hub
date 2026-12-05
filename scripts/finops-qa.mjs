@@ -1,0 +1,284 @@
+import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
+import { chromium } from "playwright";
+import { createClient } from "@supabase/supabase-js";
+const base = process.env.PREVIEW;
+assert.match(base, /^https:\/\/finops-review---matrixkeep-staging-web-[a-z0-9.-]+\.run\.app$/);
+const env = process.env;
+assert.equal(env.APP_ENV, "staging");
+assert.equal(new URL(env.SUPABASE_URL).hostname, "cdfpupivjjamhvmfcvry.supabase.co");
+assert.match(env.QA_RUN, /^\d+$/);
+const db = createClient(env.SUPABASE_URL, env.SUPABASE_SERVICE_ROLE_KEY, {
+  auth: { persistSession: false },
+});
+const browser = await chromium.launch({ args: ["--disable-gpu", "--disable-dev-shm-usage"] });
+async function saveScreenshot(page, filename) {
+  const bytes = await page.screenshot({ animations: "disabled", fullPage: true, timeout: 60000 });
+  const bucket = "spend-staging-qa";
+  const existing = await db.storage.listBuckets();
+  assert.ifError(existing.error);
+  if (!existing.data.some((b) => b.id === bucket)) {
+    assert.ifError(
+      (
+        await db.storage.createBucket(bucket, {
+          public: false,
+          allowedMimeTypes: ["image/png"],
+          fileSizeLimit: 2 * 1024 * 1024,
+        })
+      ).error,
+    );
+  }
+  const metadata = await db.storage.getBucket(bucket);
+  assert.ifError(metadata.error);
+  assert.equal(metadata.data.public, false);
+  const path = env.QA_RUN + "/" + filename + ".png";
+  assert.equal(
+    (await db.storage.from(bucket).upload(path, bytes, { contentType: "image/png", upsert: true }))
+      .error,
+    null,
+  );
+}
+let phase = "setup";
+let QApage,
+  checkpoint = "";
+const checks = [];
+const verify = async (label, fn) => {
+  phase = label;
+  checkpoint = "";
+  await fn();
+  assert.ifError(
+    (
+      await db
+        .from("release_qa_checks")
+        .upsert(
+          { run_id: "finops-" + env.QA_RUN, check_name: label, outcome: "PASS" },
+          { onConflict: "run_id,check_name" },
+        )
+    ).error,
+  );
+  checks.push(label);
+  console.log("PASS", label);
+};
+const independently = async (label, fn) => {
+  try {
+    await verify(label, fn);
+  } catch (error) {
+    process.exitCode = 1;
+    const operation = String(error?.message).match(/^(?:locator|page)\.[a-zA-Z]+/)?.[0];
+    assert.ifError(
+      (
+        await db.from("release_qa_checks").upsert(
+          {
+            run_id: "finops-" + env.QA_RUN,
+            check_name: label,
+            outcome: ["FAIL", checkpoint, operation].filter(Boolean).join(" · "),
+          },
+          { onConflict: "run_id,check_name" },
+        )
+      ).error,
+    );
+  }
+};
+try {
+  for (const audience of ["individual", "business"]) {
+    const qaEmail = "metrixkeepai+spend-" + randomUUID() + "@gmail.com",
+      password = randomUUID() + randomUUID();
+    const created = await db.auth.admin.createUser({
+      email: qaEmail,
+      password,
+      email_confirm: true,
+      user_metadata: { account_type: audience, full_name: "Spend staging QA" },
+    });
+    assert.ok(!created.error && created.data.user);
+    const user = created.data.user.id;
+    const page = await browser.newPage({ viewport: { width: 1280, height: 850 } });
+    try {
+      QApage = page;
+      assert.equal((await db.from("spend_qa_users").insert({ user_id: user })).error, null);
+      await verify(audience + " login", async () => {
+        await page.goto(base + "/auth");
+        await page.locator("form[data-interactive=true]").waitFor();
+        await page.locator("input[type=email]").fill(qaEmail);
+        await page.locator("input[type=password]").fill(password);
+        await page.locator("form").getByRole("button", { name: "Sign in", exact: true }).click();
+        await page.waitForURL(/\/app(?:\/|$)/);
+      });
+      const go = async (p) => page.goto(base + "/app/" + p);
+      const button = (name) => page.getByRole("button", { name, exact: true });
+      const label = (name) => page.getByLabel(name, { exact: true });
+      const find = (t) => page.getByText(t, { exact: true }).first().waitFor();
+      const metric = (k, v) =>
+        page
+          .locator("dt")
+          .filter({ hasText: k })
+          .locator("..")
+          .getByText(v, { exact: true })
+          .first()
+          .waitFor();
+      const shot = async (name, width) => {
+        await page.setViewportSize({ width, height: 900 });
+        await page.waitForTimeout(300);
+        assert(
+          await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1),
+        );
+        await saveScreenshot(page, audience + "-" + name + "-" + width);
+      };
+      await independently(audience + " Hub and protected routes", async () => {
+        await go("integrations");
+        checkpoint = "hub";
+        await page.getByPlaceholder("Search integrations").waitFor();
+        await page.getByPlaceholder("Search integrations").fill("GitHub");
+        await page.locator('a[href$="/app-github"]').first().waitFor();
+        await shot("hub", 1440);
+        for (const path of ["gmail", "outlook"]) {
+          await go("integrations/" + path);
+          await page
+            .getByRole("heading", { name: new RegExp(path, "i") })
+            .first()
+            .waitFor();
+          assert.equal(await page.getByText("Financial passport", { exact: true }).count(), 0);
+        }
+      });
+      await independently(audience + " reconciliation and five tabs", async () => {
+        await go("integrations/app-github");
+        checkpoint = "finance";
+        await find("Financial passport");
+        await button("Evidence").click();
+        await page.getByText("Confirm manual evidence").click();
+        for (const [kind, ref, value, count] of [
+          ["Payment", "A", "100", 1],
+          ["Payment", "B", "20", 2],
+          ["Payment", "B", "20", 2],
+          ["Refund", "C", "5", 3],
+          ["Outstanding", "D", "30", 4],
+          ["Monthly", "E", "10", 5],
+        ]) {
+          checkpoint = kind + " " + ref;
+          await page.locator("select[name=kind]").selectOption(kind);
+          await label("Reference").fill(ref);
+          await label("Gross amount").fill(value);
+          await button("Confirm evidence").click();
+          await page
+            .getByText(new RegExp("first .*" + count + " records"))
+            .first()
+            .waitFor();
+          if (ref === "B" && count === 2) await page.waitForTimeout(600);
+        }
+        await page.getByText("Confirm manual evidence").click();
+        for (const tab of ["Evidence", "Related", "Activity", "AI insight", "Overview"]) {
+          checkpoint = tab;
+          await button(tab).click();
+          for (const width of [390, 768, 1440]) await shot(tab.replace(" ", "-"), width);
+        }
+        await metric("Recorded net cash", "115.00");
+        await metric("Outstanding", "30.00");
+        await metric("12-month fixed forecast", "120.00");
+      });
+      await independently(audience + " dashboard", async () => {
+        await go("subscriptions");
+        await find("Connector ledger");
+        await metric("Recorded net cash", "115.00");
+        await metric("Outstanding", "30.00");
+        await shot("dashboard", 1440);
+      });
+      await independently(audience + " downloadable passport", async () => {
+        await go("integrations/app-github");
+        await page.getByText("Download or share financial passport").click();
+        for (const k of ["HTML", "Word"]) {
+          const result = page.waitForEvent("download");
+          await button(k).click();
+          const bytes = await (
+            await import("node:fs/promises")
+          ).readFile(await (await result).path(), "utf8");
+          assert(
+            bytes.includes("115.00") && bytes.includes("30.00") && !bytes.includes("Manual ·"),
+          );
+        }
+      });
+      await independently(audience + " cloud exports", async () => {
+        for (const [provider, name] of [
+          ["aws", "AWS"],
+          ["mk-azure-billing", "Microsoft"],
+          ["mk-google-cloud-billing", "Google Cloud"],
+        ]) {
+          checkpoint = provider;
+          await go("integrations/app-" + provider);
+          await button("Evidence").click();
+          await page.getByText("Import cloud billing export").click();
+          const content = [
+            {
+              ProviderName: name,
+              BillingAccountId: "QA",
+              ServiceName: "Compute",
+              ChargePeriodStart: new Date().toISOString(),
+              BillingCurrency: "USD",
+              BilledCost: "3.15",
+              RegionId: "London",
+            },
+          ];
+          await page
+            .locator("input[type=file]")
+            .last()
+            .setInputFiles({
+              name: "focus.json",
+              mimeType: "application/json",
+              buffer: Buffer.from(JSON.stringify(content)),
+            });
+          await button("Confirm 1 cost lines").click();
+          await page.getByText(/first .*1 records/).waitFor();
+          await button("Overview").click();
+          await metric("Month incurred", "3.15");
+          await metric("Recorded net cash", "Unavailable");
+        }
+      });
+    } finally {
+      await page.close();
+      assert.ifError((await db.auth.admin.deleteUser(user)).error);
+    }
+  }
+  await independently("Super Admin aggregate health", async () => {
+    const page = await browser.newPage();
+    checkpoint = "admin login";
+    let added;
+    try {
+      await page.goto(base + "/super-admin/login");
+      await page.locator("form[data-interactive=true]").waitFor();
+      await page.getByLabel("Email", { exact: true }).fill(env.SUPER_ADMIN_EMAIL);
+      await page.getByLabel("Password", { exact: true }).fill(env.SUPER_ADMIN_PASSWORD);
+      const tokenResponse = page.waitForResponse((r) => {
+        const url = new URL(r.url());
+        return (
+          url.hostname === new URL(env.SUPABASE_URL).hostname &&
+          url.pathname === "/auth/v1/token" &&
+          r.request().method() === "POST" &&
+          r.ok()
+        );
+      });
+      await page.locator("form button[type=submit]").click();
+      const id = (await (await tokenResponse).json()).user?.id;
+      assert.match(id, /^[a-f0-9-]{36}$/);
+      await page.waitForURL(/\/super-admin\/?$/);
+      const adminRole = await db
+        .from("user_roles")
+        .select("user_id")
+        .eq("user_id", id)
+        .eq("role", "super_admin")
+        .single();
+      assert.ifError(adminRole.error);
+      const qaAccess = await db.from("spend_qa_users").insert({ user_id: id });
+      if (!qaAccess.error) added = id;
+      else assert.equal(qaAccess.error.code, "23505");
+      checkpoint = "catalogue and metrics";
+      await page.goto(base + "/super-admin/integrations");
+      await page.getByText("Consent enabled", { exact: true }).waitFor();
+      await page.getByLabel("Search provider catalogue").fill("GitHub");
+      await page.waitForTimeout(800);
+      await saveScreenshot(page, "Admin");
+    } finally {
+      if (added) await db.from("spend_qa_users").delete().eq("user_id", added);
+      await page.close();
+    }
+  });
+} finally {
+  await browser.close();
+}

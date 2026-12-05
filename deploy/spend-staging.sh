@@ -48,9 +48,35 @@ url=$(jq -er '.status.traffic[]|select(.tag=="finops-review")|.url' <<<"$after")
 rev=$(jq -er '.status.traffic[]|select(.tag=="finops-review")|.revisionName' <<<"$after")
 image=$(gcloud run revisions describe "$rev" "${args[@]}" --format='value(status.imageDigest)')
 echo "Review $url revision=$rev image=$image previous=$previous"
-if [[ -n ${digest:-} ]];then [[ "$image" == "$repo/web@$digest" ]];fi
+identity=$(gcloud run revisions describe "$rev" "${args[@]}" --format=json)
+source=$(jq -er '.metadata.labels["source-commit"]' <<<"$identity")
+root=$(gcloud artifacts docker images describe "$repo/web:finops-$source" --project="$project" --format='value(image_summary.digest)')
+[[ "$root" =~ ^sha256:[a-f0-9]{64}$ ]]
+if [[ "$image" != "$repo/web@$root" ]];then
+ platform=$(docker buildx imagetools inspect "$repo/web@$root" --raw | jq -er '.manifests[]|select(.platform.os=="linux" and .platform.architecture=="amd64")|.digest')
+ [[ "$image" == "$repo/web@$platform" ]]
+fi
+echo "Verified source=$source index=$root"
+if [[ -n ${digest:-} ]];then [[ "$digest" == "$root" && "$source" == "$head_sha" ]];fi
 for path in health/live health/ready;do
  curl -fsS --retry 3 "$url/$path" >/dev/null
  curl -fsS --retry 3 "$origin/$path" >/dev/null
 done
 [[ $(curl -sS -o /dev/null -w '%{http_code}' -X POST -H 'X-Finops-Tick: invalid' "$url/api/internal/spend-events") == 401 ]]
+echo "Both live and ready probes passed. Unsigned financial requests rejected."
+if [[ "$action" == *"[qa]"* ]];then
+ qa_tag="$repo/staging-qa:finops-$head_sha"
+ base=$(gcloud artifacts docker images list "$repo/staging-qa" --project="$project" --include-tags --sort-by='~UPDATE_TIME' --format=json | jq -r '[.[]|select((.tags|length)>0)][0].version // empty')
+ if [[ "$base" =~ ^sha256:[a-f0-9]{64}$ ]];then
+  dir=$(mktemp -d);cp scripts/finops-qa.mjs "$dir/"
+  printf 'FROM %s\nCOPY --chown=node:node finops-qa.mjs /app/scripts/finops-qa.mjs\n' "$repo/staging-qa@$base" > "$dir/Dockerfile"
+  docker build -t "$qa_tag" "$dir"
+ else
+  docker build --target staging-qa -t "$qa_tag" .
+ fi
+ docker push "$qa_tag"
+ qa_digest=$(gcloud artifacts docker images describe "$qa_tag" --project="$project" --format='value(image_summary.digest)')
+ [[ $qa_digest =~ ^sha256:[a-f0-9]{64}$ ]]
+ admin=$(jq -er '[.spec.template.spec.containers[0].env[]|select(.name|IN("SUPER_ADMIN_EMAIL","SUPER_ADMIN_PASSWORD"))|"\(.name)=\(.valueFrom.secretKeyRef.name):\(.valueFrom.secretKeyRef.key)"]|if length==2 then join(",") else error("QA bindings") end' <<<"$before")
+ gcloud run jobs deploy matrixkeep-staging-spend-qa "${args[@]}" --image="$repo/staging-qa@$qa_digest" --service-account="matrixkeep-web@$project.iam.gserviceaccount.com" --set-secrets="$bindings,$admin" --set-env-vars="APP_ENV=staging,PREVIEW=$url,QA_RUN=$GITHUB_RUN_ID" --command=node --args=scripts/finops-qa.mjs --cpu=2 --memory=2Gi --max-retries=0 --tasks=1 --task-timeout=15m --execute-now --wait
+fi

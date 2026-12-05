@@ -127,16 +127,14 @@ export async function consent(
   if (mode === "monitor" && !gate.monitor) throw Error("Automatic monitoring unavailable");
   if (!gate.plan.connected_apps?.on || c.status !== "connected")
     throw Error("Connection unavailable");
+  const jobData = {
+    connection: c.id,
+    approved_remote: c.remote_id,
+    ...(mode === "monitor" ? { recurring: true } : {}),
+  };
   const r = await db
     .from("finops_jobs")
-    .upsert(
-      {
-        connection: c.id,
-        approved_remote: c.remote_id,
-        ...(mode === "monitor" ? { recurring: true } : {}),
-      },
-      { onConflict: "connection", ignoreDuplicates: mode === "once" },
-    );
+    .upsert(jobData, { onConflict: "connection", ignoreDuplicates: mode === "once" });
   if (r.error) throw Error("Consent unavailable");
   await event(u, w, p, mode === "once" ? "One financial read authorised" : "Monitoring authorised");
   await run(String(c.id), false);
