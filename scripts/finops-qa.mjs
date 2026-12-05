@@ -260,6 +260,19 @@ try {
           .order("key");
         assert.ifError(list.error);
         assert(list.data.length > 0 && list.data.length <= 64);
+        // Check the genuine hosted document response but do not run consent scripts.
+        await page.context().route("https://connect.nango.dev/**", async (route) => {
+          try {
+            const response = await route.fetch({ timeout: 7500, maxRedirects: 0 });
+            await route.fulfill({
+              status: response.status(),
+              contentType: "text/plain",
+              body: response.ok() ? "Hosted setup reached" : "Rejected",
+            });
+          } catch {
+            await route.abort().catch(() => {});
+          }
+        });
         for (const { key } of list.data) {
           await independently("Launch " + key, async () => {
             await go("integrations/app-" + key);
@@ -271,14 +284,18 @@ try {
               await connect.waitFor({ timeout: 7000 });
               [win] = await Promise.all([
                 page.waitForEvent("popup", { timeout: 8000 }),
-                connect.click(),
+                connect.click({ timeout: 6000, noWaitAfter: true }),
               ]);
               await win.waitForURL((url) => url.origin === "https://connect.nango.dev", {
                 waitUntil: "commit",
-                timeout: 9000,
+                timeout: 11000,
               });
+              await win.getByText("Hosted setup reached").waitFor({ timeout: 3000 });
             } finally {
-              await win?.close().catch(() => {});
+              await Promise.race([
+                win?.close({ runBeforeUnload: true }).catch(() => {}),
+                new Promise((r) => setTimeout(r, 1200)),
+              ]);
               assert.ifError(
                 (
                   await db
