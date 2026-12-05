@@ -629,10 +629,10 @@ function EntryForm({
                       throw Error();
                     const item = values[0] as Record<string, unknown>;
                     if (
-                      !item.Reference ||
-                      !item.Amount ||
-                      !item.Date ||
-                      (bill && item.Currency !== bill.item.currency)
+                      !item["Reference"] ||
+                      !item["Amount"] ||
+                      !item["Date"] ||
+                      (bill && item["Currency"] !== bill.item.currency)
                     )
                       throw Error();
                     for (const name of [
