@@ -11,7 +11,7 @@ on:
         required: true
         description: Successful staging recovery run
   push:
-    branches: [feature/spend-commitments-subscriptions, production-hardening, main, release/matrixkeep-cloud-run]
+    branches: [production-hardening, main, release/matrixkeep-cloud-run, feature/spend-commitments-subscriptions]
   pull_request:
 permissions:
   contents: read
@@ -86,6 +86,16 @@ jobs:
       - name: Build Node runtime
         if: ${{ !cancelled() }}
         run: npm run build
+      - name: Check public subscriptions preview on desktop, tablet and mobile
+        if: (github.event_name == 'pull_request' && github.head_ref == 'feature/spend-commitments-subscriptions') || github.ref == 'refs/heads/feature/spend-commitments-subscriptions'
+        run: |
+          node_modules/.bin/playwright install --with-deps chromium
+          node scripts/spend-public-preview-qa.mjs
+      - uses: actions/upload-artifact@v4
+        if: success() && ((github.event_name == 'pull_request' && github.head_ref == 'feature/spend-commitments-subscriptions') || github.ref == 'refs/heads/feature/spend-commitments-subscriptions')
+        with:
+          name: subscriptions-public-preview
+          path: spend-preview-evidence
       - name: Verify the release container starts as non-root
         run: |
           docker build --target runtime -t matrixkeep-ci:web .
@@ -225,22 +235,18 @@ jobs:
           gcloud auth configure-docker "$host" --quiet
           targets=(runtime migrator)
           if [[ $(git log -1 --format=%s) == *"[connector-execution]"* ]]; then targets+=(connector-worker); fi
-          if [[ $(git log -1 --format=%s) == *"[membership-release]"* ]]; then targets+=(mail-worker); fi
           for target in "${targets[@]}"; do
             name=$target
             if [[ $target == runtime ]]; then name=web; fi
             repo="$host/$GCP_PROJECT_ID/matrixkeep/$name"
             tag="$repo:$GITHUB_SHA"
-            build=(--target "$target")
-            if [[ $target == mail-worker ]]; then build=(-f server/email/Dockerfile); fi
-            docker build "${build[@]}" --label "org.opencontainers.image.revision=$GITHUB_SHA" -t "$tag" .
+            docker build --target "$target" --label "org.opencontainers.image.revision=$GITHUB_SHA" -t "$tag" .
             docker push "$tag"
             digest=$(gcloud artifacts docker images describe "$tag" --format='value(image_summary.digest)')
             [[ $digest =~ ^sha256:[0-9a-f]{64}$ ]]
             field=IMAGE
             if [[ $target == migrator ]]; then field=MIGRATOR_IMAGE; fi
             if [[ $target == connector-worker ]]; then field=WORKER_IMAGE; fi
-            if [[ $target == mail-worker ]]; then field=MEMBERSHIP_MAIL_IMAGE; fi
             echo "$field=$repo@$digest" >> "$GITHUB_ENV"
           done
       - name: Migrate staging, deploy and verify HTTPS health
@@ -426,6 +432,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           MODE: ${{ contains(github.event.head_commit.message, '[bind-providers]') && 'bind-provider-credentials' || 'connector-parity' }}
         run: gh workflow run promote.yml -R "$GITHUB_REPOSITORY" --ref main -f audit_only=true -f staging_run="$GITHUB_RUN_ID" -f acceptance="$MODE"
+
   spend-staging:
     if: github.event_name == 'push' && github.ref == 'refs/heads/feature/spend-commitments-subscriptions'
     uses: ./.github/workflows/spend-staging.yml

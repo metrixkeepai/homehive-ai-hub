@@ -226,7 +226,8 @@ export function BillingPage() {
         <h2 className="font-semibold">Usage in {current.name}</h2>
         <div className="mt-4 grid gap-5 sm:grid-cols-2">
           {meters.map(([l, used, max]) => {
-            const pct = Number.isFinite(max) ? Math.min(100, Math.round((used / max) * 100)) : 0;
+            const pct =
+              Number.isFinite(max) && max > 0 ? Math.min(100, Math.round((used / max) * 100)) : 0;
             return (
               <div key={l}>
                 <div className="flex justify-between text-sm">

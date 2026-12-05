@@ -887,6 +887,88 @@ test("voucher reservations enforce eligibility, release abandonment and finalise
   }
 });
 
+test("subscription confirmation, renewal links and audit are atomic and tenant scoped", async () => {
+  const id = await db.query(
+    "insert into spend_candidates(user_id,source,evidence_key,facts) values($1,'documents','qa-proof','{}') returning id",
+    [a],
+  );
+  const candidate = id.rows[0].id;
+  const args = [
+    a,
+    null,
+    null,
+    "Broadband",
+    "Provider",
+    '[["Currency","GBP"],["Amount","29"],["Frequency","monthly"]]',
+    candidate,
+    [],
+    "2027-01-31",
+  ];
+  const rpc = "select save_spend_passport($1,$2,$3,$4,$5,$6,$7,$8,$9) as id";
+  await assert.rejects(asUser(a, rpc, args), /permission denied/);
+  const saved = (await db.query(rpc, args)).rows[0].id;
+  assert.equal((await db.query(rpc, args)).rows[0].id, saved);
+  assert.equal(
+    (await asUser(b, "select * from spend_events where passport_id=$1", [saved])).rows.length,
+    0,
+  );
+  assert.equal(
+    (await asUser(a, "select * from spend_events where passport_id=$1", [saved])).rows.length,
+    1,
+  );
+  assert.equal(
+    (
+      await db.query(
+        "select count(*)::int as n from record_links where source_item_id=$1 and relationship_type='SUBSCRIPTION_RENEWAL'",
+        [saved],
+      )
+    ).rows[0].n,
+    1,
+  );
+  await assert.rejects(
+    db.query(rpc, [a, workspace, null, "Other", "Provider", "[]", null, [], null]),
+    /Workspace unavailable/,
+  );
+  await assert.rejects(
+    db.query(rpc, [a, null, saved, "Other", "Provider", "[]", null, [item], null]),
+    /Related record unavailable/,
+  );
+  assert.equal(
+    (await asUser(b, "select * from spend_candidates where id=$1", [candidate])).rows.length,
+    0,
+  );
+  await assert.rejects(
+    asUser(a, "insert into home_items(section,title) values ('subscriptions','Bypass')"),
+  );
+});
+test("passport and connected app allowances are independent and a consent lease expires", async () => {
+  const who = "77777777-7777-4777-8777-777777777777";
+  await db.query("insert into auth.users(id,email) values($1,'spend-cap@example.test')", [who]);
+  for (const key of ["test-one", "test-two"])
+    await db.query(
+      "insert into spend_providers(key,name,config_key,tier,visible,capabilities) values($1,$1,$1,'Beta',true,'{AUTH}')",
+      [key],
+    );
+  await db.query("select reserve_spend_connection($1,null,'test-one')", [who]);
+  await assert.rejects(
+    db.query("select reserve_spend_connection($1,null,'test-two')", [who]),
+    /allowance reached/,
+  );
+  await db.query(
+    "update spend_connections set expires_at=now()-interval '1 minute' where user_id=$1",
+    [who],
+  );
+  await db.query("select reserve_spend_connection($1,null,'test-two')", [who]);
+  for (let i = 0; i < 10; i++)
+    await db.query("select save_spend_passport($1,null,null,'Test','Vendor','[]',null,'{}',null)", [
+      who,
+    ]);
+  await assert.rejects(
+    db.query("select save_spend_passport($1,null,null,'Test','Vendor','[]',null,'{}',null)", [who]),
+    /capacity reached/,
+  );
+});
+
 test("household and business seats reserve once, require the verified recipient, rotate, expire and release", async () => {
   for (const [plan, ws] of [
     ["home", null],
@@ -1100,6 +1182,14 @@ test("owner and accepted members share one Sera ledger, with scope changes and r
         )
       ).rows[0].id;
       await db.query("select accept_member_invitation($1,repeat('a',64))", [guest.id]);
+      const passport = await db.query(
+        "select save_workspace_passport($1,$2,$3,null,'QA service','QA provider','[]'::jsonb,null,'{}'::uuid[],null) as id",
+        [guest.id, owner.id, ws],
+      );
+      const record = await db.query("select user_id,created_by from home_items where id=$1", [
+        passport.rows[0].id,
+      ]);
+      assert.deepEqual(record.rows[0], { user_id: owner.id, created_by: guest.id });
       const charge = (actor, account, space) =>
         db.query("select reserve_workspace_operation($1,$2,$3,'sera',1,0)", [
           actor,
@@ -1166,6 +1256,37 @@ test("owner and accepted members share one Sera ledger, with scope changes and r
         await assert.rejects(fn(), message);
         await db.query("rollback to savepoint denied");
       };
+      await db.query(
+        "update plan_versions set entitlements=jsonb_set(entitlements,'{connected_apps}',jsonb_build_object('on',true,'limit',2)) where plan_key=$1 and status='approved'",
+        [plan],
+      );
+      await db.query(
+        "update plan_defaults set entitlements=jsonb_set(entitlements,'{connected_apps}',jsonb_build_object('on',true,'limit',2)) where plan_key=$1",
+        [plan],
+      );
+      const reserve = (actor, account, space, provider) =>
+        db.query("select reserve_workspace_connection($1,$2,$3,$4) id", [
+          actor,
+          account,
+          space,
+          provider,
+        ]);
+      const apps = async (account) =>
+        Number((await db.query("select connected_app_usage($1) total", [account])).rows[0].total);
+      const first = await reserve(owner.id, owner.id, ws, "test-one");
+      await reserve(guest.id, owner.id, ws, "test-one");
+      assert.equal(await apps(owner.id), 2);
+      assert.equal(await apps(guest.id), 0);
+      for (const actor of [owner.id, guest.id])
+        await denied(
+          () => reserve(actor, owner.id, ws, "test-two"),
+          /Connected app allowance reached/,
+        );
+      await db.query("delete from spend_connections where id=$1", [first.rows[0].id]);
+      assert.equal(await apps(owner.id), 1);
+      await reserve(guest.id, guest.id, null, "test-one");
+      assert.equal(await apps(guest.id), 1);
+      await reserve(owner.id, owner.id, ws, "test-two");
       for (const actor of [owner.id, guest.id])
         await denied(() => charge(actor, owner.id, ws), /Monthly quota reached/);
       await charge(guest.id, guest.id, null);
@@ -1173,8 +1294,10 @@ test("owner and accepted members share one Sera ledger, with scope changes and r
       assert.equal(await used(owner.id), 2);
       for (const action of ["deactivate", "reactivate", "remove"]) {
         await db.query("select manage_workspace_member($1,$2,$3)", [owner.id, grant, action]);
-        if (action !== "reactivate")
+        if (action !== "reactivate") {
           await denied(() => charge(guest.id, owner.id, ws), /Workspace unavailable/);
+          await denied(() => reserve(guest.id, owner.id, ws, "test-two"), /Workspace unavailable/);
+        }
       }
     } finally {
       await db.query("rollback");

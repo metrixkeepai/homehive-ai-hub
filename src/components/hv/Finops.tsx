@@ -34,6 +34,7 @@ function useLedger(provider: string | null, enabled = true) {
     cloudOn = useFeature("finops_cloud"),
     aiOn = useFeature("finops_ai");
   const on =
+    !current.ownerId &&
     ledger &&
     (sector(provider ?? "") === "cloud" ? cloudOn : sector(provider ?? "") === "ai" ? aiOn : true);
   const q = useQuery({

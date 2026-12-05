@@ -3,11 +3,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { discover } from "./spend";
 export const spendDb: SupabaseClient = supabaseAdmin;
 export async function spendRollout(user: string) {
-  if (
-    process.env["EXPECTED_SUPABASE_REF"] !== "cdfpupivjjamhvmfcvry" ||
-    process.env["APP_ENV"] !== "staging"
-  )
-    return false;
+  if (process.env["APP_ENV"] !== "staging") return false;
   const [flag, qa] = await Promise.all([
     spendDb.rpc("feature_enabled", { _user: user, _key: "subscription_intelligence" }),
     spendDb.from("spend_qa_users").select("user_id").eq("user_id", user).maybeSingle(),
@@ -18,12 +14,21 @@ export async function spendAccess(
   user: string,
   ws: string | null,
   key: string | null = "subscriptions",
+  account = user,
 ) {
-  if (!(await spendRollout(user))) throw Error("Subscription intelligence is unavailable.");
+  if (account !== user) {
+    const authorized = await spendDb.rpc("workspace_allowance_account", {
+      _actor: user,
+      _owner: account,
+      _workspace: ws,
+    });
+    if (authorized.error || authorized.data !== account) throw Error("Workspace unavailable.");
+  }
+  if (!(await spendRollout(account))) throw Error("Subscription intelligence is unavailable.");
   const [{ data: p, error }, owner] = await Promise.all([
-    spendDb.rpc("account_entitlements", { _user: user }),
+    spendDb.rpc("account_entitlements", { _user: account }),
     ws
-      ? spendDb.from("workspaces").select("id").eq("id", ws).eq("owner_id", user).maybeSingle()
+      ? spendDb.from("workspaces").select("id").eq("id", ws).eq("owner_id", account).maybeSingle()
       : Promise.resolve({ data: true, error: null }),
   ]);
   if (owner.error || !owner.data) throw Error("Workspace unavailable.");
@@ -33,11 +38,17 @@ export async function spendAccess(
 }
 export async function evidenceDiscovery(user: string, ws: string | null) {
   await spendAccess(user, ws, "subscription_email_discovery");
-  for (const source of ["documents"] as const) {
+  for (const source of ["documents", "google_mail", "outlook"] as const) {
     const isDoc = source === "documents";
     let last = "";
     for (;;) {
-      let q = spendDb.from("home_items").select("id,title,fields").eq("section", "documents");
+      let q = isDoc
+        ? spendDb.from("home_items").select("id,title,fields").eq("section", "documents")
+        : spendDb
+            .from("connector_reviews")
+            .select("id,title,proposals")
+            .eq("provider", source)
+            .in("state", ["pending", "approved", "pending_evidence"]);
       q = q.eq("user_id", user).order("id").limit(150);
       q = ws ? q.eq("workspace_id", ws) : q.is("workspace_id", null);
       if (last) q = q.gt("id", last);

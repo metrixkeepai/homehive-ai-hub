@@ -1,5 +1,6 @@
+import { DetailHero, DetailTabs } from "@/components/hv/IntegrationDetailShell";
 import { ProviderDetail } from "@/components/hv/SpendHub";
-import { SpendPassport } from "@/components/hv/Spend";
+import { SpendPassport, RelatedSpend } from "@/components/hv/Spend";
 import { Membership } from "@/components/hv/Membership";
 import { RecordEmailReminder } from "@/components/hv/RecordEmailReminder";
 import { RecordInsight } from "@/components/hv/RecordInsight";
@@ -101,7 +102,7 @@ function Detail() {
     own && section !== "integrations" ? id : "00000000-0000-0000-0000-000000000000",
   );
   if (section === "integrations" && id.startsWith("app-"))
-    return <ProviderDetail key={id} provider={id.slice(4)} />;
+    return <ProviderDetail provider={id.slice(4)} />;
   if (section === "subscriptions") return <SpendPassport key={id} id={id} />;
   if (section === "family" || section === "team") return <Membership section={section} id={id} />;
   if (!item && loadingRecord) return <p className="p-8">Loading record…</p>;
@@ -165,21 +166,12 @@ function Detail() {
 
   return (
     <div className="mx-auto max-w-5xl space-y-6 px-4 py-8 md:px-6">
-      <nav className="text-sm text-muted-foreground">
-        <Link to="/app" className="hover:text-foreground">
-          Home
-        </Link>{" "}
-        /{" "}
-        <Link to="/app/$section" params={{ section: s.slug }} className="hover:text-foreground">
-          {s.title}
-        </Link>{" "}
-        / <span className="text-foreground">{item.title}</span>
-      </nav>
-
-      <section className="rounded-[2rem] bg-midnight-glow p-8 text-midnight-foreground">
-        <p className="text-sm text-midnight-foreground/60">{s.title}</p>
-        <h1 className="mt-1 font-display text-4xl">{item.title}</h1>
-        <p className="mt-2 text-midnight-foreground/70">{item.subtitle}</p>
+      <DetailHero
+        section={s.slug}
+        category={s.title}
+        title={item.title}
+        description={item.subtitle ?? ""}
+      >
         {microsoft ? (
           <MicrosoftIntegration provider={microsoft} />
         ) : isGoogle ? (
@@ -280,7 +272,10 @@ function Detail() {
             )}
           </>
         )}
-      </section>
+      </DetailHero>
+      {["my-home", "locations", "assets", "vehicles"].includes(section) && (
+        <RelatedSpend id={id} location={section === "locations"} />
+      )}
       {passport && (
         <PassportModal
           open
@@ -340,18 +335,7 @@ function Detail() {
         </AppModal>
       )}
 
-      <div className="flex gap-1 overflow-x-auto rounded-full border bg-card p-1">
-        {shownTabs.map((t) => (
-          <button
-            key={t}
-            onClick={() => setTab(t)}
-            className={`flex-1 whitespace-nowrap rounded-full px-4 py-2 text-sm ${tab === t ? "bg-primary font-semibold text-primary-foreground" : "text-muted-foreground"}`}
-          >
-            {t}
-          </button>
-        ))}
-      </div>
-
+      <DetailTabs values={shownTabs} selected={tab} onSelect={setTab} />
       <section className="rounded-3xl border bg-card p-6 shadow-soft">
         {tab === "Overview" && microsoft && (
           <MicrosoftOverviewFields key={microsoft} provider={microsoft} />

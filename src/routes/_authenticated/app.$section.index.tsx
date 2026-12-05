@@ -1,7 +1,7 @@
-import { Membership } from "@/components/hv/Membership";
 import { SpendHub } from "@/components/hv/SpendHub";
 import { useFeature } from "@/components/hv/Feature";
 import { SpendPage, spendSections } from "@/components/hv/Spend";
+import { Membership } from "@/components/hv/Membership";
 import { useQuery } from "@tanstack/react-query";
 import { getGoogleStatus } from "@/lib/google.functions";
 import { msStatus } from "@/lib/ms.functions";
@@ -75,8 +75,8 @@ function SectionPage() {
     queryFn: () => msStatus({ data: { ownerId: current.ownerId, workspaceId: current.id } }),
     enabled: section === "integrations",
   });
-  if (section === "family" || section === "team") return <Membership section={section} />;
   if (spendSections.includes(section)) return <SpendPage key={section} section={section} />;
+  if (section === "family" || section === "team") return <Membership section={section} />;
   if (!s) return <Missing />;
   if (section === "notifications") return <ConnectorNotifications />;
   if (section === "billing") return <BillingPage />;

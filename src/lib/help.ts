@@ -1,8 +1,8 @@
 import { supabase } from "@/integrations/supabase/client";
 import { useQuery } from "@tanstack/react-query";
-export function useHelp(admin: boolean, identity: string, audience?: "business" | "individual") {
+export function useHelp(admin: boolean, identity: string) {
   return useQuery({
-    queryKey: ["help", admin, identity, audience],
+    queryKey: ["help", admin, identity],
     refetchOnMount: "always",
     staleTime: 0,
     queryFn: async () => {
@@ -15,7 +15,6 @@ export function useHelp(admin: boolean, identity: string, audience?: "business" 
       if (!admin) {
         categories = categories.eq("published", true);
         articles = articles.eq("published", true);
-        if (audience) articles = articles.in("audience", ["all", audience]);
       }
       const [c, a] = await Promise.all([categories, articles]);
       if (c.error || a.error) throw Error("Help content is unavailable.");

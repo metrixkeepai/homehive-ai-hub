@@ -2,8 +2,8 @@ import { chromium } from "playwright";
 import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
 import { createClient } from "@supabase/supabase-js";
-const origin = "https://matrixkeep.com";
-assert.equal(process.env.GITHUB_REF, "refs/heads/main");
+const origin = "https://matrixkeep-staging-web-893477687403.europe-west2.run.app";
+assert.equal(process.env.GITHUB_REF, "refs/heads/staging/membership-compatibility");
 assert.match(process.env.GITHUB_RUN_ID, /^\d+$/);
 const browser = await chromium.launch();
 try {
@@ -15,7 +15,7 @@ try {
       try {
         await page.goto(origin + "/auth");
         const conf = await page.evaluate(() => window.__MATRIXKEEP_PUBLIC__);
-        assert.equal(conf.VITE_SUPABASE_URL, "https://caqtifaytqukimdkyahv.supabase.co");
+        assert.equal(conf.VITE_SUPABASE_URL, "https://cdfpupivjjamhvmfcvry.supabase.co");
         const db = createClient(conf.VITE_SUPABASE_URL, conf.VITE_SUPABASE_PUBLISHABLE_KEY, {
           auth: { persistSession: false, autoRefreshToken: false },
         });
@@ -54,7 +54,7 @@ try {
             break;
           }
           if (login.error.code !== "email_not_confirmed")
-            throw Error("Fixture authentication failed");
+            throw Error("Staging fixture authentication failed");
         }
         assert(confirmed);
         const form = page.locator("form[data-interactive=true]");

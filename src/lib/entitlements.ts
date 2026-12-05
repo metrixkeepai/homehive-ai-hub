@@ -32,13 +32,13 @@ const U = null;
 const ind: Record<string, Row[]> = {
   "Spend & commitments": [
     ["Subscriptions", 0, [10, 50, 250, 500]],
+    ["Connected apps", 0, [], "count"],
     ["Subscription email discovery", 1],
     ["Subscription spend insights", 1],
     ["Subscription cancellation", 1],
     ["Subscription optimization", 1],
   ],
   Capacity: [
-    ["Connected apps", 0, [], "count"],
     ["Users", 0, [1, 2, 5, 10]],
     ["Properties", 0, [1, 1, 2, 5]],
     ["Rooms", 0, [3, U, U, U]],
@@ -131,6 +131,7 @@ const ind: Record<string, Row[]> = {
 const biz: Record<string, Row[]> = {
   "Spend & commitments": [
     ["Subscriptions", 0, [100, 500, 2500, 10000]],
+    ["Connected apps", 0, [], "count"],
     ["Subscription email discovery", 0],
     ["Subscription spend insights", 0],
     ["Subscription cancellation", 0],
@@ -138,7 +139,6 @@ const biz: Record<string, Row[]> = {
     ["SaaS usage intelligence", 0],
   ],
   Capacity: [
-    ["Connected apps", 0, [], "count"],
     ["Users", 0, [3, 10, 30, 100]],
     ["Locations", 0, [2, 5, 25, 100]],
     ["Departments", 1, [0, 5, 25, U]],

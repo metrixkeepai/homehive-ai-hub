@@ -39,7 +39,12 @@ export async function event(u: string, w: string | null, p: string, action: stri
   if (result.error) throw Error("Activity could not be recorded.");
 }
 async function connection(u: string, w: string | null, p: string) {
-  let q = db.from("spend_connections").select("*").eq("user_id", u).eq("provider", p);
+  let q = db
+    .from("spend_connections")
+    .select("*")
+    .eq("user_id", u)
+    .eq("provider", p)
+    .eq("account_id", u);
   q = w ? q.eq("workspace_id", w) : q.is("workspace_id", null);
   const res = await q.maybeSingle();
   if (res.error) throw Error("Connection unavailable");
@@ -164,6 +169,7 @@ async function run(id: string, automatic: boolean) {
       !c ||
       !operation(c.provider) ||
       c.remote_id !== job.approved_remote ||
+      c.account_id !== c.user_id ||
       c.status !== "connected" ||
       process.env["NANGO_ENVIRONMENT"] !== "dev"
     )

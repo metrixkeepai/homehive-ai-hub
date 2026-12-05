@@ -14,7 +14,7 @@ create function public.native_connector_usage(_account uuid) returns bigint lang
 $$;
 -- Staging extends this function with its additional integration implementation.
 create or replace function public.connected_app_usage(_account uuid) returns bigint language sql stable security invoker set search_path=public,pg_temp as $$
- select native_connector_usage(_account)
+ select native_connector_usage(_account) + (select count(*) from spend_connections where account_id=_account and (status<>'pending' or expires_at>now()))
 $$;
 create function public.gate_native_connection() returns trigger language plpgsql security invoker set search_path=public,pg_temp as $$
 declare p text; q jsonb; existing app_user_connections; held boolean;

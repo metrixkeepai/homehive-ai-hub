@@ -172,7 +172,7 @@ export function AddAnything({
     provider: "google_mail" | "google_drive" | "outlook" | "onedrive";
   };
 }) {
-  const { reload, addReturning, checkSectionAdd, added, current, update, properties } = useStore();
+  const { reload, addReturning, added, current, update, properties } = useStore();
   const gate = usePlanGate();
   const [step, setStep] = useState<Step>(review ? "review" : initial ? "capture" : "pick");
   const [mode, setMode] = useState<Mode | undefined>(modes.find((m) => m.key === initial));
@@ -190,10 +190,6 @@ export function AddAnything({
   const fileRef = useRef<HTMLInputElement>(null);
   const biz = current.type !== "individual";
 
-  const roomGate =
-    biz && (mode?.key === "room" || mode?.key === "photo") ? checkSectionAdd("rooms") : null;
-  const roomBlocked = (r: Rec) => r.section === "rooms" && roomGate?.ok === false;
-  const selectedRecords = recs.filter((r) => r.keep && r.title.trim() && !roomBlocked(r));
   const selectedProperty = properties.find((p) => p.id === location || p.title === location);
   const rooms = (added["rooms"] ?? [])
     .filter((r) => !review || !selectedProperty || r.propertyId === selectedProperty.id)
@@ -384,22 +380,15 @@ export function AddAnything({
       setSummary(r.summary);
       // Server already normalises spoken dates + derives expiry/renewal; keep a client pass for safety.
       setRecs(
-        r.records.map((x) => {
-          const fields = deriveContractDates(
+        r.records.map((x) => ({
+          ...x,
+          fields: deriveContractDates(
             x.fields.map((f) => [f.label, f.value] as [string, string]),
             x.section === "warranties" ? "Expiry date" : "Renewal date",
             referenceDate,
-          ).map(([label, value]) => ({ label, value }));
-          // An unreadable receipt reference remains blank, not fabricated. The
-          // customer can enter it from the original receipt during review.
-          if (
-            mode.key === "receipt" &&
-            x.section === "documents" &&
-            !fields.some((f) => f.label.trim().toLowerCase() === "reference")
-          )
-            fields.push({ label: "Reference", value: "" });
-          return { ...x, fields, keep: true };
-        }),
+          ).map(([label, value]) => ({ label, value })),
+          keep: true,
+        })),
       );
       setStep("review");
     } catch {
@@ -409,7 +398,7 @@ export function AddAnything({
   };
 
   const save = async () => {
-    const keep = selectedRecords;
+    const keep = recs.filter((r) => r.keep && r.title.trim());
     if (!keep.length) {
       toast.error("Select at least one record");
       return;
@@ -458,14 +447,7 @@ export function AddAnything({
       ? doc.fields.filter((f) => SHARED.test(f.label.trim()) && f.value.trim())
       : [];
     for (const r of keep) {
-      const fields: [string, string][] = r.fields
-        .filter(
-          (f) =>
-            mode?.key !== "receipt" ||
-            f.label.trim().toLowerCase() !== "reference" ||
-            Boolean(f.value.trim()),
-        )
-        .map((f) => [f.label, f.value]);
+      const fields: [string, string][] = r.fields.map((f) => [f.label, f.value]);
       if (doc && r !== doc) {
         for (const f of shared)
           if (!fields.some(([k]) => k.toLowerCase() === f.label.toLowerCase()))
@@ -502,13 +484,7 @@ export function AddAnything({
         fields,
         propertyId: selectedProperty?.id ?? null,
       });
-      if (id)
-        out.push({
-          section: r.section,
-          id,
-          title: r.title,
-          rel: r.relates_to ?? "",
-        });
+      if (id) out.push({ section: r.section, id, title: r.title, rel: r.relates_to ?? "" });
     }
     const newDoc = doc && out.find((o) => o.section === "documents");
     if (previous && newDoc) {
@@ -805,8 +781,7 @@ export function AddAnything({
                   <div className="flex items-center gap-3">
                     <input
                       type="checkbox"
-                      checked={r.keep && !roomBlocked(r)}
-                      disabled={roomBlocked(r)}
+                      checked={r.keep}
                       onChange={(e) =>
                         setRecs((x) =>
                           x.map((y, j) => (j === i ? { ...y, keep: e.target.checked } : y)),
@@ -828,12 +803,7 @@ export function AddAnything({
                       onChange={(e) =>
                         setRecs((x) =>
                           x.map((y, j) =>
-                            j === i
-                              ? {
-                                  ...y,
-                                  section: e.target.value as Rec["section"],
-                                }
-                              : y,
+                            j === i ? { ...y, section: e.target.value as Rec["section"] } : y,
                           ),
                         )
                       }
@@ -846,12 +816,6 @@ export function AddAnything({
                       ))}
                     </select>
                   </div>
-                  {roomBlocked(r) && (
-                    <p className="mt-2 text-sm">
-                      This workspace cannot add another room on its current plan. The items in the
-                      room can still be saved.
-                    </p>
-                  )}
                   {r.subtitle && <p className="mt-2 text-xs text-muted-foreground">{r.subtitle}</p>}
                   {isAutoRenew(r.fields.map((f) => [f.label, f.value])) && (
                     <p className="mt-2 rounded-xl bg-warning/15 px-3 py-2 text-xs font-medium">
@@ -879,14 +843,9 @@ export function AddAnything({
                         <div key={f.label} className="flex gap-1">
                           <dt className="text-muted-foreground">{f.label}:</dt>
                           <dd className="min-w-0 font-medium">
-                            {review || mode?.key === "receipt" ? (
+                            {review ? (
                               <input
                                 aria-label={f.label}
-                                placeholder={
-                                  mode?.key === "receipt" && f.label === "Reference"
-                                    ? "As printed, if available"
-                                    : undefined
-                                }
                                 value={f.value}
                                 className="w-full rounded border bg-background px-1"
                                 onChange={(e) =>
@@ -897,10 +856,7 @@ export function AddAnything({
                                             ...row,
                                             fields: row.fields.map((field, k) =>
                                               k === fi
-                                                ? {
-                                                    ...field,
-                                                    value: e.target.value,
-                                                  }
+                                                ? { ...field, value: e.target.value }
                                                 : field,
                                             ),
                                           }
@@ -920,11 +876,13 @@ export function AddAnything({
                 </div>
               ))}
               <button
-                disabled={step === "saving" || !selectedRecords.length}
+                disabled={step === "saving"}
                 onClick={save}
                 className="w-full rounded-full bg-aurora py-3 text-sm font-semibold text-primary-foreground shadow-glow disabled:opacity-60"
               >
-                {step === "saving" ? "Saving…" : `Save ${selectedRecords.length} record(s)`}
+                {step === "saving"
+                  ? "Saving…"
+                  : `Save ${recs.filter((r) => r.keep).length} record(s)`}
               </button>
             </div>
           )}

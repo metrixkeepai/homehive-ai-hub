@@ -268,7 +268,6 @@ export function PassportModal({ open, onClose, mode, section, item, owner }: Pro
                     {FORMATS.map(([f, name, desc, Icon]) => (
                       <button
                         key={f}
-                        aria-label={`Select ${name} format`}
                         onClick={() => setFormat(f)}
                         className={`relative rounded-2xl border p-4 text-left transition ${format === f ? "border-primary bg-primary/5 ring-2 ring-primary/30" : "hover:border-primary/40"}`}
                       >

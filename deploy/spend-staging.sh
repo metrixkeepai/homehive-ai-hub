@@ -26,10 +26,14 @@ if [[ "$action" == *"[catalogue]"* ]]; then
  for pass in 1 2; do
  gcloud run jobs deploy matrixkeep-staging-spend-qa "${args[@]}" --image="$image" --command=node --args=/job.mjs --max-retries=0 --tasks=1 --task-timeout=600s --service-account="matrixkeep-web@$project.iam.gserviceaccount.com" --set-secrets="$bindings,NANGO_API_KEY=NANGO_API_KEY:latest" --set-env-vars="APP_ENV=staging,NANGO_ENVIRONMENT=dev,QA_RUN=$GITHUB_RUN_ID,PASS=$pass" --execute-now --wait
  done
- exit 0
+ [[ "$action" == *"[preview]"* ]] || exit 0
 fi
 if [[ "$action" == *"[preview]"* ]]; then
  [[ "$previous" == "matrixkeep-staging-web-00214-lin" ]]
+ git fetch --no-tags --depth=1 origin 2cd5a9ba885102a4bca42058732e78ce83d26eef
+ git diff --name-only 2cd5a9ba885102a4bca42058732e78ce83d26eef HEAD > /tmp/finops-files
+ cat /tmp/finops-files
+ if grep -Ev '^([.]dockerignore|[.]github/workflows/(verify|spend-staging)[.]yml|deploy/(finops[a-z.-]*[.]sql|spend-staging[.]sh)|scripts/(nango/finops-catalogue|finops-qa)[.]mjs|src/components/hv/(Finops|Spend|SpendHub)[.]tsx|src/lib/(finops[a-z.-]*|spend-integrations[.]functions|spend-nango[.]server|spend[.]server)[.]ts|src/routes/api/internal/spend-events[.]ts)$' /tmp/finops-files;then exit 1;fi
  bash scripts/nango/cache-logos.sh
  tag="$repo/web:finops-$head_sha"
  docker build --target runtime --label "org.opencontainers.image.revision=$head_sha" -t "$tag" .
@@ -56,6 +60,8 @@ if [[ "$image" != "$repo/web@$root" ]];then
  platform=$(docker buildx imagetools inspect "$repo/web@$root" --raw | jq -er '.manifests[]|select(.platform.os=="linux" and .platform.architecture=="amd64")|.digest')
  [[ "$image" == "$repo/web@$platform" ]]
 fi
+original=$(gcloud run revisions describe "$previous" "${args[@]}" --format=json)
+jq -s 'def env: .spec.containers[0].env|map({key:.name,value:.})|from_entries; (.[0]|env) as $a | (.[1]|env) as $b | (($a+$b)|keys|map(select($a[.]!=$b[.])))' <(echo "$original") <(echo "$identity")
 echo "Verified source=$source index=$root"
 if [[ -n ${digest:-} ]];then [[ "$digest" == "$root" && "$source" == "$head_sha" ]];fi
 for path in health/live health/ready;do

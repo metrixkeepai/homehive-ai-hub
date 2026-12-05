@@ -33,9 +33,10 @@
 !scripts/connector-worker.ts
 !scripts/connector-fixture-qa.mjs
 !scripts/configure-connector-cron.mjs
-
 !scripts/billing-reconciliation-acceptance.mjs
-
+!scripts/spend-staging-qa.mjs
 !scripts/nango/
+!scripts/nango/provision-staging.mjs
 !scripts/nango/staging-wave.json
+
 !scripts/finops-qa.mjs

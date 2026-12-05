@@ -76,8 +76,8 @@ function consentUrl(response: unknown) {
     throw Error("Invalid consent destination.");
   return url.href;
 }
-export async function startConsent(user: string, ws: string | null, key: string) {
-  await spendAccess(user, ws, "connected_apps");
+export async function startConsent(user: string, ws: string | null, key: string, account = user) {
+  await spendAccess(user, ws, "connected_apps", account);
   const permission = await spendDb
     .from("finops_catalogue")
     .select("expanded,absent")
@@ -90,6 +90,7 @@ export async function startConsent(user: string, ws: string | null, key: string)
     (permission.data.expanded && !(await (await import("./finops.server")).flag(user, "catalogue")))
   )
     throw Error("Provider unavailable");
+
   const p = await spendDb
     .from("spend_providers")
     .select("config_key")
@@ -97,8 +98,9 @@ export async function startConsent(user: string, ws: string | null, key: string)
     .eq("visible", true)
     .single();
   if (p.error || !p.data?.config_key) throw Error("Provider is not configured.");
-  const { data: lease, error } = await spendDb.rpc("reserve_spend_connection", {
-    _user: user,
+  const { data: lease, error } = await spendDb.rpc("reserve_workspace_connection", {
+    _actor: user,
+    _account: account,
     _workspace: ws,
     _provider: key,
   });
@@ -115,7 +117,7 @@ export async function startConsent(user: string, ws: string | null, key: string)
         body: JSON.stringify({
           allowed_integrations: [p.data.config_key],
           ...consentDefaults(key, p.data.config_key),
-          tags: { end_user_id: user, organization_id: ws ?? user, matrixkeep_lease: lease },
+          tags: { end_user_id: user, organization_id: ws ?? account, matrixkeep_lease: lease },
         }),
       })
     ).json();
@@ -175,20 +177,17 @@ export async function handleEvent(request: Request) {
   const e = parsed.data;
   if (e.environment.toLowerCase() !== (process.env["NANGO_ENVIRONMENT"] ?? "dev").toLowerCase())
     return new Response(null, { status: 403 });
-  let q = spendDb
+  const q = spendDb
     .from("spend_connections")
     .select("*")
     .eq("id", e.tags.matrixkeep_lease)
     .eq("user_id", e.tags.end_user_id)
     .eq("config_key", e.providerConfigKey);
-  q =
-    e.tags.organization_id === e.tags.end_user_id
-      ? q.is("workspace_id", null)
-      : q.eq("workspace_id", e.tags.organization_id);
   const r = await q.maybeSingle();
   if (r.error) return new Response(null, { status: 503 });
   const c = r.data;
-  if (!c) return new Response(null, { status: 204 });
+  if (!c || (c.workspace_id ?? c.account_id) !== e.tags.organization_id)
+    return new Response(null, { status: 204 });
   if (c.remote_id && c.remote_id !== e.connectionId) return new Response(null, { status: 403 });
   if (
     !c.remote_id &&
@@ -222,9 +221,20 @@ export async function connectionAction(
   ws: string | null,
   id: string,
   action: "sync" | "disconnect" | "reconnect",
+  account = user,
 ) {
-  await spendAccess(user, ws, action === "disconnect" ? "subscriptions" : "connected_apps");
-  let q = spendDb.from("spend_connections").select("*").eq("user_id", user).eq("id", id);
+  await spendAccess(
+    user,
+    ws,
+    action === "disconnect" ? "subscriptions" : "connected_apps",
+    account,
+  );
+  let q = spendDb
+    .from("spend_connections")
+    .select("*")
+    .eq("user_id", user)
+    .eq("account_id", account)
+    .eq("id", id);
   q = ws ? q.eq("workspace_id", ws) : q.is("workspace_id", null);
   const c = (await q.single()).data;
   if (!c?.remote_id) throw Error("Connection unavailable.");
@@ -244,7 +254,7 @@ export async function connectionAction(
         connection_id: c.remote_id,
         integration_id: c.config_key,
         ...consentDefaults(c.provider, c.config_key),
-        tags: { end_user_id: user, organization_id: ws ?? user, matrixkeep_lease: c.id },
+        tags: { end_user_id: user, organization_id: ws ?? account, matrixkeep_lease: c.id },
       }),
     });
     return consentUrl(await reply.json());

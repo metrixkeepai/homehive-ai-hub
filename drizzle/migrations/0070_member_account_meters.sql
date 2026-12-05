@@ -17,7 +17,7 @@ with ent as (select account_entitlements(_owner) e), items as (
  'limit',case when k.key='storage' then (v->>'limit')::numeric * case v->>'unit' when 'GB' then 1073741824 when 'TB' then 1099511627776 else 1048576 end else (v->>'limit')::numeric end,
  'unit',case when k.key='storage' then 'bytes' else v->>'unit' end) value
  from ent cross join lateral jsonb_each(e) as k(key,v)
- where k.key in ('assets','equipment','vehicles','documents','rooms','properties','locations','departments','storage','ai_captures','sera_voice_minutes','room_video_scans','secure_shares','connected_apps') and coalesce((v->>'on')::boolean,false)
+ where k.key in ('assets','equipment','vehicles','documents','rooms','properties','locations','departments','storage','ai_captures','sera_voice_minutes','room_video_scans','secure_shares','connected_apps','subscriptions') and coalesce((v->>'on')::boolean,false)
 )
 select membership_seat_usage(_owner)||jsonb_build_object('meters',coalesce(jsonb_object_agg(key,value),'{}'::jsonb)) from meters
 $$;

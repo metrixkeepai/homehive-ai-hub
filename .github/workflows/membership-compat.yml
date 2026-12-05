@@ -1,0 +1,182 @@
+name: Membership compatibility staging
+on:
+  push:
+    branches: [staging/membership-compatibility]
+permissions:
+  contents: read
+concurrency:
+  group: matrixkeep-membership-staging
+  cancel-in-progress: false
+jobs:
+  verify:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/staging/membership-compatibility' && github.event.head_commit.message != '[help-qa] Verify staging customer journeys' && github.event.head_commit.message != 'Send the approved staging membership invitation' && github.event.head_commit.message != '[membership-candidate-qa] Exercise accepted staging preview'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: '1.4.3'
+      - run: bun install --frozen-lockfile --ignore-scripts
+      - run: npm run lint && npm run typecheck && npm test && npm run test:security && npm run test:database && npm run build
+  staging:
+    needs: verify
+    if: github.event_name == 'push' && github.ref == 'refs/heads/staging/membership-compatibility'
+    runs-on: ubuntu-latest
+    environment: staging
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+      - name: Validate staging federation target
+        env:
+          PROJECT: ${{ vars.GCP_PROJECT_ID }}
+          ACCOUNT: matrixkeep-membership-deploy@matrixkeep-staging.iam.gserviceaccount.com
+        run: '[[ "$PROJECT" == matrixkeep-staging && "$ACCOUNT" == *@matrixkeep-staging.iam.gserviceaccount.com ]]'
+      - uses: google-github-actions/auth@v3
+        with:
+          workload_identity_provider: projects/893477687403/locations/global/workloadIdentityPools/matrixkeep-membership/providers/github-feature
+          service_account: matrixkeep-membership-deploy@matrixkeep-staging.iam.gserviceaccount.com
+      - uses: google-github-actions/setup-gcloud@v3
+      - name: Cache approved provider artwork
+        run: bash scripts/nango/cache-logos.sh
+      - name: Deploy staged image and verify revision
+        run: bash deploy/membership-compat.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: membership-staging-release
+          path: membership-release.json
+          if-no-files-found: error
+  owner-browser:
+    permissions:
+      contents: read
+      id-token: write
+    needs: staging
+    runs-on: ubuntu-latest
+    environment: staging
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: '1.4.3'
+      - run: bun install --frozen-lockfile --ignore-scripts && bun x playwright install --with-deps chromium
+      - uses: google-github-actions/auth@v3
+        with:
+          workload_identity_provider: projects/893477687403/locations/global/workloadIdentityPools/matrixkeep-membership/providers/github-feature
+          service_account: matrixkeep-membership-deploy@matrixkeep-staging.iam.gserviceaccount.com
+      - uses: google-github-actions/setup-gcloud@v3
+      - name: Dispatch pending mail for the configured staging QA inbox
+        run: gcloud run jobs execute matrixkeep-staging-mail-worker --project=matrixkeep-staging --region=europe-west2 --wait --quiet
+      - name: Exercise staging membership as both workspace owners
+        env:
+          INDIVIDUAL_PASSWORD: ${{ secrets.CAPTURE_QA_INDIVIDUAL_PASSWORD }}
+          BUSINESS_PASSWORD: ${{ secrets.CAPTURE_QA_BUSINESS_PASSWORD }}
+        run: node scripts/membership-owner-browser-qa.mjs
+
+      - name: Deliver the new-recipient test invitation to the controlled staging mailbox
+        if: success() || failure()
+        run: bash deploy/membership-qa-delivery.sh
+  membership-mail:
+    if: github.ref == 'refs/heads/staging/membership-compatibility' && github.event.head_commit.message == 'Send the approved staging membership invitation'
+    runs-on: ubuntu-latest
+    environment: staging
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: google-github-actions/auth@v3
+        with:
+          workload_identity_provider: projects/893477687403/locations/global/workloadIdentityPools/matrixkeep-membership/providers/github-feature
+          service_account: matrixkeep-membership-deploy@matrixkeep-staging.iam.gserviceaccount.com
+      - uses: google-github-actions/setup-gcloud@v3
+      - name: Deliver the approved staging invitation
+        env:
+          MEMBERSHIP_QA_RECIPIENT: infomindaam@gmail.com
+        run: bash deploy/membership-qa-delivery.sh
+  candidate-browser:
+    permissions:
+      actions: read
+      contents: read
+      id-token: write
+    if: github.event.head_commit.message == '[membership-candidate-qa] Exercise accepted staging preview'
+    runs-on: ubuntu-latest
+    environment: staging
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: '1.4.3'
+      - run: bun install --frozen-lockfile --ignore-scripts && bun x playwright install --with-deps chromium
+      - uses: google-github-actions/auth@v3
+        with:
+          workload_identity_provider: projects/893477687403/locations/global/workloadIdentityPools/matrixkeep-membership/providers/github-feature
+          service_account: matrixkeep-membership-deploy@matrixkeep-staging.iam.gserviceaccount.com
+      - uses: google-github-actions/setup-gcloud@v3
+      - name: Resolve verified clean candidate
+        id: preview
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_ID: '46663556384'
+          RELEASE_SHA: 6ed63d55d2a0a5fc473c1ad8c69f0fba260422bf
+        run: |
+          set -euo pipefail
+          gh run watch "$RUN_ID" --interval 20 --exit-status >/dev/null
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN_ID" | jq -e --arg sha "$RELEASE_SHA" '.head_sha==$sha and .head_branch=="main" and .path==".github/workflows/verify.yml" and .conclusion=="success"' >/dev/null
+          gh run download "$RUN_ID" -n matrixkeep-staging-release -D "$RUNNER_TEMP/accepted"
+          url=$(jq -er --arg sha "$RELEASE_SHA" 'select(.sha==$sha and .project=="matrixkeep-staging" and .service=="matrixkeep-staging-web") | .candidate_url' "$RUNNER_TEMP/accepted/release.json")
+          [[ "$url" =~ ^https://membership-$RUN_ID-[0-9]+---matrixkeep-staging-web-msp44mt5hq-nw\.a\.run\.app$ ]]
+          echo "origin=$url" >> "$GITHUB_OUTPUT"
+      - name: Exercise staging membership as both workspace owners
+        env:
+          MEMBERSHIP_CANDIDATE: ${{ steps.preview.outputs.origin }}
+          INDIVIDUAL_PASSWORD: ${{ secrets.CAPTURE_QA_INDIVIDUAL_PASSWORD }}
+          BUSINESS_PASSWORD: ${{ secrets.CAPTURE_QA_BUSINESS_PASSWORD }}
+        run: node scripts/membership-owner-browser-qa.mjs
+
+      - name: Deliver the new-recipient test invitation to the controlled staging mailbox
+        if: success() || failure()
+        shell: bash
+        run: |
+          set -euo pipefail
+          job=matrixkeep-staging-mail-worker
+          run=(--project=matrixkeep-staging --region=europe-west2 --quiet)
+          original=$(gcloud run jobs describe "$job" "${run[@]}" --format=json | jq -er '.spec.template.spec.template.spec.containers[0].env[] | select(.name=="MATRIXKEEP_MEMBERSHIP_QA_RECIPIENTS") | .value')
+          [[ "$GITHUB_RUN_ID" =~ ^[0-9]+$ ]]
+          restore(){ gcloud run jobs update "$job" "${run[@]}" --update-env-vars="MATRIXKEEP_MEMBERSHIP_QA_RECIPIENTS=$original"; }
+          trap restore EXIT
+          gcloud run jobs update "$job" "${run[@]}" --update-env-vars="MATRIXKEEP_MEMBERSHIP_QA_RECIPIENTS=$original;metrixkeepai+membership-individual-${GITHUB_RUN_ID}@gmail.com;metrixkeepai+membership-business-${GITHUB_RUN_ID}@gmail.com" --execute-now --wait
+
+  help-browser:
+    if: github.event.head_commit.message == '[help-qa] Verify staging customer journeys'
+    runs-on: ubuntu-latest
+    environment: staging
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: '1.4.3'
+      - run: bun install --frozen-lockfile --ignore-scripts && bun x playwright install --with-deps chromium
+      - name: Check customer Help and Security on canonical staging
+        env:
+          INDIVIDUAL_PASSWORD: ${{ secrets.CAPTURE_QA_INDIVIDUAL_PASSWORD }}
+          BUSINESS_PASSWORD: ${{ secrets.CAPTURE_QA_BUSINESS_PASSWORD }}
+        run: node scripts/security-help-browser-qa.mjs
+      - name: Verify password replacement on disposable staging accounts
+        run: node scripts/security-help-password-qa.mjs

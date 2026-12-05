@@ -9,7 +9,7 @@ set -euo pipefail
 job=matrixkeep-staging-mail-worker
 mail_secrets=()
 missing=()
-for name in MEMBERSHIP_OUTBOX_KEY MAIL_DATABASE_URL MATRIXKEEP_SMTP_HOST MATRIXKEEP_SMTP_PORT MATRIXKEEP_SMTP_USER MATRIXKEEP_SMTP_PASSWORD; do
+for name in MAIL_DATABASE_URL MATRIXKEEP_SMTP_HOST MATRIXKEEP_SMTP_PORT MATRIXKEEP_SMTP_USER MATRIXKEEP_SMTP_PASSWORD; do
   number=$(enabled_version "$name") || exit 1
   if [[ -z $number ]]; then
     missing+=("$name")

@@ -313,7 +313,19 @@ try {
       });
     } finally {
       await page.close();
+      assert.equal((await db.auth.admin.getUserById(user)).data.user?.email, qaEmail);
+      assert.ifError((await db.from("passport_shares").delete().eq("user_id", user)).error);
+      assert.ifError(
+        (
+          await db
+            .from("home_items")
+            .delete()
+            .eq("user_id", user)
+            .in("section", ["subscriptions", "renewals"])
+        ).error,
+      );
       assert.ifError((await db.auth.admin.deleteUser(user)).error);
+      assert.ifError((await db.from("profiles").delete().eq("id", user)).error);
       await verify(audience + " cleanup", async () => {
         for (const table of [
           "finops_rows",

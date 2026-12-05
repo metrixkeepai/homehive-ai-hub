@@ -115,6 +115,7 @@ export function SpendHub({
     [tab, setTab] = useState("All");
   const data = {
     workspaceId: current.id,
+    ownerId: current.ownerId,
     search,
     category,
     page,
@@ -306,8 +307,9 @@ export function ProviderDetail({ provider }: { provider: string }) {
   const [confirm, setConfirm] = useState(false);
   const [tab, setTab] = useState("Overview");
   const q = useQuery({
-    queryKey: ["spend-provider", email, current.id, provider],
-    queryFn: () => getProvider({ data: { workspaceId: current.id, provider } }),
+    queryKey: ["spend-provider", email, current.ownerId, current.id, provider],
+    queryFn: () =>
+      getProvider({ data: { workspaceId: current.id, ownerId: current.ownerId, provider } }),
     refetchOnWindowFocus: true,
   });
   const cache = useQueryClient();
@@ -316,14 +318,18 @@ export function ProviderDetail({ provider }: { provider: string }) {
   const act = useMutation({
     mutationFn: async (a: "connect" | "sync" | "disconnect" | "reconnect") => {
       if (a === "connect") {
-        const url = await connectApp({ data: { workspaceId: current.id, provider } });
+        const url = await connectApp({
+          data: { workspaceId: current.id, ownerId: current.ownerId, provider },
+        });
         if (!consentWindow.current || consentWindow.current.closed)
           throw Error("Open the provider consent window again.");
         consentWindow.current.location.replace(url);
         return;
       }
       if (!c) throw Error("Connection unavailable.");
-      const dest = await manageApp({ data: { workspaceId: current.id, id: c.id, action: a } });
+      const dest = await manageApp({
+        data: { workspaceId: current.id, ownerId: current.ownerId, id: c.id, action: a },
+      });
       if (a === "reconnect" && typeof dest === "string")
         consentWindow.current?.location.replace(dest);
     },
