@@ -266,7 +266,7 @@ try {
           assert.equal(await page.getByText("Financial passport", { exact: true }).count(), 0);
         }
       });
-      if (audience === "business" && env.TEST_CONNECT_INIT === "true") {
+      if (audience === "business" && env.RELAY === "true") {
         const list = await db
           .from("finops_catalogue")
           .select("key")
@@ -291,7 +291,9 @@ try {
             await route.abort().catch(() => {});
           }
         });
-        for (const { key } of list.data) {
+        for (const { key } of list.data.filter(
+          (v) => env.TEST_CONNECT_INIT === "true" || ["linear", "github"].includes(v.key),
+        )) {
           await independently("Launch " + key, async () => {
             await go("integrations/app-" + key);
             let win;
@@ -377,6 +379,7 @@ try {
       }
       async function capture(name, width = 1440, bottom = false) {
         await page.setViewportSize({ width, height: width === 1440 ? 1380 : 860 });
+        await page.waitForTimeout(350);
         if (await popupDialog.isVisible())
           await popupDialog.evaluate((d, end) => {
             d.scrollTop = end ? d.scrollHeight : 0;
@@ -417,7 +420,12 @@ try {
             if (name === "Subscription") assert(t.includes("1200.00"));
           }
         };
-        for (const format of native ? ["HTML"] : ["PDF", "Word", "HTML"]) {
+        for (const format of ["PDF", "Word", "HTML"]) {
+          if (!native && name === "Subscription")
+            await page.setViewportSize({
+              width: format === "PDF" ? 390 : format === "Word" ? 768 : 1440,
+              height: 860,
+            });
           checkpoint = name + " " + format;
           await popupDialog.getByText(format, { exact: true }).first().click();
           await button("Generate " + format + " Passport").click();
@@ -436,7 +444,7 @@ try {
             const pending = page.waitForEvent("download");
             await button("Download " + format).click();
             bytes = await (await import("node:fs/promises")).readFile(await (await pending).path());
-            if (format === "HTML") valid(bytes.toString());
+            if (format === "HTML" || native) valid(bytes.toString());
             else assert.equal(bytes.subarray(0, 2).toString(), "PK");
           }
           if (!native) {
@@ -458,8 +466,13 @@ try {
         await button(days === 1 ? "24 hours" : days + " days").click();
         if (!native) {
           await label("Activity summary").uncheck();
+          await page.waitForTimeout(4700);
           await capture(name + "-Share");
-          if (name === "Bill") await capture("Bill-Share", 390);
+          if (name === "Bill") {
+            await capture("Bill-Share", 390);
+            await popupDialog.getByText("Privacy & sensitive information").click();
+            await capture("Share-footer", 390, true);
+          }
         }
         await button("Create secure link").click();
         checkpoint = name + " create";
