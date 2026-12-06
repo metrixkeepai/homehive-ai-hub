@@ -29,12 +29,12 @@ if [[ "$action" == *"[catalogue]"* ]]; then
  [[ "$action" == *"[preview]"* || "$action" == *"[qa]"* ]] || exit 0
 fi
 if [[ "$action" == *"[preview]"* ]]; then
- [[ "$previous" == "matrixkeep-staging-web-00228-law" ]]
+ [[ "$previous" == "matrixkeep-staging-web-00235-xab" ]]
  [[ $(git rev-parse HEAD:bun.lock) == 4513217510410f4217d9bc59a2c6105174af0bbe ]]
- git fetch --no-tags --depth=1 origin e28f89dc2b677496581cec5220d0bceda339eeff
- git diff --name-only e28f89dc2b677496581cec5220d0bceda339eeff HEAD > /tmp/finops-files
+ git fetch --no-tags --depth=1 origin 1944832935b55246ffe4533f660d2f949f2ea1fc
+ git diff --name-only 1944832935b55246ffe4533f660d2f949f2ea1fc HEAD > /tmp/finops-files
  cat /tmp/finops-files
- if grep -Ev '^(scripts/nango/staging-wave[.]json|bun[.]lock|[.]dockerignore|[.]github/workflows/(verify|spend-staging)[.]yml|deploy/(finops[a-z.-]*[.]sql|spend-staging[.]sh)|scripts/(nango/(finops-catalogue|readiness)|finops-qa)[.]mjs|src/components/hv/(Spend|SpendViews)[.]tsx|src/lib/(finops[a-z.-]*|spend-integrations[.]functions|spend-nango[.]server|spend[.]server)[.]ts|src/routes/api/internal/spend-events[.]ts)$' /tmp/finops-files;then exit 1;fi
+ if grep -Ev '^(scripts/nango/staging-wave[.]json|bun[.]lock|[.]dockerignore|[.]github/workflows/(verify|spend-staging)[.]yml|deploy/(finops[a-z.-]*[.]sql|spend-staging[.]sh)|scripts/(nango/(finops-catalogue|readiness)|finops-qa)[.]mjs|src/components/hv/(PassportModal|Finops|SpendViews)[.]tsx|src/lib/(finops[a-z.-]*|spend-integrations[.]functions|spend-nango[.]server|spend[.]server)[.]ts|src/routes/api/internal/spend-events[.]ts)$' /tmp/finops-files;then exit 1;fi
  bash scripts/nango/cache-logos.sh
  tag="$repo/web:finops-$head_sha"
  docker build --target runtime --label "org.opencontainers.image.revision=$head_sha" -t "$tag" .
@@ -74,7 +74,7 @@ echo "Both live and ready probes passed. Unsigned financial requests rejected."
 relay=false
 if [[ "$previous" == "$rev" && "$action" == *"[qa]"* ]];then relay=true;url=$origin;fi
 if [[ "$action" == *"[accept]"* ]];then
- [[ "$previous" == "matrixkeep-staging-web-00228-law" && "$source" == "1944832935b55246ffe4533f660d2f949f2ea1fc" ]]
+ [[ "$previous" == "matrixkeep-staging-web-00235-xab" && "$source" == "1944832935b55246ffe4533f660d2f949f2ea1fc" ]]
  [[ $(jq -r .metadata.generation <<<"$before") == $(jq -r .metadata.generation <<<"$after") ]]
  [[ $(jq -r .status.latestReadyRevisionName <<<"$after") == "$rev" && $(jq -r .status.latestCreatedRevisionName <<<"$after") == "$rev" ]]
  # Compare service identity, resources, probe settings, encrypted key references and all environment values without printing them.
