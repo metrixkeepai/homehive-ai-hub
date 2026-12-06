@@ -14,7 +14,11 @@ const db = createClient(env.SUPABASE_URL, env.SUPABASE_SERVICE_ROLE_KEY, {
 });
 const browser = await chromium.launch({ args: ["--disable-gpu", "--disable-dev-shm-usage"] });
 async function saveScreenshot(page, filename) {
-  const bytes = await page.screenshot({ animations: "disabled", fullPage: true, timeout: 60000 });
+  const bytes = await page.screenshot({
+    animations: "disabled",
+    fullPage: !filename.includes("-UI-"),
+    timeout: 60000,
+  });
   const bucket = "spend-staging-qa";
   const existing = await db.storage.listBuckets();
   assert.ifError(existing.error);
@@ -33,14 +37,7 @@ async function saveScreenshot(page, filename) {
   assert.ifError(metadata.error);
   assert.equal(metadata.data.public, false);
   const path = env.QA_RUN + "/" + filename + ".png";
-  if (
-    env.RELAY === "true" &&
-    (filename.includes("-V2-") ||
-      filename === "Admin" ||
-      (filename.startsWith("business-") && filename.endsWith("-1440")) ||
-      filename.startsWith("individual-Overview") ||
-      filename === "individual-dashboard-1440")
-  ) {
+  if (env.RELAY === "true" && filename.includes("-UI-")) {
     const r = await db.from("finops_qa_media").upsert({ path, data: bytes.toString("base64") });
     if (r.error) console.warn("Private evidence transfer unavailable");
   }
@@ -268,7 +265,7 @@ try {
           assert.equal(await page.getByText("Financial passport", { exact: true }).count(), 0);
         }
       });
-      if (audience === "business" && env.RELAY === "true") {
+      if (audience === "business" && env.TEST_CONNECT_INIT === "true") {
         const list = await db
           .from("finops_catalogue")
           .select("key")
@@ -372,21 +369,215 @@ try {
         await metric("Outstanding", "£30.00");
         await shot("dashboard", 1440);
       });
-      await independently(audience + " downloadable passport", async () => {
-        await go("integrations/app-github");
-        await page.getByText("Download or share financial passport").click();
-        for (const k of ["HTML", "Word"]) {
-          const result = page.waitForEvent("download");
-          await button(k).click();
-          const bytes = await (
-            await import("node:fs/promises")
-          ).readFile(await (await result).path(), "utf8");
-          assert(
-            bytes.includes("115.00") && bytes.includes("30.00") && !bytes.includes("Manual ·"),
-          );
+      const popupDialog = page.getByRole("dialog");
+      async function dismiss() {
+        await page.keyboard.press("Escape");
+        await popupDialog.waitFor({ state: "hidden" });
+      }
+      async function capture(name, width = 1440, bottom = false) {
+        await page.setViewportSize({ width, height: width === 1440 ? 1380 : 860 });
+        if (await popupDialog.isVisible())
+          await popupDialog.evaluate((d, end) => {
+            d.scrollTop = end ? d.scrollHeight : 0;
+            if (d.scrollWidth > d.clientWidth + 1) throw Error("Clipping");
+          }, bottom);
+        assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1));
+        await page.waitForTimeout(200);
+        await saveScreenshot(page, audience + "-UI-" + name + "-" + width);
+      }
+      async function testPassport(name, amount, days, native = false) {
+        checkpoint = name + " hero";
+        await button("Download passport").first().waitFor();
+        if (!native) await capture(name + "-hero");
+        await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
+        await button("Download passport").first().click();
+        await find("Choose your format");
+        if (!native) {
+          await label("Report type").selectOption("Financial Summary");
+          assert(!(await label("Invoices and evidence").isChecked()));
+          await label("Report type").selectOption("Full Financial Passport");
+          await label("Activity summary").uncheck();
+          await popupDialog.getByText("Privacy & sensitive information").click();
+          if (name === "Subscription") {
+            for (const w of [390, 768, 1440]) await capture("Download", w);
+            await capture("Privacy", 390, true);
+            await page.setViewportSize({ width: 1440, height: 900 });
+          }
+        }
+        const valid = (t) => {
+          assert(t.includes(amount));
+          if (!native) {
+            assert(!t.includes("Activity summary"));
+            assert(!t.includes("PRIVATE-INV"));
+            assert(!t.includes("INV-7"));
+            if (name === "Provider") assert(!t.includes(" · QA"));
+            if (name === "Subscription") assert(t.includes("1200.00"));
+          }
+        };
+        for (const format of native ? ["HTML"] : ["PDF", "Word", "HTML"]) {
+          checkpoint = name + " " + format;
+          await popupDialog.getByText(format, { exact: true }).first().click();
+          await button("Generate " + format + " Passport").click();
+          await button("Download " + format).waitFor();
+          let bytes;
+          if (format === "PDF") {
+            const opening = page.waitForEvent("popup");
+            await button("Download PDF").click();
+            const printed = await opening;
+            await printed.locator("h1").waitFor();
+            valid(await printed.locator("body").innerText());
+            bytes = await printed.pdf({ format: "A4", printBackground: true });
+            assert.equal(bytes.subarray(0, 4).toString(), "%PDF");
+            await printed.close();
+          } else {
+            const pending = page.waitForEvent("download");
+            await button("Download " + format).click();
+            bytes = await (await import("node:fs/promises")).readFile(await (await pending).path());
+            if (format === "HTML") valid(bytes.toString());
+            else assert.equal(bytes.subarray(0, 2).toString(), "PK");
+          }
+          if (!native && env.RELAY === "true") {
+            const ext = format === "Word" ? "docx" : format.toLowerCase();
+            assert.ifError(
+              (
+                await db.from("finops_qa_media").upsert({
+                  path: env.QA_RUN + "/" + audience + "-UI-" + name + "." + ext,
+                  data: bytes.toString("base64"),
+                })
+              ).error,
+            );
+          }
+          await button("Generate another format").click();
+        }
+        await dismiss();
+        checkpoint = name + " permissions";
+        await button("Share passport").first().click();
+        await button(days === 1 ? "24 hours" : days + " days").click();
+        if (!native) {
+          await label("Activity summary").uncheck();
+          await capture(name + "-Share");
+          if (name === "Bill") await capture("Bill-Share", 390);
+        }
+        await button("Create secure link").click();
+        checkpoint = name + " create";
+        await button("Copy Link").click({ timeout: 12000 });
+        const url = new URL(await page.evaluate(() => navigator.clipboard.readText()));
+        assert.equal(url.origin, base);
+        const token = url.pathname.split("/").at(-1);
+        const table = native ? "passport_shares" : "finops_links";
+        const snapshot = async () => {
+          const r = await db
+            .from(table)
+            .select("id,html,views,expires_at")
+            .eq("token", token)
+            .eq("user_id", user)
+            .single();
+          assert.ifError(r.error);
+          return r.data;
+        };
+        const row = await snapshot();
+        assert(Math.abs(Date.parse(row.expires_at) - Date.now() - days * 86400000) < 60000);
+        valid(row.html);
+        checkpoint = name + " guest";
+        const guest = await browser.newPage();
+        try {
+          await guest.goto(url.href);
+          await guest.frameLocator("iframe").first().locator("h1").waitFor();
+          valid(await guest.frameLocator("iframe").first().locator("body").innerText());
+        } finally {
+          await guest.close();
+        }
+        assert((await snapshot()).views >= 1);
+        checkpoint = name + " history";
+        await dismiss();
+        await button("Share passport").first().click();
+        await button("Revoke").waitFor();
+        await button("Copy").click();
+        assert.equal(await page.evaluate(() => navigator.clipboard.readText()), url.href);
+        if (!native) await capture(name + "-History", 1440, true);
+        await button("Revoke").click();
+        await popupDialog
+          .getByText(/Revoked/)
+          .first()
+          .waitFor();
+        const denied = async (t) => {
+          const r = await db.rpc("open_passport_share", { _token: t });
+          assert.ifError(r.error);
+          assert.equal(r.data.length, 0);
+        };
+        await denied(token);
+        if (name === "Bill") {
+          checkpoint = "controlled expiry";
+          await popupDialog.getByText("Privacy & sensitive information").click();
+          await label("Include private invoice and payment references").check();
+          await button("Create secure link").click();
+          await button("Copy Link").click();
+          const t = new URL(await page.evaluate(() => navigator.clipboard.readText())).pathname
+            .split("/")
+            .at(-1);
+          const r = await db
+            .from(table)
+            .update({ expires_at: new Date(Date.now() - 60000).toISOString() })
+            .eq("user_id", user)
+            .eq("token", t)
+            .select("html")
+            .single();
+          assert(r.data?.html.includes("PRIVATE-INV"));
+          await denied(t);
+        }
+        await dismiss();
+        await page.setViewportSize({ width: 1440, height: 900 });
+      }
+      await independently(audience + " standalone bill passport", async () => {
+        await go("bills");
+        await button(audience === "business" ? "Add recurring payment" : "Add bill")
+          .first()
+          .click();
+        for (const [k, v] of Object.entries({
+          Supplier: "North Energy",
+          "Bill title": "Energy invoice",
+          Category: "Utilities",
+          Reference: "PRIVATE-INV",
+          Amount: "42.25",
+          Currency: "EUR",
+        }))
+          await label(k).fill(v);
+        await button("Confirm record").click();
+        await page.getByRole("link").filter({ hasText: "Energy invoice" }).first().click();
+        await testPassport("Bill", "42.25", 1);
+      });
+      await independently(audience + " connector actions", async () => {
+        for (const [key, title] of [
+          ["app-linear", "Linear"],
+          ["app-github", "GitHub"],
+          ["gmail", "Gmail"],
+          ["outlook", "Outlook"],
+          ["drive", "Google Drive"],
+          ["onedrive", "OneDrive"],
+          ["gcal", "Google Calendar"],
+        ]) {
+          checkpoint = key;
+          await go("integrations/" + key);
+          await page
+            .getByRole("heading", { name: new RegExp(title, "i") })
+            .first()
+            .waitFor({ timeout: 10000 });
+          await button("Overview").first().waitFor();
+          if (key.startsWith("app-") || key === "gcal") {
+            if (key.startsWith("app-")) await find("Financial passport");
+            assert.equal(
+              await page
+                .getByText(
+                  /^(Download passport|Share passport|Download or share financial passport)$/i,
+                )
+                .count(),
+              0,
+            );
+          }
+          if (audience === "individual") await capture("Connector-" + key);
         }
       });
-      await independently(audience + " print PDF and secure share", async () => {
+      await independently(audience + " subscription creation", async () => {
         checkpoint = "subscription anchor";
         await go("subscriptions");
         await button("Add subscription").click();
@@ -405,51 +596,6 @@ try {
           .fill(new Date(Date.now() + 86400000 * 5).toISOString().slice(0, 10));
         await dialog.getByRole("button", { name: "Save subscription" }).click();
         await page.getByRole("link").filter({ hasText: "QA software" }).first().waitFor();
-        await go("integrations/app-github");
-        await page.getByText("Download or share financial passport").click();
-        checkpoint = "PDF";
-        const popup = page.waitForEvent("popup", { timeout: 15000 });
-        await button("Print / PDF").click();
-        const print = await popup;
-        await print.getByText(/Recorded net cash .*115.00/).waitFor();
-        assert((await print.pdf()).subarray(0, 4).toString() === "%PDF");
-        await print.close();
-        checkpoint = "share";
-        await label("Share under subscription").selectOption({ index: 1 });
-        await button("Create 24-hour link").click();
-        const input = label("Snapshot link");
-        await input.waitFor();
-        const link = new URL(await input.inputValue());
-        assert.equal(link.origin, base);
-        const token = link.pathname.split("/").at(-1);
-        const share = await db
-          .from("passport_shares")
-          .select("id,html,expires_at")
-          .eq("token", token)
-          .eq("user_id", user)
-          .single();
-        assert(share.data?.html.includes("115.00") && !share.data.html.includes("Manual ·"));
-        assert(Date.parse(share.data.expires_at) - Date.now() <= 86410000);
-        checkpoint = "guest";
-        const guest = await browser.newPage();
-        try {
-          await guest.goto(link.href);
-          await guest.locator("iframe").first().waitFor();
-        } finally {
-          await guest.close();
-        }
-        checkpoint = "revoke";
-        assert.ifError(
-          (
-            await db
-              .from("passport_shares")
-              .update({ revoked: true })
-              .eq("id", share.data.id)
-              .eq("user_id", user)
-          ).error,
-        );
-        const no = await db.rpc("open_passport_share", { _token: token });
-        assert(!JSON.stringify(no.data).includes("115.00"));
       });
       await independently(audience + " cloud exports", async () => {
         for (const [provider, name] of [
@@ -594,28 +740,10 @@ try {
         checkpoint = "subscription net";
         await metric("Recorded spend", "£680.00");
         await shot("V2-Subscription", 1440);
-        checkpoint = "export";
-        await button("Download passport").first().click();
-        const result = page.waitForEvent("download");
-        await button("Generate report").click();
-        const html = await (
-          await import("node:fs/promises")
-        ).readFile(await (await result).path(), "utf8");
-        assert(html.includes("680.00") && html.includes("1200.00"));
-        await page.keyboard.press("Escape");
-        checkpoint = "secure link";
-        await button("Share passport").first().click();
-        await button("Create link").click();
-        const token = new URL(await label("Share link").inputValue()).pathname.split("/").at(-1);
-        assert(
-          JSON.stringify((await db.rpc("open_passport_share", { _token: token })).data).includes(
-            "680.00",
-          ),
-        );
-        assert.ifError(
-          (await db.from("passport_shares").delete().eq("user_id", user).eq("token", token)).error,
-        );
       });
+      await independently(audience + " subscription passport", () =>
+        testPassport("Subscription", "680.00", 7),
+      );
       await independently(audience + " Spend 2 views and drilldowns", async () => {
         for (const [path, name, needle] of [
           ["subscriptions", "subscriptions", "QA software"],
@@ -661,6 +789,26 @@ try {
         await button("Overview").first().click();
         for (const width of [390, 768, 1440]) await shot("V2-cloud", width);
       });
+      await independently(audience + " provider passport", () =>
+        testPassport("Provider", "3.15", 30),
+      );
+      for (const section of [
+        "assets",
+        audience === "individual" ? "my-home" : "locations",
+        "vehicles",
+      ]) {
+        await independently(audience + " native " + section, async () => {
+          const title = "Sample " + section;
+          const r = await db
+            .from("home_items")
+            .insert({ user_id: user, section, title, fields: [] })
+            .select("id")
+            .single();
+          assert.ifError(r.error);
+          await go(section + "/" + r.data.id);
+          await testPassport(section, title, 1, true);
+        });
+      }
     } finally {
       await page.close();
       assert.equal((await db.auth.admin.getUserById(user)).data.user?.email, qaEmail);
@@ -671,13 +819,21 @@ try {
             .from("home_items")
             .delete()
             .eq("user_id", user)
-            .in("section", ["subscriptions", "renewals"])
+            .in("section", [
+              "subscriptions",
+              "renewals",
+              "assets",
+              "locations",
+              "my-home",
+              "vehicles",
+            ])
         ).error,
       );
       assert.ifError((await db.auth.admin.deleteUser(user)).error);
       assert.ifError((await db.from("profiles").delete().eq("id", user)).error);
       await verify(audience + " cleanup", async () => {
         for (const table of [
+          "finops_links",
           "finops_entries",
           "finops_rows",
           "spend_qa_users",

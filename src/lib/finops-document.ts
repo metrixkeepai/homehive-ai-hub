@@ -92,7 +92,7 @@ export function documentFor(
   const secrets = [...hidden].sort((a, b) => b.length - a.length);
   const safe = (s: string) => {
     let name = s.replace(
-      /[^\s@]+@[^\s@]+|https?:\/\/\S+|(?:bearer|password|token|api[_ -]?key|secret)\s*[:= ]\s*\S+|(?:sk-|ghp_|github_pat_|AKIA|eyJ)[\w.\-]+/gi,
+      /[^\s@]+@[^\s@]+|https?:\/\/\S+|(?:bearer|password|token|api[_ -]?key|secret)\s*[:= ]\s*\S+|(?:sk-|ghp_|github_pat_|AKIA|eyJ)[\w.-]+/gi,
       "[private]",
     );
     for (const value of secrets)
