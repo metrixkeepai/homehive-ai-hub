@@ -5,8 +5,6 @@ import {
   Search,
   ChevronRight,
   Plus,
-  Download,
-  Share2,
   Sparkles,
   Wallet,
   Receipt,
@@ -33,19 +31,13 @@ import { ViewToggle, useViewMode } from "./ViewToggle";
 import { useStore } from "./store";
 import { useFeature, Locked } from "./Feature";
 import { Editor, Review, usePassports, LegacyPassport } from "./Spend";
-import { exportPassport, type Format } from "./passport-report";
-import { book, billState, postEntry, spendReport } from "@/lib/finops-book.functions";
+import { PassportModal } from "./PassportModal";
+import { exportPassport } from "./passport-report";
+import { choices } from "@/lib/finops-document";
+import { saveWord } from "@/lib/finops-word";
+import { book, billState, postEntry, spendLinks, spendReport } from "@/lib/finops-book.functions";
 import { finance, changeFinance } from "@/lib/finops.functions";
-import {
-  sections,
-  parseFile,
-  summarise,
-  units,
-  decimal,
-  today,
-  operation,
-  type Row,
-} from "@/lib/finops";
+import { parseFile, summarise, units, decimal, today, operation, type Row } from "@/lib/finops";
 import {
   date,
   cash,
@@ -795,97 +787,27 @@ function Export({
   share: boolean;
   close: () => void;
 }) {
-  const scope = useScope(),
-    [token, set] = useState(""),
-    [busy, pending] = useState(false);
+  const scope = useScope();
+  const target = { ...scope, section: k, id: c?.id ?? "" };
+  const rows = c?.rows ?? b.external;
   return (
-    <Dialog open onOpenChange={close}>
-      <DialogContent>
-        <DialogHeader>
-          <DialogTitle>{share ? "Secure share" : "Export report"}</DialogTitle>
-        </DialogHeader>
-        <form
-          className="grid gap-3"
-          onSubmit={async (e) => {
-            e.preventDefault();
-            const data = new FormData(e.currentTarget);
-            pending(true);
-            try {
-              const res = await spendReport({
-                data: {
-                  ...scope,
-                  section: k,
-                  id: c?.id ?? "",
-                  anchor: share ? String(data.get("anchor")) : null,
-                  selected: data.getAll("section") as Array<
-                    (typeof sections)[number] | "Account" | "History chart" | "Related"
-                  >,
-                },
-              });
-              if (share) set(res.token);
-              else
-                exportPassport(
-                  String(data.get("format")) as Format,
-                  res.html,
-                  "Financial passport",
-                );
-            } catch (err) {
-              toast.error(String(err));
-            } finally {
-              pending(false);
-            }
-          }}
-        >
-          {[...sections, "Account", "History chart", "Related"]
-            .filter((v) => v !== "Insights" || b.insights)
-            .map((v) => (
-              <label key={v}>
-                <input
-                  type="checkbox"
-                  name="section"
-                  value={v}
-                  defaultChecked={v === "Overview" || v === "Forecast"}
-                />{" "}
-                {v}
-              </label>
-            ))}
-          {share ? (
-            <label>
-              Link expires in 24 hours. Select an owned subscription for share permissions.
-              <select
-                required
-                name="anchor"
-                defaultValue={c?.sub ? c.id : c?.entry?.item.subscription || ""}
-                className={field + " w-full"}
-              >
-                <option value="">Choose subscription</option>
-                {b.subs.map((x) => (
-                  <option key={x.id} value={x.id}>
-                    {x.value.product}
-                  </option>
-                ))}
-              </select>
-            </label>
-          ) : (
-            <select aria-label="Format" name="format" className={field}>
-              <option value="html">HTML</option>
-              <option value="word">Word</option>
-              <option value="pdf">Print / PDF</option>
-            </select>
-          )}
-          <Button disabled={busy || !!token}>{share ? "Create link" : "Generate report"}</Button>
-          {token && (
-            <input
-              aria-label="Share link"
-              readOnly
-              onFocus={(e) => e.target.select()}
-              className={field}
-              value={location.origin + "/p/" + encodeURIComponent(token) + "?k=evidence"}
-            />
-          )}
-        </form>
-      </DialogContent>
-    </Dialog>
+    <PassportModal
+      key={JSON.stringify([target, share])}
+      open
+      mode={share ? "share" : "download"}
+      section={k}
+      owner=""
+      item={{ id: target.id, title: c?.title ?? "Spend insights" }}
+      onClose={close}
+      finance={{
+        ...choices(k, c, rows, b.insights),
+        generate: (selected, privacy, days) =>
+          spendReport({ data: { ...target, selected, privacy, days: share ? days : null } }),
+        links: (id) => spendLinks({ data: { ...target, revoke: id ?? null } }),
+        download: (format, html) =>
+          format === "word" ? saveWord(html) : exportPassport(format, html, "financial"),
+      }}
+    />
   );
 }
 function Evidence({ c }: { c: Card }) {
@@ -1092,14 +1014,20 @@ function Detail({
         <div className={row}>
           {b.exportable && (
             <>
-              <Button variant="secondary" onClick={() => output(false)}>
-                <Download />
+              <button
+                className="rounded-full border border-midnight-foreground/20 px-4 py-2 text-sm font-semibold"
+                onClick={() => output(false)}
+              >
+                {" "}
                 Download passport
-              </Button>
-              <Button variant="secondary" onClick={() => output(true)}>
-                <Share2 />
+              </button>
+              <button
+                className="rounded-full border border-midnight-foreground/20 px-4 py-2 text-sm font-semibold"
+                onClick={() => output(true)}
+              >
+                {" "}
                 Share passport
-              </Button>
+              </button>
             </>
           )}
           {v && <Button onClick={edit}>Edit</Button>}

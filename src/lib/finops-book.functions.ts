@@ -1,8 +1,9 @@
+import { documentFor, privacyOptions } from "./finops-document";
 import { createServerFn } from "@tanstack/react-start";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { z } from "zod";
-import { project, primary, type Entry, type Event } from "./finops-views";
-import { summarise, sections, report, escapeHtml, units, today } from "./finops";
+import { project, type Entry, type Event } from "./finops-views";
+import { units, today } from "./finops";
 import { fromFields, type Commitment } from "./spend";
 import type { SupabaseClient } from "@supabase/supabase-js";
 const scope = z.object({ w: z.uuid().nullable(), owner: z.uuid().optional() });
@@ -189,110 +190,102 @@ export const postEntry = createServerFn({ method: "POST" })
       "Check for a conflicting reference, currency or an amount exceeding the remaining balance.",
     );
   });
+const target = scope.extend({
+  section: z.enum(["subscriptions", "bills", "apps"]),
+  id: z.string().max(600),
+});
+async function resolveTarget(db: SupabaseClient, u: string, d: z.infer<typeof target>) {
+  const b = await read(db, u, d);
+  if (!b.exportable || (d.section === "apps" && !b.insights)) throw Error("Export unavailable");
+  const p = project(
+    b.subs,
+    b.entries,
+    b.events,
+    b.external,
+    b.brands,
+    b.connections.map((x) => x.provider),
+    today(),
+    b.optimise,
+  );
+  const card = p[d.section].find((x) => x.id === d.id);
+  if (!card && (d.section !== "apps" || d.id)) throw Error("Record unavailable");
+  return { card, p, b };
+}
 export const spendReport = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((v: unknown) =>
-    scope
+    target
       .extend({
-        section: z.enum(["subscriptions", "bills", "apps"]),
-        id: z.string().max(600),
-        anchor: z.uuid().nullable(),
-        selected: z
-          .array(z.enum([...sections, "Account", "History chart", "Related"]))
-          .min(1)
-          .max(8),
+        days: z
+          .number()
+          .refine((n) => [1, 7, 30].includes(n))
+          .nullable(),
+        selected: z.array(z.string().max(40)).min(1).max(20),
+        privacy: z.array(z.string().refine((k) => privacyOptions.some((o) => o === k))).max(3),
       })
+      .strict()
       .parse(v),
   )
   .handler(async ({ context: c, data: d }) => {
-    const b = await read(c.supabase, c.userId, d);
-    if (!b.exportable || (!b.insights && (d.section === "apps" || d.selected.includes("Insights"))))
-      throw Error("Export unavailable");
-    const p = project(
-      b.subs,
-      b.entries,
-      b.events,
-      b.external,
-      b.brands,
-      b.connections.map((x) => x.provider),
-      today(),
-      b.optimise,
-    );
-    const card = p[d.section].find((x) => x.id === d.id);
-    if (!card && (d.section !== "apps" || d.id)) throw Error("Record unavailable");
-    const title = card?.title ?? "Spend insights";
-    const details =
-      card && d.selected.includes("Account")
-        ? [
-            card.supplier,
-            card.category,
-            card.status,
-            card.sub?.plan,
-            card.entry?.item.ref,
-            card.due,
-          ]
-            .filter(Boolean)
-            .join(" · ")
-        : "";
-    const metrics =
-      card && d.selected.includes("Overview")
-        ? primary(card)
-            .filter(
-              ([k]) =>
-                (!k.includes("forecast") && !k.startsWith("Next")) ||
-                d.selected.includes("Forecast"),
-            )
-            .map((x) => x.join(" · "))
-            .join(" / ")
-        : "";
-    let extra = "";
-    if (d.selected.includes("Insights") && card?.saving)
-      extra += "<p>" + escapeHtml(card.saving.reason) + "</p>";
-    if (d.selected.includes("Related")) {
-      extra += "<h2>Related financial records</h2>";
-      for (const other of [...p.subscriptions, ...p.bills])
-        if (!card || (other.group === card.group && other.id !== card.id))
-          extra += "<p>" + escapeHtml(other.title + " · " + other.status) + "</p>";
-    }
-    if (d.selected.includes("History chart"))
-      for (const group of summarise(card?.rows ?? p.all)) {
-        for (const measure of ["cash", "incurred"] as const) {
-          const bars = group.history.filter((h) => h[measure] !== "Unavailable");
-          if (!bars.length) continue;
-          const peak = Math.max(...bars.map((h) => Math.abs(Number(h[measure]))), 0.000001);
-          extra += "<h2>Recorded " + measure + " · " + escapeHtml(group.currency) + "</h2>";
-          for (const x of bars)
-            extra +=
-              "<p>" +
-              escapeHtml(x.month + " · " + x[measure]) +
-              '</p><div style="background:#5264c8;height:8px;width:' +
-              (100 * Math.abs(Number(x[measure]))) / peak +
-              '%"></div>';
-        }
-      }
-    const html = report(title, card?.rows ?? p.all, d.selected).replace(
-      "</h1>",
-      () => "</h1><p>" + escapeHtml(details) + "</p><p>" + escapeHtml(metrics) + "</p>" + extra,
-    );
-    if (!d.anchor) return { html, token: "" };
-    if (
-      !b.subs.some((x) => x.id === d.anchor) ||
-      (await c.supabase.rpc("can_share_passport")).data !== true
-    )
-      throw Error("Choose an owned subscription on a plan that permits sharing");
-    const result = await c.supabase
-      .from("passport_shares")
+    const { card, p, b } = await resolveTarget(c.supabase, c.userId, d);
+    const { title, html } = documentFor(d.section, card, p, b.insights, d.selected, d.privacy);
+    if (!d.days) return { html, token: "", expires: "" };
+    if (!card || (await c.supabase.rpc("can_share_passport")).data !== true)
+      throw Error("Sharing unavailable");
+    const { spendDb } = await import("./spend.server");
+    const r = await spendDb
+      .from("finops_links")
       .insert({
-        item_id: d.anchor,
+        user_id: c.userId,
         workspace_id: d.w,
+        section: d.section,
+        record: card.id,
+        subscription: card.group.startsWith("contract-") ? card.group.slice(9) : null,
+        invoice: card.entry?.id ?? null,
+        days: d.days,
         title,
         html,
-        expires_at: new Date(Date.now() + 86400000).toISOString(),
       })
-      .select("token")
+      .select("token,expires_at")
       .single();
-    if (!result.data) throw Error("Cannot share this report");
-    return { html: "", token: result.data.token };
+    if (!r.data) throw Error("Sharing unavailable");
+    return { html: "", token: String(r.data.token), expires: String(r.data.expires_at) };
+  });
+export const spendLinks = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((v: unknown) => target.extend({ revoke: z.uuid().nullable() }).strict().parse(v))
+  .handler(async ({ context: c, data: d }) => {
+    const { card } = await resolveTarget(c.supabase, c.userId, d);
+    if (!card) throw Error("Record unavailable");
+    const { spendDb } = await import("./spend.server");
+    const match = { user_id: c.userId, section: d.section, record: d.id };
+    if (d.revoke) {
+      const q = spendDb
+        .from("finops_links")
+        .update({ revoked: true })
+        .match(match)
+        .eq("id", d.revoke);
+      const result = await (d.w ? q.eq("workspace_id", d.w) : q.is("workspace_id", null))
+        .select("id")
+        .single();
+      if (!result.data) throw Error("Link unavailable");
+    }
+    const q = spendDb
+      .from("finops_links")
+      .select("id,title,token,created_at,expires_at,revoked,views")
+      .match(match)
+      .order("created_at", { ascending: false });
+    const r = await (d.w ? q.eq("workspace_id", d.w) : q.is("workspace_id", null));
+    if (!r.data) throw Error("History unavailable");
+    return r.data as {
+      id: string;
+      title: string;
+      token: string;
+      created_at: string;
+      expires_at: string;
+      revoked: boolean;
+      views: number;
+    }[];
   });
 
 export const billState = createServerFn({ method: "POST" })

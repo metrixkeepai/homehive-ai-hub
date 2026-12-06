@@ -4,18 +4,11 @@ import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { useFeature } from "./Feature";
 import { useStore } from "./store";
-import { exportPassport, type Format } from "./passport-report";
-import {
-  anchors,
-  finance,
-  recordFinance,
-  changeFinance,
-  financialReport,
-} from "@/lib/finops.functions";
+
+import { finance, recordFinance, changeFinance } from "@/lib/finops.functions";
 import {
   stores,
   parseFile,
-  sections,
   kinds,
   cloud,
   sector,
@@ -228,125 +221,6 @@ export function Dashboard() {
       </p>
       {q.data ? <Summary rows={q.data.rows} /> : <p>{q.error?.message || "Loading evidence…"}</p>}
     </section>
-  );
-}
-function Passport({ scope, insights }: { scope: Scope; insights: boolean }) {
-  const [selected, setSelected] = useState<Array<(typeof sections)[number]>>(["Overview"]),
-    [anchor, setAnchor] = useState(""),
-    [token, setToken] = useState(""),
-    [open, setOpen] = useState(false),
-    [busy, setBusy] = useState(false);
-  const { email } = useStore();
-  const items = useQuery({
-    queryKey: ["finops-anchors", email, scope],
-    queryFn: () => anchors({ data: scope }),
-    enabled: open,
-  });
-  async function generate(format: Format | "link") {
-    setBusy(true);
-    try {
-      const res = await financialReport({
-        data: { ...scope, selected, anchor: format === "link" ? anchor : null },
-      });
-      if (format === "link") setToken(res.token);
-      else exportPassport(format, res.html, scope.provider);
-    } catch (e) {
-      toast.error(e instanceof Error ? e.message : "Export unavailable");
-    } finally {
-      setBusy(false);
-    }
-  }
-  return (
-    <>
-      <div className="flex flex-wrap gap-2">
-        {["Download passport", "Share passport"].map((v, i) => (
-          <Button
-            key={v}
-            variant="secondary"
-            onClick={() => {
-              const d = document.querySelector<HTMLDetailsElement>("#finance-report");
-              if (d) {
-                d.open = true;
-                d.querySelector<HTMLElement>(i ? "select" : "input")?.focus();
-              }
-            }}
-          >
-            {v}
-          </Button>
-        ))}
-      </div>
-      <details
-        id="finance-report"
-        onToggle={(e) => setOpen(e.currentTarget.open)}
-        className="mt-2 rounded-xl bg-card p-3"
-      >
-        <summary>Download or share financial passport</summary>
-        <div className="my-3 flex flex-wrap gap-3">
-          {sections
-            .filter((k) => k !== "Insights" || insights)
-            .map((k) => (
-              <label key={k}>
-                <input
-                  type="checkbox"
-                  checked={selected.includes(k)}
-                  onChange={(e) =>
-                    setSelected(
-                      e.target.checked ? [...selected, k] : selected.filter((v) => v !== k),
-                    )
-                  }
-                />{" "}
-                {k}
-              </label>
-            ))}
-        </div>
-        <div className="flex flex-wrap gap-2">
-          {(["html", "pdf", "word"] as const).map((k) => (
-            <Button
-              variant="outline"
-              key={k}
-              disabled={!selected.length || busy}
-              onClick={() => generate(k)}
-            >
-              {k === "pdf" ? "Print / PDF" : k === "word" ? "Word" : "HTML"}
-            </Button>
-          ))}
-        </div>
-        <p className={"my-3 " + mute}>
-          Anyone with the link can read the selected snapshot for 24 hours. Associate it with your
-          subscription passport to manage or revoke it there. Evidence can contain billing
-          identifiers.
-        </p>
-        <select
-          className={field}
-          aria-label="Share under subscription"
-          value={anchor}
-          onChange={(e) => setAnchor(e.target.value)}
-        >
-          <option value="">Select an owned subscription</option>
-          {items.data?.map((r) => (
-            <option key={r.id} value={r.id}>
-              {r.title}
-            </option>
-          ))}
-        </select>
-        <Button
-          className="mt-2"
-          disabled={!anchor || !selected.length || busy}
-          onClick={() => generate("link")}
-        >
-          Create 24-hour link
-        </Button>
-        {token && (
-          <input
-            readOnly
-            aria-label="Snapshot link"
-            onFocus={(e) => e.target.select()}
-            className={field}
-            value={window.location.origin + "/p/" + encodeURIComponent(token) + "?k=evidence"}
-          />
-        )}
-      </details>
-    </>
   );
 }
 function Evidence({ scope, rows, refresh }: { scope: Scope; rows: Row[]; refresh: () => void }) {
@@ -621,7 +495,7 @@ export function FinancialPanel({
   if (!on || !["Controls", "Overview", "Evidence", "AI insight"].includes(tab)) return null;
   if (!q.data)
     return <section className={panel}>{q.error?.message || "Loading financial records…"}</section>;
-  const { rows, job, insights, exportable, monitor } = q.data,
+  const { rows, job, insights, monitor } = q.data,
     op = operation(provider);
   if (tab === "Controls")
     return (
@@ -669,12 +543,6 @@ export function FinancialPanel({
                 {k} · {v}
               </p>
             ))}
-          </div>
-        )}
-
-        {exportable && (
-          <div className="text-foreground">
-            <Passport scope={scope} insights={insights} />
           </div>
         )}
       </div>

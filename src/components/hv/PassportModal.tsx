@@ -46,10 +46,28 @@ type Props = {
   onClose: () => void;
   mode: "download" | "share";
   section: string;
-  item: Item;
   owner: string;
-};
+} & (
+  | { item: Item; finance?: never }
+  | {
+      item: { id: string; title: string };
+      finance: {
+        kind: string;
+        all: string[];
+        presets: Record<string, string[]>;
+        privacy: readonly string[];
+        generate: (
+          selected: string[],
+          privacy: string[],
+          days: number,
+        ) => Promise<{ html: string; token: string; expires: string }>;
+        links: (id?: string) => Promise<Share[]>;
+        download: (format: Format, html: string) => void;
+      };
+    }
+);
 type Share = {
+  created_at?: string;
   id: string;
   token: string;
   title: string;
@@ -69,13 +87,19 @@ const EXPIRY: [string, number][] = [
   ["30 days", 30],
 ];
 
-export function PassportModal({ open, onClose, mode, section, item, owner }: Props) {
+export function PassportModal({ open, onClose, mode, section, item, owner, finance }: Props) {
   const spendOn = useFeature("subscription_intelligence");
   const { current } = useStore();
-  const kind = PASSPORT_KINDS[section] ?? "Digital Passport";
+  const kind = finance?.kind ?? PASSPORT_KINDS[section] ?? "Digital Passport";
   const whole = section === "my-home";
   const [format, setFormat] = useState<Format>("pdf");
-  const [reportType, setReportType] = useState("Full Digital Passport");
+  const [reportType, setReportType] = useState(
+    finance ? "Full Financial Passport" : "Full Digital Passport",
+  );
+  const [selectedSections, selectSections] = useState(finance?.all ?? []);
+  const [sensitive, setSensitive] = useState<string[]>([]);
+  const flip = (list: string[], x: string) =>
+    list.includes(x) ? list.filter((v) => v !== x) : [...list, x];
   const [include, setInclude] = useState<SectionSlug[]>(REPORT_TYPES["Full Digital Passport"]!);
   const [privacy, setPrivacy] = useState<Privacy>({
     prices: false,
@@ -89,7 +113,7 @@ export function PassportModal({ open, onClose, mode, section, item, owner }: Pro
   const [link, setLink] = useState("");
   const [shares, setShares] = useState<Share[]>([]);
   const entity = ENTITY_BY_SECTION[section] ?? "other";
-  const [showName, setShowName] = useState(entity !== "property");
+  const [showName, setShowName] = useState(!finance && entity !== "property");
   const [customBody, setCustomBody] = useState<string | null>(null);
   const [expiry, setExpiry] = useState<Date | null>(null);
 
@@ -105,12 +129,21 @@ export function PassportModal({ open, onClose, mode, section, item, owner }: Pro
     setShareAllowed(null);
     void supabase.rpc("can_share_passport").then(({ data, error }) => {
       if (active && !error) setShareAllowed(data);
+      else if (active && finance) toast.error("Permission check failed. Reopen to try again.");
     });
     return () => {
       active = false;
     };
   }, [open, mode, item.id]);
   const loadShares = async () => {
+    if (finance) {
+      try {
+        setShares(await finance.links());
+      } catch {
+        toast.error("Could not load link history");
+      }
+      return;
+    }
     const { data } = await supabase
       .from("passport_shares")
       .select("id,token,title,expires_at,revoked,views")
@@ -127,6 +160,10 @@ export function PassportModal({ open, onClose, mode, section, item, owner }: Pro
 
   const pickType = (t: string) => {
     setReportType(t);
+    if (finance) {
+      if (t !== "Custom Report") selectSections(finance.presets[t]!);
+      return;
+    }
     if (t !== "Custom Report") setInclude(REPORT_TYPES[t]!);
   };
   const toggle = (s: SectionSlug) => {
@@ -137,6 +174,19 @@ export function PassportModal({ open, onClose, mode, section, item, owner }: Pro
   const generate = async () => {
     setStage("working");
     try {
+      if (finance) {
+        const result = await finance.generate(selectedSections, sensitive, days);
+        if (mode === "download") {
+          setHtml(result.html);
+        } else {
+          setExpiry(new Date(result.expires));
+          setCustomBody(null);
+          setLink(shareUrl(window.location.origin, result.token, entity));
+          void loadShares();
+        }
+        setStage("done");
+        return;
+      }
       const records: Record<string, Item[]> = {};
       const selected = include.filter(
         (s) => (s !== "subscriptions" || spendOn) && (s !== "insurance" || privacy.insurance),
@@ -201,10 +251,22 @@ export function PassportModal({ open, onClose, mode, section, item, owner }: Pro
     }
   };
   const download = () => {
-    exportPassport(format, html, item.id);
+    if (finance) finance.download(format, html);
+    else exportPassport(format, html, item.id);
     toast.success("Passport ready", { description: `Your ${fmtLabel} ${kind} has been prepared.` });
   };
   const revoke = async (id: string) => {
+    if (finance) {
+      try {
+        setShares(await finance.links(id));
+        setStage("form");
+        setLink("");
+        toast.success("Link revoked");
+      } catch {
+        toast.error("Could not revoke link");
+      }
+      return;
+    }
     const { error } = await supabase.from("passport_shares").update({ revoked: true }).eq("id", id);
     if (error) toast.error("Couldn't revoke link");
     else {
@@ -244,7 +306,7 @@ export function PassportModal({ open, onClose, mode, section, item, owner }: Pro
   return (
     <Dialog open={open} onOpenChange={(o) => !o && onClose()}>
       <DialogContent className="max-h-[92vh] max-w-2xl overflow-y-auto rounded-3xl p-0">
-        <div className="p-6 sm:p-8">
+        <div className="min-w-0 [overflow-wrap:anywhere] p-6 sm:p-8">
           <span className="rounded-full bg-primary/10 px-3 py-1 text-[11px] font-semibold tracking-widest text-primary">
             MATRIXKEEP DIGITAL PASSPORT
           </span>
@@ -252,12 +314,16 @@ export function PassportModal({ open, onClose, mode, section, item, owner }: Pro
             <>
               <DialogTitle className="mt-4 font-display text-3xl">
                 {mode === "download"
-                  ? `Take your ${whole ? "home's" : "record's"} Digital Passport with you`
+                  ? finance
+                    ? `Take your ${kind} with you`
+                    : `Take your ${whole ? "home's" : "record's"} Digital Passport with you`
                   : "Share a secure passport link"}
               </DialogTitle>
               <DialogDescription className="mt-2">
                 {mode === "download"
-                  ? "Create a professional record of your property, assets, warranties, documents and important history — ready to keep, print or share."
+                  ? finance
+                    ? "Choose which recorded payments, obligations and estimates to include. To save a PDF, choose Save as PDF in the print window."
+                    : "Create a professional record of your property, assets, warranties, documents and important history — ready to keep, print or share."
                   : "Anyone with the link can view a read-only copy until it expires or you revoke it. They can't see anything else in your account."}
               </DialogDescription>
 
@@ -268,6 +334,7 @@ export function PassportModal({ open, onClose, mode, section, item, owner }: Pro
                     {FORMATS.map(([f, name, desc, Icon]) => (
                       <button
                         key={f}
+                        aria-pressed={format === f}
                         onClick={() => setFormat(f)}
                         className={`relative rounded-2xl border p-4 text-left transition ${format === f ? "border-primary bg-primary/5 ring-2 ring-primary/30" : "hover:border-primary/40"}`}
                       >
@@ -286,10 +353,11 @@ export function PassportModal({ open, onClose, mode, section, item, owner }: Pro
               ) : (
                 <>
                   <h3 className="mt-6 font-semibold">Link expires after</h3>
-                  <div className="mt-3 flex gap-2">
+                  <div className="mt-3 flex flex-wrap gap-2">
                     {EXPIRY.map(([l, d]) => (
                       <button
                         key={d}
+                        aria-pressed={days === d}
                         onClick={() => setDays(d)}
                         className={`rounded-full border px-4 py-2 text-sm ${days === d ? "border-primary bg-primary/10 text-primary" : ""}`}
                       >
@@ -302,31 +370,45 @@ export function PassportModal({ open, onClose, mode, section, item, owner }: Pro
 
               <h3 className="mt-6 font-semibold">What would you like to create?</h3>
               <select
+                aria-label="Report type"
                 value={reportType}
                 onChange={(e) => pickType(e.target.value)}
                 className="mt-2 w-full rounded-xl border bg-background px-3 py-2 text-sm"
               >
-                {Object.keys(REPORT_TYPES).map((t) => (
+                {Object.keys(finance?.presets ?? REPORT_TYPES).map((t) => (
                   <option key={t}>{t}</option>
                 ))}
               </select>
 
               <details className="mt-4 rounded-2xl border p-4" open>
                 <summary className="cursor-pointer font-semibold">What's included?</summary>
-                <div className="mt-3 grid grid-cols-2 gap-2">
-                  {PASSPORT_SECTIONS.filter(([s]) => s !== "subscriptions" || spendOn).map(
-                    ([s, l]) => (
-                      <div key={s}>
-                        {chk(
-                          include.includes(s),
-                          s === "subscriptions" && section === "locations"
-                            ? "Subscriptions & SaaS"
-                            : l,
-                          () => toggle(s),
-                        )}
-                      </div>
-                    ),
-                  )}
+                <div
+                  className={
+                    finance ? "mt-3 grid gap-2 sm:grid-cols-2" : "mt-3 grid grid-cols-2 gap-2"
+                  }
+                >
+                  {finance
+                    ? finance.all.map((x) => (
+                        <div key={x}>
+                          {chk(selectedSections.includes(x), x, () => {
+                            setReportType("Custom Report");
+                            selectSections(flip(selectedSections, x));
+                          })}
+                        </div>
+                      ))
+                    : PASSPORT_SECTIONS.filter(([s]) => s !== "subscriptions" || spendOn).map(
+                        ([s, l]) => (
+                          <div key={s}>
+                            {chk(
+                              include.includes(s),
+                              s === "subscriptions" && section === "locations"
+                                ? "Subscriptions & SaaS"
+                                : l,
+                              () => toggle(s),
+                            )}
+                          </div>
+                        ),
+                      )}
                 </div>
               </details>
               <details className="mt-3 rounded-2xl border p-4">
@@ -334,17 +416,33 @@ export function PassportModal({ open, onClose, mode, section, item, owner }: Pro
                   Privacy & sensitive information
                 </summary>
                 <div className="mt-3 grid gap-2">
-                  {chk(privacy.prices, "Include purchase prices", () =>
-                    setPrivacy((p) => ({ ...p, prices: !p.prices })),
-                  )}
-                  {chk(privacy.values, "Include estimated asset values", () =>
-                    setPrivacy((p) => ({ ...p, values: !p.values })),
-                  )}
-                  {chk(privacy.insurance, "Include insurance information", () =>
-                    setPrivacy((p) => ({ ...p, insurance: !p.insurance })),
-                  )}
-                  {chk(privacy.contacts, "Include personal contact details", () =>
-                    setPrivacy((p) => ({ ...p, contacts: !p.contacts })),
+                  {finance ? (
+                    <>
+                      {finance.privacy.map((x) => (
+                        <div key={x}>
+                          {chk(sensitive.includes(x), x, () => setSensitive(flip(sensitive, x)))}
+                        </div>
+                      ))}
+                      <p className="text-xs text-muted-foreground">
+                        Record names, dates and amounts may appear. Original attachments, contact
+                        fields, notes and credentials are excluded.
+                      </p>
+                    </>
+                  ) : (
+                    <>
+                      {chk(privacy.prices, "Include purchase prices", () =>
+                        setPrivacy((p) => ({ ...p, prices: !p.prices })),
+                      )}
+                      {chk(privacy.values, "Include estimated asset values", () =>
+                        setPrivacy((p) => ({ ...p, values: !p.values })),
+                      )}
+                      {chk(privacy.insurance, "Include insurance information", () =>
+                        setPrivacy((p) => ({ ...p, insurance: !p.insurance })),
+                      )}
+                      {chk(privacy.contacts, "Include personal contact details", () =>
+                        setPrivacy((p) => ({ ...p, contacts: !p.contacts })),
+                      )}
+                    </>
                   )}
                   <p className="text-xs text-muted-foreground">
                     Only include information you're comfortable{" "}
@@ -369,16 +467,18 @@ export function PassportModal({ open, onClose, mode, section, item, owner }: Pro
                 <div>
                   <p className="text-xs text-muted-foreground">Included</p>
                   <p className="font-medium">
-                    {include.filter(
-                      (s) =>
-                        (s !== "subscriptions" || spendOn) &&
-                        (s !== "insurance" || privacy.insurance),
-                    ).length + 1}{" "}
+                    {finance
+                      ? selectedSections.length
+                      : include.filter(
+                          (s) =>
+                            (s !== "subscriptions" || spendOn) &&
+                            (s !== "insurance" || privacy.insurance),
+                        ).length + 1}{" "}
                     sections
                   </p>
                 </div>
               </div>
-              <div className="mt-6 flex justify-end gap-2">
+              <div className="mt-6 flex flex-wrap justify-end gap-2">
                 <button
                   onClick={onClose}
                   className="rounded-full border px-5 py-2.5 text-sm font-semibold"
@@ -394,6 +494,10 @@ export function PassportModal({ open, onClose, mode, section, item, owner }: Pro
                   </a>
                 ) : (
                   <button
+                    disabled={
+                      !!finance &&
+                      (!selectedSections.length || (mode === "share" && shareAllowed !== true))
+                    }
                     onClick={generate}
                     className="rounded-full bg-aurora px-6 py-2.5 text-sm font-semibold text-primary-foreground"
                   >
@@ -579,6 +683,9 @@ export function PassportModal({ open, onClose, mode, section, item, owner }: Pro
                       className="flex items-center justify-between gap-2 rounded-xl border px-3 py-2"
                     >
                       <span>
+                        {finance &&
+                          s.created_at &&
+                          `Created ${new Date(s.created_at).toLocaleDateString("en-GB")} · `}{" "}
                         {live
                           ? `Expires ${new Date(s.expires_at).toLocaleDateString("en-GB")}`
                           : s.revoked
