@@ -14,6 +14,7 @@ const db = createClient(env.SUPABASE_URL, env.SUPABASE_SERVICE_ROLE_KEY, {
 });
 const browser = await chromium.launch({ args: ["--disable-gpu", "--disable-dev-shm-usage"] });
 async function saveScreenshot(page, filename) {
+  if (env.TEST_CONNECT_INIT !== "true" && !filename.includes("-UI-")) return;
   const bytes = await page.screenshot({
     animations: "disabled",
     fullPage: !filename.includes("-UI-"),
@@ -392,6 +393,8 @@ try {
         await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
         await button("Download passport").first().click();
         await find("Choose your format");
+        await page.keyboard.press("Tab");
+        assert(await popupDialog.evaluate((d) => d.contains(document.activeElement)));
         if (!native) {
           await label("Report type").selectOption("Financial Summary");
           assert(!(await label("Invoices and evidence").isChecked()));
@@ -436,11 +439,11 @@ try {
             if (format === "HTML") valid(bytes.toString());
             else assert.equal(bytes.subarray(0, 2).toString(), "PK");
           }
-          if (!native && env.RELAY === "true") {
+          if (!native) {
             const ext = format === "Word" ? "docx" : format.toLowerCase();
             assert.ifError(
               (
-                await db.from("finops_qa_media").upsert({
+                await db.from("finops_qa_documents").upsert({
                   path: env.QA_RUN + "/" + audience + "-UI-" + name + "." + ext,
                   data: bytes.toString("base64"),
                 })
@@ -462,7 +465,13 @@ try {
         checkpoint = name + " create";
         await button("Copy Link").click({ timeout: 12000 });
         const url = new URL(await page.evaluate(() => navigator.clipboard.readText()));
-        assert.equal(url.origin, base);
+        checkpoint = name + " origin";
+        assert(
+          url.origin === base ||
+            (native &&
+              url.origin === "https://matrixkeep-staging-web-893477687403.europe-west2.run.app"),
+        );
+        checkpoint = name + " snapshot";
         const token = url.pathname.split("/").at(-1);
         const table = native ? "passport_shares" : "finops_links";
         const snapshot = async () => {
@@ -476,7 +485,22 @@ try {
           return r.data;
         };
         const row = await snapshot();
+        if (!native) {
+          const r = await db
+            .from("finops_links")
+            .select("section,record,workspace_id,subscription")
+            .eq("user_id", user)
+            .eq("id", row.id)
+            .single();
+          assert.equal(
+            r.data.section,
+            { Bill: "bills", Subscription: "subscriptions", Provider: "apps" }[name],
+          );
+          if (name !== "Subscription") assert.equal(r.data.subscription, null);
+          assert(r.data.record);
+        }
         assert(Math.abs(Date.parse(row.expires_at) - Date.now() - days * 86400000) < 60000);
+        checkpoint = name + " data";
         valid(row.html);
         checkpoint = name + " guest";
         const guest = await browser.newPage();

@@ -195,6 +195,13 @@ const target = scope.extend({
   id: z.string().max(600),
 });
 async function resolveTarget(db: SupabaseClient, u: string, d: z.infer<typeof target>) {
+  const { spendDb } = await import("./spend.server");
+  const permission = await spendDb.rpc("workspace_allowance_account", {
+    _actor: u,
+    _owner: d.owner ?? u,
+    _workspace: d.w,
+  });
+  if (permission.data !== u) throw Error("Only the current record owner may export or share");
   const b = await read(db, u, d);
   if (!b.exportable || (d.section === "apps" && !b.insights)) throw Error("Export unavailable");
   const p = project(
@@ -268,7 +275,23 @@ export const spendLinks = createServerFn({ method: "POST" })
       const result = await (d.w ? q.eq("workspace_id", d.w) : q.is("workspace_id", null))
         .select("id")
         .single();
-      if (!result.data) throw Error("Link unavailable");
+      if (!result.data) {
+        if (d.section !== "subscriptions") throw Error("Link unavailable");
+        const old = c.supabase
+          .from("passport_shares")
+          .update({ revoked: true })
+          .eq("user_id", c.userId)
+          .eq("item_id", d.id)
+          .eq("id", d.revoke);
+        if (
+          !(
+            await (d.w ? old.eq("workspace_id", d.w) : old.is("workspace_id", null))
+              .select("id")
+              .single()
+          ).data
+        )
+          throw Error("Link unavailable");
+      }
     }
     const q = spendDb
       .from("finops_links")
@@ -277,7 +300,7 @@ export const spendLinks = createServerFn({ method: "POST" })
       .order("created_at", { ascending: false });
     const r = await (d.w ? q.eq("workspace_id", d.w) : q.is("workspace_id", null));
     if (!r.data) throw Error("History unavailable");
-    return r.data as {
+    const links = r.data as {
       id: string;
       title: string;
       token: string;
@@ -286,6 +309,20 @@ export const spendLinks = createServerFn({ method: "POST" })
       revoked: boolean;
       views: number;
     }[];
+    // Old snapshots used subscriptions for permission, even for other records.
+    // Keep revocation on the old permission anchor without returning content or tokens.
+    if (d.section === "subscriptions") {
+      const prev = c.supabase
+        .from("passport_shares")
+        .select("id,created_at,expires_at,revoked,views")
+        .eq("user_id", c.userId)
+        .eq("item_id", d.id)
+        .order("created_at", { ascending: false });
+      const old = await (d.w ? prev.eq("workspace_id", d.w) : prev.is("workspace_id", null));
+      if (!old.data) throw Error("History unavailable");
+      for (const link of old.data) links.push({ ...link, token: "", title: "Legacy permission" });
+    }
+    return links;
   });
 
 export const billState = createServerFn({ method: "POST" })

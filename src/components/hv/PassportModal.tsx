@@ -113,6 +113,10 @@ export function PassportModal({ open, onClose, mode, section, item, owner, finan
   const [link, setLink] = useState("");
   const [shares, setShares] = useState<Share[]>([]);
   const entity = ENTITY_BY_SECTION[section] ?? "other";
+  const urlFor = (token: string) =>
+    finance
+      ? window.location.origin + "/p/" + encodeURIComponent(token) + "?k=evidence"
+      : shareUrl(window.location.origin, token, entity);
   const [showName, setShowName] = useState(!finance && entity !== "property");
   const [customBody, setCustomBody] = useState<string | null>(null);
   const [expiry, setExpiry] = useState<Date | null>(null);
@@ -181,7 +185,7 @@ export function PassportModal({ open, onClose, mode, section, item, owner, finan
         } else {
           setExpiry(new Date(result.expires));
           setCustomBody(null);
-          setLink(shareUrl(window.location.origin, result.token, entity));
+          setLink(urlFor(result.token));
           void loadShares();
         }
         setStage("done");
@@ -686,6 +690,7 @@ export function PassportModal({ open, onClose, mode, section, item, owner, finan
                         {finance &&
                           s.created_at &&
                           `Created ${new Date(s.created_at).toLocaleDateString("en-GB")} · `}{" "}
+                        {!s.token && "Legacy permission · "}{" "}
                         {live
                           ? `Expires ${new Date(s.expires_at).toLocaleDateString("en-GB")}`
                           : s.revoked
@@ -695,12 +700,11 @@ export function PassportModal({ open, onClose, mode, section, item, owner, finan
                       </span>
                       {live && (
                         <span className="flex gap-2">
-                          <button
-                            onClick={() => copy(shareUrl(window.location.origin, s.token, entity))}
-                            className="text-primary"
-                          >
-                            Copy
-                          </button>
+                          {s.token && (
+                            <button onClick={() => copy(urlFor(s.token))} className="text-primary">
+                              Copy
+                            </button>
+                          )}
                           <button onClick={() => revoke(s.id)} className="text-destructive">
                             Revoke
                           </button>
