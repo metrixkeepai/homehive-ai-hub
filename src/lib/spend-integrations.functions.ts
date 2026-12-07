@@ -143,7 +143,9 @@ export const hub = createServerFn({ method: "GET" })
       .select("account_type")
       .eq("id", context.userId)
       .single();
-    const expanded = await (await import("./finops.server")).flag(context.userId, "catalogue");
+    const expanded = await (
+      await import("./finops.server")
+    ).flag(context.userId, "catalogue", data.workspaceId, account);
     let inventory = spendDb
       .from("finops_catalogue")
       .select("key")
@@ -420,7 +422,11 @@ export const getProvider = createServerFn({ method: "GET" })
       .eq("key", data.provider);
     if (!conn.data) {
       p = p.eq("visible", true).eq("absent", false);
-      if (!(await (await import("./finops.server")).flag(context.userId, "catalogue")))
+      if (
+        !(await (
+          await import("./finops.server")
+        ).flag(context.userId, "catalogue", data.workspaceId, account))
+      )
         p = p.eq("expanded", false);
     }
     const r = await p.single();
@@ -446,6 +452,11 @@ export const getProvider = createServerFn({ method: "GET" })
     candidates = data.workspaceId
       ? candidates.eq("workspace_id", data.workspaceId)
       : candidates.is("workspace_id", null);
+    // Legacy event rows have no account ID for a shared primary workspace.
+    if (account !== context.userId && !data.workspaceId) {
+      events = events.limit(0);
+      candidates = candidates.limit(0);
+    }
     const [history, evidence] = await Promise.all([events, candidates]);
     if (history.error || evidence.error) throw Error("Provider history unavailable.");
     const passports = [

@@ -1,22 +1,22 @@
 import { randomUUID } from "node:crypto";
-import { spendDb as db, spendAccess } from "./spend.server";
+import { spendDb as db, spendAccess, spendRollout } from "./spend.server";
 import { nango, stagingNango, verifyConfig } from "./spend-nango.server";
 import { stores, operation, sector, type Row } from "./finops";
 import { objectRead, retrieve, validate, focus } from "./finops-read";
 
-export async function flag(u: string, k: string) {
+export async function flag(u: string, k: string, w: string | null = null, owner = u) {
   if (!stagingNango()) return false;
   const [qa, f] = await Promise.all([
-    db.from("spend_qa_users").select("user_id").eq("user_id", u).maybeSingle(),
+    spendRollout(u, w, owner),
     db.rpc("feature_enabled", { _user: u, _key: "finops_" + k }),
   ]);
-  return !!qa.data && f.data === true;
+  return qa && f.data === true;
 }
 export async function access(u: string, w: string | null, p: string | null) {
   const plan = await spendAccess(u, w);
-  if (!(await flag(u, "ledger"))) throw Error("Connector finance is off.");
+  if (!(await flag(u, "ledger", w))) throw Error("Connector finance is off.");
   const [cloud, ai, expanded, monitor] = await Promise.all(
-    ["cloud", "ai", "catalogue", "monitor"].map((k) => flag(u, k)),
+    ["cloud", "ai", "catalogue", "monitor"].map((k) => flag(u, k, w)),
   );
   const allowed = (key: string) =>
     sector(key) === "cloud" ? cloud : sector(key) === "ai" ? ai : true;

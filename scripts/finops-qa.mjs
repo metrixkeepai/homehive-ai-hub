@@ -245,7 +245,23 @@ try {
             await page.getByText(name, { exact: true }).locator("..").locator("strong").innerText(),
           );
         const available = await counter("Available connectors");
-        assert(available > 0);
+        const catalogue = await db
+          .from("finops_catalogue")
+          .select("key")
+          .eq("visible", true)
+          .eq("absent", false)
+          .contains("capabilities", ["AUTH"])
+          .neq("tier", "Coming soon")
+          .not("config_key", "is", null);
+        assert.ifError(catalogue.error);
+        const ready = new Set(
+          catalogue.data.map((v) => (v.key === "github-pat" ? "github" : v.key)),
+        ).size;
+        assert(available >= ready && available <= ready + 6);
+        await verify(
+          audience + " eligible connectors " + available + " including " + ready + " Nango",
+          async () => {},
+        );
         assert.equal(await counter("Connected apps"), 0);
         await page.getByPlaceholder("Search integrations").fill("");
         await page.waitForTimeout(950);
@@ -870,6 +886,136 @@ try {
           await testPassport(section, title, 1, true);
         });
       }
+      if (audience === "business")
+        await independently(
+          "Assigned member, restricted member and admin workspace navigation",
+          async () => {
+            const context = await browser.newContext({ viewport: { width: 1440, height: 1000 } });
+            const memberPage = await context.newPage(),
+              email = "metrixkeepai+parity-" + randomUUID() + "@gmail.com",
+              pass = randomUUID() + randomUUID();
+            const actor = (
+              await db.auth.admin.createUser({ email, password: pass, email_confirm: true })
+            ).data.user;
+            assert(actor);
+            const spaces = [];
+            try {
+              for (const name of ["QA organisation A", "QA organisation B"]) {
+                const r = await db
+                  .from("workspaces")
+                  .insert({ owner_id: user, name, type: "business" })
+                  .select("id")
+                  .single();
+                assert.ifError(r.error);
+                spaces.push(r.data.id);
+              }
+              const baseRecord = await db
+                .from("home_items")
+                .select("fields,title")
+                .eq("user_id", user)
+                .eq("section", "subscriptions")
+                .limit(1)
+                .single();
+              assert.ifError(baseRecord.error);
+              for (const w of spaces) {
+                assert.ifError(
+                  (
+                    await db.from("home_items").insert({
+                      ...baseRecord.data,
+                      user_id: user,
+                      workspace_id: w,
+                      section: "subscriptions",
+                    })
+                  ).error,
+                );
+              }
+              for (const [i, w] of spaces.entries()) {
+                const grant = await db.from("workspace_members").insert({
+                  owner_id: user,
+                  workspace_id: w,
+                  user_id: actor.id,
+                  email,
+                  display_name: "QA team member",
+                  role: i ? "admin" : "member",
+                  state: "active",
+                });
+                assert.ifError(grant.error);
+              }
+              await memberPage.goto(base + "/auth");
+              await memberPage.locator("form[data-interactive=true]").waitFor();
+              await memberPage.locator("input[type=email]").fill(email);
+              await memberPage.locator("input[type=password]").fill(pass);
+              await memberPage.locator("form button[type=submit]").click();
+              await memberPage.waitForURL(/\/app(?:\/|$)/);
+              async function switchTo(from, to) {
+                await memberPage.getByRole("button", { name: from, exact: true }).first().click();
+                await memberPage
+                  .getByRole("menuitem", { name: new RegExp(to) })
+                  .first()
+                  .click();
+              }
+              for (const [i, name] of ["QA organisation A", "QA organisation B"].entries()) {
+                checkpoint = "workspace " + i;
+                await switchTo(i ? "QA organisation A" : "Personal", name);
+                const nav = memberPage
+                  .getByRole("navigation", { name: "Business navigation" })
+                  .first();
+                await nav.locator('a[href="/app/subscriptions"]').click();
+                await memberPage.locator("#records a").first().waitFor();
+                await memberPage.reload();
+                await memberPage.locator("#records a").first().click();
+                await memberPage
+                  .getByRole("button", { name: "Overview", exact: true })
+                  .first()
+                  .waitFor();
+                assert.equal(
+                  await memberPage
+                    .getByRole("button", { name: "Share passport", exact: true })
+                    .count(),
+                  0,
+                );
+                await nav.locator('a[href="/app/integrations"]').click();
+                await memberPage.getByPlaceholder("Search integrations").fill("Linear");
+                await memberPage.locator('a[href$="/app-linear"]').waitFor();
+                await saveScreenshot(
+                  memberPage,
+                  "business-UI-" + (i ? "Admin" : "Member") + "-hub-1440",
+                );
+              }
+              checkpoint = "removed member";
+              assert.ifError(
+                (
+                  await db
+                    .from("workspace_members")
+                    .update({ state: "removed" })
+                    .eq("owner_id", user)
+                    .eq("user_id", actor.id)
+                ).error,
+              );
+              await memberPage.reload();
+              await memberPage
+                .getByRole("navigation", { name: "Individual navigation" })
+                .first()
+                .waitFor();
+              assert.equal(
+                await memberPage.getByRole("navigation").locator('a[href="/app/bills"]').count(),
+                0,
+              );
+            } finally {
+              await context.close();
+              await db
+                .from("workspace_members")
+                .delete()
+                .eq("owner_id", user)
+                .eq("user_id", actor.id);
+              for (const w of spaces) {
+                await db.from("home_items").delete().eq("user_id", user).eq("workspace_id", w);
+                await db.from("workspaces").delete().eq("owner_id", user).eq("id", w);
+              }
+              assert.ifError((await db.auth.admin.deleteUser(actor.id)).error);
+            }
+          },
+        );
     } finally {
       await page.close();
       assert.equal((await db.auth.admin.getUserById(user)).data.user?.email, qaEmail);

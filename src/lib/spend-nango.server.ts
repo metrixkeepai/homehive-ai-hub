@@ -94,7 +94,8 @@ export async function startConsent(user: string, ws: string | null, key: string,
     !permission.data ||
     permission.data.absent ||
     (key.endsWith("-admin") && ["openai-admin", "anthropic-admin"].includes(key)) ||
-    (permission.data.expanded && !(await (await import("./finops.server")).flag(user, "catalogue")))
+    (permission.data.expanded &&
+      !(await (await import("./finops.server")).flag(user, "catalogue", ws, account)))
   )
     throw Error("Provider unavailable");
 

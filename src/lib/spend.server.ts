@@ -1,4 +1,3 @@
-import { flagOn } from "./features";
 import { supabaseAdmin } from "@/integrations/supabase/client.server";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { discover } from "./spend";
@@ -13,22 +12,9 @@ export async function spendRollout(user: string, ws: string | null = null, owner
     });
     if (access.data !== owner) return false;
   }
-  if (ws) {
-    const [{ data: workspace }, { data: rule }] = await Promise.all([
-      spendDb.from("workspaces").select("type").eq("owner_id", owner).eq("id", ws).maybeSingle(),
-      spendDb
-        .from("feature_flags")
-        .select("enabled,audiences,rollout")
-        .eq("key", "subscription_intelligence")
-        .maybeSingle(),
-    ]);
-    if (workspace?.type === "business" && rule && flagOn(rule, "business", owner)) return true;
-  }
-  const [flag, qa] = await Promise.all([
-    spendDb.rpc("feature_enabled", { _user: owner, _key: "subscription_intelligence" }),
-    spendDb.from("spend_qa_users").select("user_id").eq("user_id", owner).maybeSingle(),
-  ]);
-  return flag.data === true || !!qa.data;
+  return (
+    (await spendDb.rpc("finops_workspace_rollout", { account: owner, workspace: ws })).data === true
+  );
 }
 export async function spendAccess(
   user: string,

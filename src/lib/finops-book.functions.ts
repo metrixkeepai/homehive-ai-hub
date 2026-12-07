@@ -15,7 +15,7 @@ async function read(db: SupabaseClient, u: string, d: z.infer<typeof scope>) {
   const plan = await spendAccess(u, w, "subscriptions", owner);
   const server = await import("./finops.server");
   const external =
-    privateAccess && (await server.flag(u, "ledger"))
+    privateAccess && (await server.flag(u, "ledger", w))
       ? (await server.snapshot(u, w, null)).rows
       : [];
   const subs: { id: string; value: Commitment }[] = [],
