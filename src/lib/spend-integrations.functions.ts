@@ -83,13 +83,13 @@ async function list(
   if (r.error) throw Error("Catalogue unavailable.");
   return { providers: (r.data ?? []) as Provider[], total: r.count ?? 0 };
 }
-async function connectionRoom(
+async function connectionAllowance(
   user: string,
   quota: { on: boolean; limit: number | null } | undefined,
 ) {
-  if (!quota?.on) return false;
   const used = await usedConnections(user);
-  return quota.limit === null || used < quota.limit;
+  const limit = quota?.on ? quota.limit : 0;
+  return { canAdd: limit === null || used < limit, appUsage: used, appLimit: limit };
 }
 async function usedConnections(user: string) {
   const { spendDb } = await import("./spend.server");
@@ -138,11 +138,15 @@ export const hub = createServerFn({ method: "GET" })
     const connections = await q;
     if (connections.error) throw Error("Connections unavailable.");
     const active = (connections.data ?? []).filter((c) => c.status !== "pending");
-    const profile = await spendDb
-      .from("profiles")
-      .select("account_type")
-      .eq("id", context.userId)
-      .single();
+    const workspace = data.workspaceId
+      ? await spendDb
+          .from("workspaces")
+          .select("type")
+          .eq("id", data.workspaceId)
+          .eq("owner_id", account)
+          .single()
+      : await spendDb.from("profiles").select("type:account_type").eq("id", account).single();
+    if (workspace.error) throw Error("Workspace unavailable.");
     const expanded = await (
       await import("./finops.server")
     ).flag(context.userId, "catalogue", data.workspaceId, account);
@@ -172,7 +176,7 @@ export const hub = createServerFn({ method: "GET" })
         data,
         false,
         data.evidenceOnly ? undefined : [...shown.values()],
-        profile.data?.account_type === "business",
+        workspace.data.type === "business",
         expanded,
       ),
       spendDb
@@ -183,7 +187,7 @@ export const hub = createServerFn({ method: "GET" })
     ]);
     if (facets.error) throw Error("Categories unavailable");
     return {
-      canAdd: await connectionRoom(account, entitlements.connected_apps),
+      ...(await connectionAllowance(account, entitlements.connected_apps)),
       ...catalog,
       categories: (facets.data ?? []).map((v) => String(v.category)),
       available: ready.size,
@@ -504,7 +508,7 @@ export const getProvider = createServerFn({ method: "GET" })
       }
     }
     return {
-      canAdd: await connectionRoom(account, entitlements.connected_apps),
+      ...(await connectionAllowance(account, entitlements.connected_apps)),
       provider: r.data as Provider,
       connection: conn.data,
       related,

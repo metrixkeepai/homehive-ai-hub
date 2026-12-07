@@ -410,7 +410,14 @@ export function ProviderDetail({ provider }: { provider: string }) {
         </div>
         <div className="mt-4 flex flex-wrap gap-2">
           {!c && canConnect && !q.data?.canAdd && (
-            <p>Your connected-app allowance is full or unavailable on this plan.</p>
+            <p>
+              {q.data && q.data.appLimit !== null
+                ? `Connected apps used: ${q.data.appUsage} of ${q.data.appLimit}. `
+                : ""}
+              {q.data?.appLimit === 0
+                ? "Your plan does not include new connections. Check your workspace plan."
+                : "Manage an existing connection to free a slot, or review your workspace plan."}
+            </p>
           )}
           {!c && !canConnect && (
             <p>
