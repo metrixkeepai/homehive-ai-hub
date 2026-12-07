@@ -945,7 +945,11 @@ try {
               await memberPage.locator("form[data-interactive=true]").waitFor();
               await memberPage.locator("input[type=email]").fill(email);
               await memberPage.locator("input[type=password]").fill(pass);
-              await memberPage.locator("form button[type=submit]").click();
+              checkpoint = "member sign in";
+              await memberPage
+                .locator("form")
+                .getByRole("button", { name: "Sign in", exact: true })
+                .click();
               await memberPage.waitForURL(/\/app(?:\/|$)/);
               async function switchTo(from, to) {
                 await memberPage.getByRole("button", { name: from, exact: true }).first().click();
@@ -960,9 +964,12 @@ try {
                 const nav = memberPage
                   .getByRole("navigation", { name: "Business navigation" })
                   .first();
+                checkpoint = "workspace " + i + " sidebar";
                 await nav.locator('a[href="/app/subscriptions"]').click();
+                checkpoint = "workspace " + i + " subscription listing";
                 await memberPage.locator("#records a").first().waitFor();
                 await memberPage.reload();
+                checkpoint = "workspace " + i + " open financial record";
                 await memberPage.locator("#records a").first().click();
                 await memberPage
                   .getByRole("button", { name: "Overview", exact: true })
@@ -974,14 +981,44 @@ try {
                     .count(),
                   0,
                 );
+                checkpoint = "workspace " + i + " hub navigation";
                 await nav.locator('a[href="/app/integrations"]').click();
+                checkpoint = "workspace " + i + " search hub";
                 await memberPage.getByPlaceholder("Search integrations").fill("Linear");
+                checkpoint = "workspace " + i + " provider card";
                 await memberPage.locator('a[href$="/app-linear"]').waitFor();
                 await saveScreenshot(
                   memberPage,
                   "business-UI-" + (i ? "Admin" : "Member") + "-hub-1440",
                 );
               }
+              checkpoint = "active member with restricted assignment";
+              const location = await db
+                .from("home_items")
+                .insert({
+                  user_id: user,
+                  workspace_id: spaces[1],
+                  section: "locations",
+                  title: "QA assigned site",
+                })
+                .select("id")
+                .single();
+              assert.ifError(location.error);
+              assert.ifError(
+                (
+                  await db
+                    .from("workspace_members")
+                    .update({ role: "member", assignment_id: location.data.id })
+                    .eq("owner_id", user)
+                    .eq("workspace_id", spaces[1])
+                    .eq("user_id", actor.id)
+                ).error,
+              );
+              await memberPage.goto(base + "/app/subscriptions");
+              await memberPage.getByPlaceholder("Search subscriptions").waitFor();
+              await memberPage.getByText("No matching subscriptions.", { exact: true }).waitFor();
+              assert.equal(await memberPage.locator("#records a").count(), 0);
+              await saveScreenshot(memberPage, "business-UI-Member-restricted-1440");
               checkpoint = "removed member";
               assert.ifError(
                 (
