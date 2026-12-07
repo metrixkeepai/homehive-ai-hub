@@ -145,7 +145,11 @@ export function SpendHub({
   return (
     <main className="mx-auto max-w-6xl space-y-5 px-4 py-8">
       <h1 className="font-display text-4xl">Integrations</h1>
-      <p className="text-muted-foreground">Connect MatrixKeep to the services you already use.</p>
+      <p className="text-muted-foreground">
+        {current.type === "business"
+          ? "Connect MatrixKeep to the applications and services your business already uses."
+          : "Connect MatrixKeep to the services you already use."}
+      </p>
       <div className="grid grid-cols-2 gap-3">
         {[
           [

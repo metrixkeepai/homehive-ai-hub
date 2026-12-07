@@ -1,3 +1,4 @@
+import { useStore } from "./store";
 import { useQuery } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { Link } from "@tanstack/react-router";
@@ -7,8 +8,13 @@ import { myFeatures } from "@/lib/features.functions";
 
 /** Only an explicit enabled feature switch grants access. */
 export function useFeature(key: string) {
+  const { current, email } = useStore();
   const fn = useServerFn(myFeatures);
-  const { data } = useQuery({ queryKey: ["my-features"], queryFn: () => fn(), staleTime: 60_000 });
+  const { data } = useQuery({
+    queryKey: ["my-features", email, current.id, current.ownerId],
+    queryFn: () => fn({ data: { workspace: current.id, owner: current.ownerId } }),
+    staleTime: 60_000,
+  });
   return data?.[key] ?? false;
 }
 

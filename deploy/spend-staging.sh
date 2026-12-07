@@ -34,7 +34,7 @@ if [[ "$action" == *"[preview]"* ]]; then
  git fetch --no-tags --depth=1 origin 9060d7c16fc9638281371453ca735f7e35b4f214
  git diff --name-only 9060d7c16fc9638281371453ca735f7e35b4f214 HEAD > /tmp/finops-files
  cat /tmp/finops-files
- if grep -Ev '^(scripts/nango/staging-wave[.]json|bun[.]lock|[.]dockerignore|[.]github/workflows/(verify|spend-staging)[.]yml|deploy/(finops[a-z.-]*[.]sql|spend-staging[.]sh)|scripts/(nango/(finops-catalogue|readiness)|finops-qa)[.]mjs|src/components/hv/(PassportModal|Finops|SpendViews|SpendHub)[.]tsx|src/components/hv/navigation([.]test)?[.]ts|src/lib/(finops[a-z.-]*|spend-integrations[.]functions|spend-nango[.]server|spend[.]server)[.]ts|src/routes/api/internal/spend-events[.]ts)$' /tmp/finops-files;then exit 1;fi
+ if grep -Ev '^(scripts/nango/staging-wave[.]json|bun[.]lock|[.]dockerignore|[.]github/workflows/(verify|spend-staging)[.]yml|deploy/(finops[a-z.-]*[.]sql|spend-staging[.]sh)|scripts/(nango/(finops-catalogue|readiness)|finops-qa)[.]mjs|src/components/hv/(Feature|PassportModal|Finops|SpendViews|SpendHub)[.]tsx|src/components/hv/navigation([.]test)?[.]ts|src/lib/(features[.]functions|finops[a-z.-]*|spend-integrations[.]functions|spend-nango[.]server|spend[.]server)[.]ts|src/routes/api/internal/spend-events[.]ts)$' /tmp/finops-files;then exit 1;fi
  bash scripts/nango/cache-logos.sh
  tag="$repo/web:finops-$head_sha"
  docker build --target runtime --label "org.opencontainers.image.revision=$head_sha" -t "$tag" .

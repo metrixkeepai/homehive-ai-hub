@@ -1,12 +1,32 @@
+import { flagOn } from "./features";
 import { supabaseAdmin } from "@/integrations/supabase/client.server";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { discover } from "./spend";
 export const spendDb: SupabaseClient = supabaseAdmin;
-export async function spendRollout(user: string) {
+export async function spendRollout(user: string, ws: string | null = null, owner = user) {
   if (process.env["APP_ENV"] !== "staging") return false;
+  if (owner !== user || ws) {
+    const access = await spendDb.rpc("workspace_allowance_account", {
+      _actor: user,
+      _owner: owner,
+      _workspace: ws,
+    });
+    if (access.data !== owner) return false;
+  }
+  if (ws) {
+    const [{ data: workspace }, { data: rule }] = await Promise.all([
+      spendDb.from("workspaces").select("type").eq("owner_id", owner).eq("id", ws).maybeSingle(),
+      spendDb
+        .from("feature_flags")
+        .select("enabled,audiences,rollout")
+        .eq("key", "subscription_intelligence")
+        .maybeSingle(),
+    ]);
+    if (workspace?.type === "business" && rule && flagOn(rule, "business", owner)) return true;
+  }
   const [flag, qa] = await Promise.all([
-    spendDb.rpc("feature_enabled", { _user: user, _key: "subscription_intelligence" }),
-    spendDb.from("spend_qa_users").select("user_id").eq("user_id", user).maybeSingle(),
+    spendDb.rpc("feature_enabled", { _user: owner, _key: "subscription_intelligence" }),
+    spendDb.from("spend_qa_users").select("user_id").eq("user_id", owner).maybeSingle(),
   ]);
   return flag.data === true || !!qa.data;
 }
@@ -24,7 +44,8 @@ export async function spendAccess(
     });
     if (authorized.error || authorized.data !== account) throw Error("Workspace unavailable.");
   }
-  if (!(await spendRollout(account))) throw Error("Subscription intelligence is unavailable.");
+  if (!(await spendRollout(user, ws, account)))
+    throw Error("Subscription intelligence is unavailable.");
   const [{ data: p, error }, owner] = await Promise.all([
     spendDb.rpc("account_entitlements", { _user: account }),
     ws

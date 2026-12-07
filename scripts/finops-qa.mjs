@@ -119,7 +119,8 @@ try {
         plan,
       );
 
-      assert.equal((await db.from("spend_qa_users").insert({ user_id: user })).error, null);
+      if (audience === "individual")
+        assert.equal((await db.from("spend_qa_users").insert({ user_id: user })).error, null);
       await verify(audience + " login", async () => {
         await page.goto(base + "/auth");
         await page.locator("form[data-interactive=true]").waitFor();
@@ -167,6 +168,29 @@ try {
         );
         await saveScreenshot(page, audience + "-" + name + "-" + width);
       };
+      await independently(audience + " sidebar and workspace rollout", async () => {
+        const nav = page
+          .getByRole("navigation", {
+            name: audience === "business" ? "Business navigation" : "Individual navigation",
+          })
+          .first();
+        await nav.getByRole("button", { name: "Spend & commitments" }).waitFor();
+        for (const [slug, heading] of [
+          ["subscriptions", "Subscriptions"],
+          ["bills", "Bills & recurring payments"],
+          ["spend-insights", "Spend insights"],
+          ["integrations", "Integrations"],
+        ]) {
+          checkpoint = slug;
+          await nav.locator('a[href="/app/' + slug + '"]').click();
+          await page.getByRole("heading", { name: heading, exact: true }).first().waitFor();
+          await page.reload();
+          await page.getByRole("heading", { name: heading, exact: true }).first().waitFor();
+          if (slug === "integrations") await page.getByPlaceholder("Search integrations").waitFor();
+          await shot("UI-parity-" + slug, 1440);
+        }
+        for (const width of [390, 768, 1024, 1440]) await shot("UI-parity-hub", width);
+      });
       await independently(audience + " scope and shared quota", async () => {
         const call = (proc, args) => db.rpc(proc, args);
         const usage = async () => {
