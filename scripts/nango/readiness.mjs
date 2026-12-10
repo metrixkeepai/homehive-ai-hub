@@ -100,19 +100,38 @@ if (env.PASS === "finops-source-check") {
   );
   assert.equal(connections.length, 1);
   const c = connections[0];
-  const jobs = await db("finops_jobs?select=approved_remote,recurring&connection=eq." + c.id);
+  const jobs = await db(
+    "finops_jobs?select=approved_remote,recurring,success,stats&connection=eq." + c.id,
+  );
   assert.ok(jobs.length === 1 && jobs[0].recurring && jobs[0].approved_remote === c.remote_id);
   assert.equal(c.config_key, "matrixkeep-openai-admin-staging");
   const start = Math.floor(
     Date.UTC(new Date().getUTCFullYear(), new Date().getUTCMonth(), 1) / 1000,
   );
+  const compare = Boolean(jobs[0].success);
+  const day = new Date(start * 1000).toISOString().slice(0, 10);
+  const moneyUnits = (value) => {
+    const str = Number(value).toFixed(12);
+    if (!/^-?\d+\.\d{12}$/.test(str)) throw Error("Invalid currency value");
+    return BigInt(str.replace(".", ""));
+  };
+  const sum = (map, key, amount) => map.set(key, (map.get(key) || 0n) + moneyUnits(amount));
+  const currentJob = jobs[0];
   for (const [label, path] of [
     ["costs", "costs"],
     ["usage", "usage/completions"],
   ]) {
     try {
       const r = await fetch(
-        "https://api.nango.dev/proxy/v1/organization/" + path + "?start_time=" + start + "&limit=1",
+        "https://api.nango.dev/proxy/v1/organization/" +
+          path +
+          "?start_time=" +
+          start +
+          (compare
+            ? label === "costs"
+              ? "&limit=31&group_by=line_item&group_by=project_id"
+              : "&limit=31&bucket_width=1d&group_by=model"
+            : "&limit=1"),
         {
           headers: {
             Authorization: "Bearer " + env.NANGO_API_KEY,
@@ -159,10 +178,136 @@ if (env.PASS === "finops-source-check") {
         }),
       );
       if (!r.ok) break;
+      if (compare && payload?.has_more === false && Array.isArray(payload?.data)) {
+        if (label === "costs") {
+          const fromProvider = new Map(),
+            fromLedger = new Map();
+          for (const bucket of payload.data) {
+            const date = new Date(bucket.start_time * 1000).toISOString().slice(0, 10);
+            for (const v of bucket.results)
+              sum(fromProvider, date + "/" + v.amount.currency.toUpperCase(), v.amount.value);
+          }
+          let offset = 0;
+          for (;;) {
+            const rows = await db(
+              "finops_rows?select=item&provider=eq.openai-admin&source=eq.Provider&retired=is.null&workspace_id=is.null&user_id=eq." +
+                u +
+                "&item->>day=gte." +
+                day +
+                "&item->>kind=eq.Incurred&order=id&limit=250&offset=" +
+                offset,
+            );
+            for (const { item } of rows)
+              sum(fromLedger, item.day + "/" + item.currency, item.amount);
+            if (rows.length < 250) break;
+            offset += rows.length;
+          }
+          const keys = new Set([...fromProvider.keys(), ...fromLedger.keys()]);
+          record(
+            "OpenAI daily incurred cost reconciliation",
+            JSON.stringify({
+              dateCurrencyGroups: keys.size,
+              mismatched: [...keys].filter((key) => fromProvider.get(key) !== fromLedger.get(key))
+                .length,
+            }),
+          );
+        } else {
+          const totals = { input_tokens: 0n, output_tokens: 0n, num_model_requests: 0n };
+          for (const bucket of payload.data)
+            for (const row of bucket.results)
+              for (const name of Object.keys(totals)) totals[name] += BigInt(row[name]);
+          const matches =
+            currentJob.stats["Completion input tokens"] === String(totals.input_tokens) &&
+            currentJob.stats["Completion output tokens"] === String(totals.output_tokens) &&
+            currentJob.stats["Completion requests"] === String(totals.num_model_requests);
+          record(
+            "OpenAI completion usage reconciliation",
+            matches ? "MATCH" : "CHANGED_OR_MISMATCH",
+          );
+        }
+      }
     } catch (e) {
       record("OpenAI " + label, e.name === "TimeoutError" ? "Timed out" : "Transport unavailable");
       break;
     }
+  }
+  // Recover a historical throttling reason only from the same authorised connection.
+  // Only recognised provider codes leave this process.
+  try {
+    let session;
+    let rpcId = 0;
+    async function rpc(method, params) {
+      const r = await fetch("https://api.nango.dev/mcp", {
+        method: "POST",
+        headers: {
+          Authorization: "Bearer " + env.NANGO_API_KEY,
+          Accept: "application/json, text/event-stream",
+          "Content-Type": "application/json",
+          ...(session ? { "Mcp-Session-Id": session } : {}),
+        },
+        body: JSON.stringify({ jsonrpc: "2.0", id: ++rpcId, method, params }),
+        signal: AbortSignal.timeout(15000),
+        redirect: "error",
+      });
+      if (!r.ok) throw Error("Observability unavailable");
+      session = r.headers.get("mcp-session-id") || session;
+      const body = await r.text();
+      const response = JSON.parse(
+        body.trim().startsWith("{")
+          ? body
+          : body
+              .split("\n")
+              .find((line) => line.startsWith("data:"))
+              ?.slice(5) || "{}",
+      );
+      if (response.error || !response.result || response.result.isError)
+        throw Error("Observability unavailable");
+      return response.result;
+    }
+    await rpc("initialize", {
+      protocolVersion: "2025-03-26",
+      capabilities: {},
+      clientInfo: { name: "MatrixKeep staging verification", version: "1" },
+    });
+    const available = await rpc("tools/list", {});
+    if (
+      !["logs_list_operations", "logs_get_operation"].every((name) =>
+        available.tools?.some((t) => t.name === name),
+      )
+    )
+      throw Error("Observability unavailable");
+    const data = await rpc("tools/call", {
+      name: "logs_list_operations",
+      arguments: {
+        operations: [{ type: "proxy" }],
+        integrations: [c.config_key],
+        connections: [c.remote_id],
+        period: { from: "2026-12-10T14:20:00Z", to: "2026-12-10T14:26:00Z" },
+      },
+    });
+    const list = JSON.stringify(data);
+    if (!list.includes(c.remote_id) || !list.includes(c.config_key))
+      throw Error("Operation scope unverified");
+    const id = list.match(/\b[0-9]{13}_[a-zA-Z0-9]+\b/)?.[0];
+    if (!id) throw Error("No historical operation");
+    const op = await rpc("tools/call", {
+      name: "logs_get_operation",
+      arguments: { operationId: id, messages: { limit: 12 } },
+    });
+    const decoded = JSON.stringify(op);
+    const category = [
+      "rate_limit_exceeded",
+      "insufficient_quota",
+      "organization_spend_limit_exceeded",
+    ].find((x) => decoded.includes(x));
+    record(
+      "Historical OpenAI throttle",
+      /\b429\b/.test(decoded)
+        ? category || "HTTP 429; provider subtype unreported"
+        : "No verified HTTP 429 detail",
+    );
+  } catch {
+    record("Historical OpenAI throttle", "Historical reason unavailable");
   }
   await db("release_qa_checks", checks);
   console.log("Read-only staging source checks recorded.");
