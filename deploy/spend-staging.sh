@@ -18,6 +18,10 @@ action=$(git log -1 --format=%s)
 [[ "$action" == *"[catalogue]"* || "$action" == *"[preview]"* || "$action" == *"[qa]"* ]] || exit 0
 gcloud auth configure-docker "$region-docker.pkg.dev" --quiet
 bindings=$(jq -er '[.spec.template.spec.containers[0].env[]|select(.name|IN("SUPABASE_URL","SUPABASE_SERVICE_ROLE_KEY"))|"\(.name)=\(.valueFrom.secretKeyRef.name):\(.valueFrom.secretKeyRef.key)"]|if length==2 then join(",") else error("Staging bindings missing") end' <<<"$before")
+if [[ "$action" == *"[openai-readiness]"* ]]; then
+ [[ "$previous" == "matrixkeep-staging-web-00246-wax" ]]
+ [[ $(gcloud run revisions describe "$previous" "${args[@]}" --format=json | jq -er '.metadata.labels["source-commit"]') == "18965d4a01007c5e731926b5f20b5f0aac4c17d2" ]]
+fi
 if [[ "$action" == *"[catalogue]"* ]]; then
  tag="$repo/catalogue:$head_sha"
  printf 'FROM node:24.22.3-bookworm-slim@sha256:dc26ae92c9fb15cf6b1d63e20f0944b2efe0f115b20e00be48fb23fceb061c54\nCOPY staging-wave.json /wave.json\nCOPY readiness.mjs /job.mjs\nUSER node\nCMD ["node","/job.mjs"]\n' | docker build -t "$tag" -f - scripts/nango
