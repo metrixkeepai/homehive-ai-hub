@@ -76,7 +76,7 @@ export const operations: Record<string, string> = {
   elevenlabs:
     "Daily · plan and character use. Supply only a restricted key with User read. No audio or billing transactions.",
   "openai-admin":
-    "Daily · organisation costs by line item and project. Organisation admin access is broader than read access. Connection blocked pending restricted credentials.",
+    "Daily · organisation API costs and completion usage. Create a restricted organisation Admin key with only Usage API Read. Leave every other permission off.",
   "anthropic-admin":
     "Daily · organisation costs. Admin access is broader than read access. Connection blocked pending restricted credentials.",
 };

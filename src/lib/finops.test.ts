@@ -69,7 +69,7 @@ describe("connector financial ledger", () => {
   it("normalises AI costs and unit usage without cash", async () => {
     const a = await retrieve(
       "openai-admin",
-      async () => ({
+      async (path) => path.includes("/usage/completions") ? ({ has_more: false, data: [{results: [{input_tokens: 10, output_tokens: 3, num_model_requests: 1}]}] }) : ({
         has_more: false,
         data: [
           {
@@ -83,6 +83,8 @@ describe("connector financial ledger", () => {
       true,
       now,
     );
+    expect(a.stats["Completion input tokens"]).toBe("10");
+    expect(a.stats["Completion requests"]).toBe("1");
     const b = await retrieve(
       "anthropic-admin",
       async () => ({

@@ -425,6 +425,9 @@ export function ProviderDetail({ provider }: { provider: string }) {
               Evidence.
             </p>
           )}
+          {!c && canConnect && p.key === "openai-admin" && (
+            <p>In OpenAI organisation settings, create a restricted Admin key. Set Usage API to Read and all other permissions to None. Enter the key in the secure connection form.</p>
+          )}
           {!c && canConnect && q.data?.canAdd && (
             <Button disabled={act.isPending} onClick={() => consent("connect")}>
               {p.auth_setup === "per_user"

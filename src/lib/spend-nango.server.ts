@@ -93,7 +93,7 @@ export async function startConsent(user: string, ws: string | null, key: string,
   if (
     !permission.data ||
     permission.data.absent ||
-    (key.endsWith("-admin") && ["openai-admin", "anthropic-admin"].includes(key)) ||
+    key === "anthropic-admin" ||
     (permission.data.expanded &&
       !(await (await import("./finops.server")).flag(user, "catalogue", ws, account)))
   )

@@ -200,7 +200,7 @@ async function run(id: string, automatic: boolean) {
       mapping.absent ||
       mapping.config_key !== c.config_key ||
       !mapping.capabilities.includes("AUTH") ||
-      p.endsWith("-admin")
+      (p.endsWith("-admin") && p !== "openai-admin")
     )
       throw Error("Configuration required");
     stage = "Mapping";
