@@ -1137,7 +1137,18 @@ function Detail({
                 {date(e.posted)} · Marked {e.item.state}
               </p>
             ))}
-          {!latest(c) && "No financial events recorded."}
+          {job?.attempted && (
+            <p className="border-b py-3">
+              {new Date(job.attempted).toLocaleString()} · Financial read attempted
+              {job.error ? " · " + job.error : ""}
+            </p>
+          )}
+          {job?.success && (
+            <p className="border-b py-3">
+              {new Date(job.success).toLocaleString()} · Financial synchronisation completed
+            </p>
+          )}
+          {!latest(c) && !job?.attempted && "No financial events recorded."}
         </div>
       )}
       {tab === "Related" && (

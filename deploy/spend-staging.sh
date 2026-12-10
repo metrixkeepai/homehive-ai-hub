@@ -35,10 +35,10 @@ if [[ "$action" == *"[catalogue]"* ]]; then
  [[ "$action" == *"[preview]"* || "$action" == *"[qa]"* ]] || exit 0
 fi
 if [[ "$action" == *"[preview]"* ]]; then
- [[ "$previous" == "matrixkeep-staging-web-00251-vad" ]]
+ [[ "$previous" == "matrixkeep-staging-web-00253-huq" ]]
  [[ $(git rev-parse HEAD:bun.lock) == 4513217510410f4217d9bc59a2c6105174af0bbe ]]
- git fetch --no-tags --depth=1 origin cb66a0d1b53f7147e1cbded66a813e4f1cf45491
- git diff --name-only cb66a0d1b53f7147e1cbded66a813e4f1cf45491 HEAD > /tmp/finops-files
+ git fetch --no-tags --depth=1 origin c443c880929ad072280176eb7f2099ecd7728dd9
+ git diff --name-only c443c880929ad072280176eb7f2099ecd7728dd9 HEAD > /tmp/finops-files
  cat /tmp/finops-files
  if grep -Ev '^(scripts/nango/staging-wave[.]json|bun[.]lock|[.]dockerignore|[.]github/workflows/(verify|spend-staging)[.]yml|deploy/(finops[a-z.-]*[.]sql|spend-staging[.]sh)|scripts/(nango/(finops-catalogue|readiness)|finops-qa)[.]mjs|src/components/hv/(Feature|PassportModal|Finops|SpendViews|SpendHub)[.]tsx|src/components/hv/navigation([.]test)?[.]ts|src/lib/(features[.]functions|finops[a-z.-]*|spend-integrations[.]functions|spend-nango[.]server|spend[.]server)[.]ts|src/routes/api/internal/spend-events[.]ts)$' /tmp/finops-files;then exit 1;fi
  bash scripts/nango/cache-logos.sh

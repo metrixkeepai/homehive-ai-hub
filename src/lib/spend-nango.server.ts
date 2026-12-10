@@ -16,7 +16,7 @@ export async function nango(path: string, init: RequestInit = {}) {
     ...init,
     headers,
     redirect: "error",
-    signal: AbortSignal.timeout(15000),
+    signal: AbortSignal.timeout(path.startsWith("/proxy/v1/organization/") ? 45000 : 15000),
   });
   if (r.status === 429 && path.startsWith("/proxy/v1/organization/")) {
     const payload = await r.json().catch(() => null);

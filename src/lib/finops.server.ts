@@ -273,7 +273,11 @@ async function run(id: string, automatic: boolean) {
             : "rate or quota limit")
         : status
           ? stage + " HTTP " + status + " · check permissions and availability"
-          : "Financial read rejected · check scope, mapping or response format";
+          : e instanceof Error && ["TimeoutError", "AbortError"].includes(e.name)
+            ? stage + " request timed out"
+            : e instanceof Error && e.name === "ZodError"
+              ? stage + " response failed validation"
+              : stage + " financial read rejected · check scope, mapping or response format";
     await db
       .from("finops_jobs")
       .update({
