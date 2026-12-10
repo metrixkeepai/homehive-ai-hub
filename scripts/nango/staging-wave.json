@@ -14,7 +14,16 @@
     "gusto-demo": "companies:read",
     "airtable": "schema.bases:read",
     "microsoft-teams": "User.Read offline_access",
-    "sharepoint-online": "User.Read offline_access"
+    "sharepoint-online": "User.Read offline_access",
+    "asana": "users:read",
+    "jira": "read:me",
+    "confluence": "read:me",
+    "monday": "me:read",
+    "typeform": "accounts:read",
+    "calendly": "users:read",
+    "salesforce": "openid",
+    "google-cloud-storage": "https://www.googleapis.com/auth/devstorage.read_only",
+    "azure-blob-storage": "offline_access https://storage.azure.com/.default"
   },
   "reads": {
     "github": ["SUBSCRIPTIONS"],

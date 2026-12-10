@@ -33,15 +33,8 @@ export function accountNavigation(business: boolean, spend = false): NavGroup[] 
     ],
   ];
   if (spend)
-    groups.splice(
-      3,
-      0,
-      business
-        ? ["Spend & software", ["subscriptions", "licences", "vendors", "spend-insights"]]
-        : ["Spend & commitments", ["subscriptions", "bills", "spend-insights"]],
-    );
+    groups.splice(3, 0, ["Spend & commitments", ["subscriptions", "bills", "spend-insights"]]);
   const businessLabels: Record<string, string> = {
-    subscriptions: "Subscriptions & SaaS",
     "my-home": "Organisation profile",
     rooms: "Rooms & spaces",
     assets: "Assets & equipment",

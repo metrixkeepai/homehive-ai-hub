@@ -2,13 +2,19 @@ import { supabaseAdmin } from "@/integrations/supabase/client.server";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { discover } from "./spend";
 export const spendDb: SupabaseClient = supabaseAdmin;
-export async function spendRollout(user: string) {
+export async function spendRollout(user: string, ws: string | null = null, owner = user) {
   if (process.env["APP_ENV"] !== "staging") return false;
-  const [flag, qa] = await Promise.all([
-    spendDb.rpc("feature_enabled", { _user: user, _key: "subscription_intelligence" }),
-    spendDb.from("spend_qa_users").select("user_id").eq("user_id", user).maybeSingle(),
-  ]);
-  return flag.data === true || !!qa.data;
+  if (owner !== user || ws) {
+    const access = await spendDb.rpc("workspace_allowance_account", {
+      _actor: user,
+      _owner: owner,
+      _workspace: ws,
+    });
+    if (access.data !== owner) return false;
+  }
+  return (
+    (await spendDb.rpc("finops_workspace_rollout", { account: owner, workspace: ws })).data === true
+  );
 }
 export async function spendAccess(
   user: string,
@@ -24,7 +30,8 @@ export async function spendAccess(
     });
     if (authorized.error || authorized.data !== account) throw Error("Workspace unavailable.");
   }
-  if (!(await spendRollout(account))) throw Error("Subscription intelligence is unavailable.");
+  if (!(await spendRollout(user, ws, account)))
+    throw Error("Subscription intelligence is unavailable.");
   const [{ data: p, error }, owner] = await Promise.all([
     spendDb.rpc("account_entitlements", { _user: account }),
     ws

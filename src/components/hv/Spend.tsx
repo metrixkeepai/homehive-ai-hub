@@ -1,3 +1,5 @@
+import { SpendViews } from "./SpendViews";
+import { Dashboard } from "./Finops";
 import { useState } from "react";
 import { Link } from "@tanstack/react-router";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
@@ -86,7 +88,7 @@ export function SpendOverview() {
   );
 }
 type Draft = { value: Partial<Commitment>; id?: string; candidate?: string };
-function Editor({ draft, close }: { draft: Draft; close: () => void }) {
+export function Editor({ draft, close }: { draft: Draft; close: () => void }) {
   const [v, setV] = useState<Partial<Commitment>>(draft.value);
   const [link, setLink] = useState("");
   const [merge, setMerge] = useState("");
@@ -254,7 +256,7 @@ function Editor({ draft, close }: { draft: Draft; close: () => void }) {
     </Dialog>
   );
 }
-function Review({ edit }: { edit: (d: Draft) => void }) {
+export function Review({ edit }: { edit: (d: Draft) => void }) {
   const { current, email } = useStore();
   const [state, setState] = useState<"likely" | "needs_review" | "ignored" | "confirmed">("likely");
   const [page, setPage] = useState(0);
@@ -434,7 +436,7 @@ function Insights() {
   );
 }
 export const spendSections = ["subscriptions", "bills", "spend-insights", "licences", "vendors"];
-export function SpendPage({ section }: { section: string }) {
+function LegacyPage({ section }: { section: string }) {
   const { current } = useStore();
   const q = usePassports(),
     on = useFeature(feature);
@@ -477,6 +479,7 @@ export function SpendPage({ section }: { section: string }) {
           ["Renewing in 30 days", String(s.renewals)],
         ]}
       />
+      {section === "subscriptions" && <Dashboard />}
       {s.unpriced > 0 && <p>{s.unpriced} active commitments have incomplete pricing.</p>}
       <div className="flex flex-wrap gap-2">
         <Button onClick={() => setDraft({ value: {} })}>Add manually</Button>
@@ -530,7 +533,7 @@ export function SpendPage({ section }: { section: string }) {
     </main>
   );
 }
-export function SpendPassport({ id }: { id: string }) {
+export function LegacyPassport({ id }: { id: string }) {
   const { current, email } = useStore();
   const q = usePassports();
   const links = useRecordLinks(id);
@@ -706,4 +709,14 @@ export function RelatedSpend({ id, location }: { id: string; location?: boolean 
       <RelatedRecords links={records} />
     </section>
   );
+}
+export function SpendPage({ section }: { section: string }) {
+  return ["subscriptions", "bills", "spend-insights"].includes(section) ? (
+    <SpendViews section={section} />
+  ) : (
+    <LegacyPage section={section} />
+  );
+}
+export function SpendPassport({ id }: { id: string }) {
+  return <SpendViews section="subscriptions" direct={id} />;
 }

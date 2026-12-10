@@ -6,6 +6,14 @@ import { spendDb, spendAccess } from "./spend.server";
 export const stagingNango = () =>
   process.env["APP_ENV"] === "staging" &&
   process.env["EXPECTED_SUPABASE_REF"] === "cdfpupivjjamhvmfcvry";
+export class NangoThrottle extends Error {
+  constructor(
+    category: string,
+    readonly retryAfterMs: number,
+  ) {
+    super("Provider request failed (429). " + category);
+  }
+}
 export async function nango(path: string, init: RequestInit = {}) {
   const key = process.env["NANGO_API_KEY"];
   if (!stagingNango() || !key) throw Error("Staging provider configuration required.");
@@ -16,8 +24,25 @@ export async function nango(path: string, init: RequestInit = {}) {
     ...init,
     headers,
     redirect: "error",
-    signal: AbortSignal.timeout(15000),
+    signal: AbortSignal.timeout(path.startsWith("/proxy/v1/organization/") ? 45000 : 15000),
   });
+  if (r.status === 429 && path.startsWith("/proxy/v1/organization/")) {
+    const payload = await r.json().catch(() => null);
+    const reported = [payload?.error?.code, payload?.error?.type, payload?.code, payload?.type];
+    const known = [
+      "insufficient_quota",
+      "organization_spend_limit_exceeded",
+      "rate_limit_exceeded",
+    ];
+    const category = known.find((code) => reported.includes(code)) ?? "rate_or_quota_limit";
+    const delay = r.headers.get("retry-after");
+    const ms =
+      delay && /^\d+$/.test(delay) ? Number(delay) * 1000 : Date.parse(delay || "") - Date.now();
+    throw new NangoThrottle(
+      category,
+      Number.isFinite(ms) ? Math.min(7 * 86400000, Math.max(0, ms)) : 0,
+    );
+  }
   if (!r.ok && !(init.method === "DELETE" && r.status === 404))
     throw Error("Provider request failed (" + r.status + ").");
   return r;
@@ -32,6 +57,12 @@ export async function syncCatalogue() {
   const result = z
     .object({ data: z.array(provider) })
     .parse(await (await nango("/providers")).json());
+  result.data = result.data.filter(
+    (p) =>
+      !/(^|[-_.])(gmail|outlook|google-mail|microsoft-mail|google-drive|google-calendar|onedrive|one-drive)([-_.]|$)/i.test(
+        p.name,
+      ),
+  );
   for (let i = 0; i < result.data.length; i += 100) {
     const r = await spendDb.from("spend_providers").upsert(
       result.data.slice(i, i + 100).map((v) => ({
@@ -55,7 +86,14 @@ export async function verifyConfig(provider: string, config: string) {
   if (!data.success) throw Error("This staging integration belongs to a different provider.");
 }
 function consentDefaults(provider: string, config: string) {
-  const scope = (wave.scopes as Record<string, string>)[provider];
+  const scope =
+    provider === "digitalocean"
+      ? "billing:read"
+      : provider === "google-cloud-storage"
+        ? "https://www.googleapis.com/auth/devstorage.read_only"
+        : provider === "azure-blob-storage"
+          ? "offline_access https://storage.azure.com/.default"
+          : (wave.scopes as Record<string, string>)[provider];
   if (!scope) return {};
   return {
     integrations_config_defaults: {
@@ -72,6 +110,20 @@ function consentUrl(response: unknown) {
 }
 export async function startConsent(user: string, ws: string | null, key: string, account = user) {
   await spendAccess(user, ws, "connected_apps", account);
+  const permission = await spendDb
+    .from("finops_catalogue")
+    .select("expanded,absent")
+    .eq("key", key)
+    .single();
+  if (
+    !permission.data ||
+    permission.data.absent ||
+    key === "anthropic-admin" ||
+    (permission.data.expanded &&
+      !(await (await import("./finops.server")).flag(user, "catalogue", ws, account)))
+  )
+    throw Error("Provider unavailable");
+
   const p = await spendDb
     .from("spend_providers")
     .select("config_key")

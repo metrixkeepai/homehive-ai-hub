@@ -38,3 +38,5 @@
 !scripts/nango/
 !scripts/nango/provision-staging.mjs
 !scripts/nango/staging-wave.json
+
+!scripts/finops-qa.mjs

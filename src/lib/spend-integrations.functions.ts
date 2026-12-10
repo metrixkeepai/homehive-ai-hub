@@ -25,6 +25,7 @@ const filters = z.object({
   managed: z.boolean().optional(),
   configured: z.boolean().optional(),
   featuredOnly: z.boolean().optional(),
+  evidenceOnly: z.boolean().optional(),
   connectedOnly: z.boolean().optional(),
 });
 export type Provider = {
@@ -45,17 +46,19 @@ async function list(
   admin = false,
   connectedKeys?: string[],
   business = false,
+  expanded = true,
 ) {
   const { spendDb } = await import("./spend.server");
   let q = spendDb
-    .from("spend_catalogue")
+    .from("finops_catalogue")
     .select(
       "key,name,categories,tier,capabilities,summary,logo_path,config_key,visible,featured,auth_setup",
       {
         count: "exact",
       },
     );
-  if (!admin) q = q.eq("visible", true);
+  if (!admin && !connectedKeys) q = q.eq("visible", true).eq("absent", false);
+  if (!expanded && !connectedKeys) q = q.eq("expanded", false);
   if (f.search) q = q.ilike("search_text", "%" + f.search.replaceAll("_", "\\_") + "%");
   if (f.category === "other") q = q.or("categories.eq.{},categories.cs.{other}");
   else if (f.category) q = q.contains("categories", [f.category]);
@@ -80,13 +83,13 @@ async function list(
   if (r.error) throw Error("Catalogue unavailable.");
   return { providers: (r.data ?? []) as Provider[], total: r.count ?? 0 };
 }
-async function connectionRoom(
+async function connectionAllowance(
   user: string,
   quota: { on: boolean; limit: number | null } | undefined,
 ) {
-  if (!quota?.on) return false;
   const used = await usedConnections(user);
-  return quota.limit === null || used < quota.limit;
+  const limit = quota?.on ? quota.limit : 0;
+  return { canAdd: limit === null || used < limit, appUsage: used, appLimit: limit };
 }
 async function usedConnections(user: string) {
   const { spendDb } = await import("./spend.server");
@@ -135,36 +138,61 @@ export const hub = createServerFn({ method: "GET" })
     const connections = await q;
     if (connections.error) throw Error("Connections unavailable.");
     const active = (connections.data ?? []).filter((c) => c.status !== "pending");
-    const profile = await spendDb
-      .from("profiles")
-      .select("account_type")
-      .eq("id", context.userId)
-      .single();
-    const [catalog, facets, available] = await Promise.all([
+    const workspace = data.workspaceId
+      ? await spendDb
+          .from("workspaces")
+          .select("type")
+          .eq("id", data.workspaceId)
+          .eq("owner_id", account)
+          .single()
+      : await spendDb.from("profiles").select("type:account_type").eq("id", account).single();
+    if (workspace.error) throw Error("Workspace unavailable.");
+    const expanded = await (
+      await import("./finops.server")
+    ).flag(context.userId, "catalogue", data.workspaceId, account);
+    let inventory = spendDb
+      .from("finops_catalogue")
+      .select("key")
+      .eq("absent", false)
+      .eq("visible", true)
+      .contains("capabilities", ["AUTH"])
+      .neq("tier", "Coming soon")
+      .not("config_key", "is", null);
+    if (!expanded) inventory = inventory.eq("expanded", false);
+    const enabled = await inventory;
+    if (enabled.error) throw Error("Readiness unavailable");
+    const group = (k: string) => (k === "github-pat" ? "github" : k);
+    const ready = new Map<string, string>();
+    if (entitlements.connected_apps?.on)
+      for (const r of enabled.data) {
+        if (!ready.has(group(r.key)) || r.key === group(r.key)) ready.set(group(r.key), r.key);
+      }
+    const shown = new Map(data.connectedOnly ? [] : ready);
+    for (const c of connections.data) shown.set(group(c.provider), c.provider);
+    for (const c of active.filter((v) => v.status === "connected"))
+      shown.set(group(c.provider), c.provider);
+    const [catalog, facets] = await Promise.all([
       list(
         data,
         false,
-        data.connectedOnly ? active.map((c) => c.provider) : undefined,
-        profile.data?.account_type === "business",
+        data.evidenceOnly ? undefined : [...shown.values()],
+        workspace.data.type === "business",
+        expanded,
       ),
       spendDb
         .from("spend_catalogue_facets")
         .select("category")
         .eq("visible", true)
         .order("category"),
-      spendDb
-        .from("spend_providers")
-        .select("key", { head: true, count: "exact" })
-        .eq("visible", true)
-        .neq("tier", "Coming soon")
-        .not("config_key", "is", null),
     ]);
-    if (facets.error || available.error) throw Error("Catalogue details unavailable.");
+    if (facets.error) throw Error("Categories unavailable");
     return {
-      canAdd: await connectionRoom(account, entitlements.connected_apps),
+      ...(await connectionAllowance(account, entitlements.connected_apps)),
       ...catalog,
       categories: (facets.data ?? []).map((v) => String(v.category)),
-      available: available.count ?? 0,
+      available: ready.size,
+      healthy: new Set(active.filter((c) => c.status === "connected").map((c) => group(c.provider)))
+        .size,
       connections: connections.data ?? [],
     };
   });
@@ -225,10 +253,12 @@ export const adminCatalogue = createServerFn({ method: "GET" })
       .from("spend_providers")
       .select("key", { count: "exact", head: true })
       .eq("visible", true)
+      .contains("capabilities", ["AUTH"])
       .neq("tier", "Coming soon")
       .not("config_key", "is", null);
     return {
       ...base,
+      finance: await (await import("./finops.server")).health(),
       counts,
       monthlySyncs: syncs.error ? null : syncs.count,
       enabledProviders: enabled.error ? null : enabled.count,
@@ -240,6 +270,16 @@ export const governApp = createServerFn({ method: "POST" })
     z
       .discriminatedUnion("action", [
         z.object({ action: z.literal("ingest") }),
+        z.object({
+          action: z.literal("activateRead"),
+          key: z.enum([
+            "aws-sigv4",
+            "azure-blob-storage",
+            "google-cloud-storage",
+            "xero",
+            "digitalocean",
+          ]),
+        }),
         z.object({
           action: z.literal("bulk"),
           keys: z.array(z.string().max(100)).min(1).max(24),
@@ -260,6 +300,46 @@ export const governApp = createServerFn({ method: "POST" })
     const db = await adminClient(context as Ctx);
     if (process.env["APP_ENV"] !== "staging") throw Error("Staging only.");
     const { spendDb } = await import("./spend.server");
+    if (data.action === "activateRead") {
+      const { nango, stagingNango } = await import("./spend-nango.server");
+      if (!stagingNango() || process.env["NANGO_ENVIRONMENT"] !== "dev")
+        throw Error("Development only");
+      const config = "matrixkeep-" + data.key + "-staging";
+      const result = await (await nango("/integrations/" + config)).json();
+      z.object({
+        data: z.object({
+          provider: z.literal(data.key),
+          unique_key: z.literal(config),
+          missing_fields: z.array(z.unknown()).length(0),
+        }),
+      }).parse(result);
+      const prior = await spendDb
+        .from("spend_providers")
+        .select("config_key,capabilities")
+        .eq("key", data.key)
+        .eq("visible", true)
+        .single();
+      if (!prior.data || (prior.data.config_key && prior.data.config_key !== config))
+        throw Error("Existing mapping protected");
+      if (prior.data.capabilities.includes("AUTH")) return;
+      await audit(db, context.userId, "finops_scope_review", data.key, null, { config });
+      const q = spendDb
+        .from("spend_providers")
+        .update({
+          config_key: config,
+          tier: "Beta",
+          capabilities: [...prior.data.capabilities, "AUTH"],
+        })
+        .eq("key", data.key)
+        .eq("visible", true);
+      const updated = await (
+        prior.data.config_key ? q.eq("config_key", config) : q.is("config_key", null)
+      )
+        .select("key")
+        .single();
+      if (updated.error) throw Error("Mapping unavailable");
+      return;
+    }
     if (data.action === "ingest") {
       const n = await (await import("./spend-nango.server")).syncCatalogue();
       await audit(db, context.userId, "sync_provider_catalogue", null, null, { count: n });
@@ -339,12 +419,20 @@ export const getProvider = createServerFn({ method: "GET" })
     c = data.workspaceId ? c.eq("workspace_id", data.workspaceId) : c.is("workspace_id", null);
     const conn = await c.maybeSingle();
     let p = spendDb
-      .from("spend_providers")
+      .from("finops_catalogue")
       .select(
         "key,name,categories,tier,summary,logo_path,capabilities,config_key,visible,featured,auth_setup",
       )
       .eq("key", data.provider);
-    if (!conn.data) p = p.eq("visible", true);
+    if (!conn.data) {
+      p = p.eq("visible", true).eq("absent", false);
+      if (
+        !(await (
+          await import("./finops.server")
+        ).flag(context.userId, "catalogue", data.workspaceId, account))
+      )
+        p = p.eq("expanded", false);
+    }
     const r = await p.single();
     if (r.error || conn.error) throw Error("Provider unavailable.");
     let events = spendDb
@@ -368,6 +456,11 @@ export const getProvider = createServerFn({ method: "GET" })
     candidates = data.workspaceId
       ? candidates.eq("workspace_id", data.workspaceId)
       : candidates.is("workspace_id", null);
+    // Legacy event rows have no account ID for a shared primary workspace.
+    if (account !== context.userId && !data.workspaceId) {
+      events = events.limit(0);
+      candidates = candidates.limit(0);
+    }
     const [history, evidence] = await Promise.all([events, candidates]);
     if (history.error || evidence.error) throw Error("Provider history unavailable.");
     const passports = [
@@ -415,7 +508,7 @@ export const getProvider = createServerFn({ method: "GET" })
       }
     }
     return {
-      canAdd: await connectionRoom(account, entitlements.connected_apps),
+      ...(await connectionAllowance(account, entitlements.connected_apps)),
       provider: r.data as Provider,
       connection: conn.data,
       related,

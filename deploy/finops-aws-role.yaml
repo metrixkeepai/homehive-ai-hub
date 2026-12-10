@@ -1,0 +1,71 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: Read-only MatrixKeep staging role for the existing AWS FOCUS export
+Parameters:
+  TrustedPrincipalArn:
+    Type: String
+    Description: Exact IAM identity used by the configured staging STS broker, verified by its operator
+    AllowedPattern: 'arn:aws:iam::[0-9]{12}:(role|user)/[a-zA-Z0-9+=,.@_/-]+'
+  ExternalId:
+    Type: String
+    NoEcho: true
+    MinLength: 2
+    MaxLength: 1224
+    AllowedPattern: '[a-zA-Z0-9+=,.@:/_-]+'
+  ExportDirectory:
+    Type: String
+    Description: Copy the verified S3 key prefix ending at the export name, without a leading or trailing slash
+    AllowedPattern: '([a-zA-Z0-9_ =.-]+/)*matrixkeep-finops-staging'
+  EncryptionKeyArn:
+    Type: String
+    Default: ''
+    Description: Leave empty for SSE-S3. For SSE-KMS, supply only the actual export key ARN.
+    AllowedPattern: '(|arn:aws:kms:[a-z0-9-]+:[0-9]{12}:key/[a-zA-Z0-9-]+)'
+Conditions:
+  UsesKms: !Not [!Equals [!Ref EncryptionKeyArn, '']]
+Resources:
+  BillingReader:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Action: sts:AssumeRole
+            Principal:
+              AWS: !Ref TrustedPrincipalArn
+            Condition:
+              StringEquals:
+                sts:ExternalId: !Ref ExternalId
+      Policies:
+        - PolicyName: ReadExistingFocusExport
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action: s3:ListBucket
+                Resource: arn:aws:s3:::matrixkeep-finops-staging-aws
+                Condition:
+                  StringEquals:
+                    s3:prefix: !Sub '${ExportDirectory}/metadata/'
+              - Effect: Allow
+                Action: s3:GetObject
+                Resource:
+                  - !Sub 'arn:aws:s3:::matrixkeep-finops-staging-aws/${ExportDirectory}/metadata/BILLING_PERIOD=*/matrixkeep-finops-staging-Manifest.json'
+                  - !Sub 'arn:aws:s3:::matrixkeep-finops-staging-aws/${ExportDirectory}/data/BILLING_PERIOD=*/*.parquet'
+              - !If
+                - UsesKms
+                - Effect: Allow
+                  Action: kms:Decrypt
+                  Resource: !Ref EncryptionKeyArn
+                  Condition:
+                    StringEquals:
+                      kms:ViaService: !Sub 's3.${AWS::Region}.amazonaws.com'
+                    StringLike:
+                      kms:EncryptionContext:aws:s3:arn:
+                        - arn:aws:s3:::matrixkeep-finops-staging-aws
+                        - !Sub 'arn:aws:s3:::matrixkeep-finops-staging-aws/${ExportDirectory}/*'
+                - !Ref AWS::NoValue
+Outputs:
+  RoleArn:
+    Description: Enter this ARN in the existing MatrixKeep staging Nango AWS connection.
+    Value: !GetAtt BillingReader.Arn
