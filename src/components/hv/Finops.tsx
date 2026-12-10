@@ -511,7 +511,7 @@ export function FinancialPanel({
             />
           </label>
         )}
-        {connected && op && !provider.endsWith("-admin") && (
+        {connected && op && (provider === "openai-admin" || !provider.endsWith("-admin")) && (
           <div className="flex flex-wrap gap-2">
             <Button disabled={busy} onClick={() => read("once")}>
               {job?.success ? "Sync finances now" : "Enable financial access · once"}
