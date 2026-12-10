@@ -82,9 +82,15 @@ if (env.PASS === "openai-readiness") {
   assert.ok(row);
   if (!row.capabilities.includes("AUTH")) {
     assert.deepEqual(row.capabilities, []);
-    await db(target + "&capabilities=eq." + encodeURIComponent("{}"), {
-      capabilities: ["AUTH"], auth_setup: "per_user", tier: "Beta",
-    }, "PATCH");
+    await db(
+      target + "&capabilities=eq." + encodeURIComponent("{}"),
+      {
+        capabilities: ["AUTH"],
+        auth_setup: "per_user",
+        tier: "Beta",
+      },
+      "PATCH",
+    );
   }
   const [published] = await db(target + "&select=capabilities");
   assert.ok(published.capabilities.includes("AUTH"));
