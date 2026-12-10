@@ -81,12 +81,12 @@ echo "Both live and ready probes passed. Unsigned financial requests rejected."
 relay=false
 if [[ "$previous" == "$rev" && "$action" == *"[qa]"* ]];then relay=true;url=$origin;fi
 if [[ "$action" == *"[accept]"* ]];then
- [[ "$previous" == "matrixkeep-staging-web-00251-vad" && "$source" == "c443c880929ad072280176eb7f2099ecd7728dd9" ]]
+ [[ "$previous" == "matrixkeep-staging-web-00253-huq" && "$source" == "c549a2f0bc2030fd2af166a150dc56aaf5ccdce9" ]]
  [[ $(jq -r .metadata.generation <<<"$before") == $(jq -r .metadata.generation <<<"$after") ]]
  [[ $(jq -r .status.latestReadyRevisionName <<<"$after") == "$rev" && $(jq -r .status.latestCreatedRevisionName <<<"$after") == "$rev" ]]
  # Compare service identity, resources, probe settings, encrypted key references and all environment values without printing them.
  jq -es 'def settings: .spec | del(.containers[0].image) | .containers[0].env |= sort_by(.name); (.[0]|settings)==(.[1]|settings)' <(echo "$original") <(echo "$identity") >/dev/null
- for id in 48568832706 48568820902; do
+ for id in 48645894712 48645881467; do
   gh api "repos/$GITHUB_REPOSITORY/actions/runs/$id" | jq -e --arg sha "$source" '.head_sha==$sha and .conclusion=="success"' >/dev/null
  done
  git fetch --no-tags --depth=1 origin "$source"
