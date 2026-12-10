@@ -267,3 +267,20 @@ it("accepts a bounded AWS gzip CSV export and rejects excessive expansion", asyn
   );
   expect(() => exportText(gzipSync(Buffer.alloc(750001)))).toThrow();
 });
+
+it("shows a consented provider with missing evidence without inventing ledger rows", async () => {
+  const { project } = await import("./finops-views");
+  const provider = {
+    key: "openai-admin",
+    name: "OpenAI (Admin)",
+    categories: ["AI"],
+    logo_path: null,
+  };
+  const before = project([], [], [], [], [provider], [provider.key]);
+  expect(before.apps).toHaveLength(0);
+  const after = project([], [], [], [], [{ ...provider, monitored: true }], [provider.key]);
+  expect(after.apps.map((c) => c.id)).toEqual(["connector-openai-admin"]);
+  expect(after.all).toEqual([]);
+  expect(after.subscriptions).toEqual([]);
+  expect(after.bills).toEqual([]);
+});

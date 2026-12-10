@@ -380,7 +380,9 @@ const latest = (c: Card) =>
     .map((r) => r.posted)
     .sort()
     .at(-1);
-const coverage = (c: Card) => [...new Set(c.rows.map((r) => r.source))].join(" · ") || "Terms only";
+const coverage = (c: Card) =>
+  [...new Set(c.rows.map((r) => r.source))].join(" · ") ||
+  (c.connector ? "No financial records yet" : "Terms only");
 function Pages({ page, set, total }: { page: number; set: (n: number) => void; total: number }) {
   return (
     <div className={row + " justify-end"}>

@@ -66,8 +66,24 @@ async function read(db: SupabaseClient, u: string, d: z.infer<typeof scope>) {
       entries.push(...(r.data as Entry[]));
       if (r.data.length < 500) break;
     }
+  const cq = spendDb
+    .from("spend_connections")
+    .select("provider,created_at,finops_jobs(recurring)")
+    .eq("account_id", owner)
+    .eq("user_id", u)
+    .eq("status", "connected");
+  const connections = privateAccess
+    ? ((await (w ? cq.eq("workspace_id", w) : cq.is("workspace_id", null))).data ?? [])
+    : [];
+  const monitored =
+    privateAccess && (await server.flag(u, "ledger", w))
+      ? connections
+          .filter((c) => [c.finops_jobs].flat().some((job) => job?.recurring))
+          .map((c) => c.provider)
+      : [];
   const keys = [
     ...new Set([
+      ...monitored,
       ...external.map((r) => r.provider),
       ...subs.map((r) => r.value.provider.toLowerCase().replace(/ /g, "-")),
       ...entries.map((r) => r.item.supplier.toLowerCase().replace(/ /g, "-")),
@@ -79,23 +95,15 @@ async function read(db: SupabaseClient, u: string, d: z.infer<typeof scope>) {
       .from("spend_providers")
       .select("key,name,logo_path,categories")
       .in("key", keys.slice(i, i + 60));
-    brands.push(...(b.data ?? []));
+    brands.push(...(b.data ?? []).map((v) => ({ ...v, monitored: monitored.includes(v.key) })));
   }
-  const cq = spendDb
-    .from("spend_connections")
-    .select("provider,created_at")
-    .eq("user_id", u)
-    .eq("status", "connected");
-  const connections = privateAccess
-    ? ((await (w ? cq.eq("workspace_id", w) : cq.is("workspace_id", null))).data ?? [])
-    : [];
   return {
     subs,
     entries,
     events,
     external,
     brands,
-    connections: connections as { provider: string; created_at: string }[],
+    connections: connections.map(({ provider, created_at }) => ({ provider, created_at })),
     privateAccess,
     optimise:
       plan.subscription_optimization?.on === true &&

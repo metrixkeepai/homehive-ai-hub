@@ -45,7 +45,13 @@ export function project(
   entries: Entry[],
   events: Event[],
   external: Row[],
-  brands: { key: string; name: string; logo_path: string | null; categories: string[] }[],
+  brands: {
+    key: string;
+    name: string;
+    logo_path: string | null;
+    categories: string[];
+    monitored?: boolean;
+  }[],
   connected: string[],
   now = today(),
   optimise = false,
@@ -223,6 +229,22 @@ export function project(
     sub?.rows.push(...c.rows);
     track(c);
     bills.push(c);
+  }
+  const recorded = new Set(external.map((r) => r.provider));
+  for (const b of brands) {
+    if (!b.monitored || !connected.includes(b.key) || recorded.has(b.key)) continue;
+    track({
+      id: "connector-" + b.key,
+      group: "connector-" + b.key,
+      connector: b.key,
+      logo: b.key,
+      title: b.name,
+      supplier: b.name,
+      category: b.categories.join(" · ") || "Application",
+      status: "Connected",
+      rows: [],
+      due: "",
+    });
   }
   for (const r of external) {
     const b = brand(r.provider),

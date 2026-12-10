@@ -208,7 +208,13 @@ async function run(id: string, automatic: boolean) {
     const { rows, stats } = await retrieve(
       p,
       async (path, headers) => {
-        stage = path === "/user" ? "Account" : "Billing";
+        stage = path.startsWith("/v1/organization/usage/")
+          ? "Usage"
+          : path.startsWith("/v1/organization/costs?")
+            ? "Costs"
+            : path === "/user"
+              ? "Account"
+              : "Billing";
         const r = await nango("/proxy" + path, {
           headers: {
             "Provider-Config-Key": c.config_key,
@@ -257,9 +263,17 @@ async function run(id: string, automatic: boolean) {
   } catch (e) {
     const status =
       e instanceof Error ? e.message.match(/^Provider request failed \((\d{3})\)/)?.[1] : undefined;
-    const error = status
-      ? stage + " HTTP " + status + " · check permissions and availability"
-      : "Financial read rejected · check scope, mapping or response format";
+    const error =
+      status === "429" && e instanceof Error
+        ? stage +
+          " HTTP 429 · " +
+          (e.message.endsWith("insufficient_quota") ||
+          e.message.endsWith("organization_spend_limit_exceeded")
+            ? "provider quota reached"
+            : "rate or quota limit")
+        : status
+          ? stage + " HTTP " + status + " · check permissions and availability"
+          : "Financial read rejected · check scope, mapping or response format";
     await db
       .from("finops_jobs")
       .update({

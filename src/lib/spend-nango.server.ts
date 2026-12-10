@@ -18,6 +18,17 @@ export async function nango(path: string, init: RequestInit = {}) {
     redirect: "error",
     signal: AbortSignal.timeout(15000),
   });
+  if (r.status === 429 && path.startsWith("/proxy/v1/organization/")) {
+    const payload = await r.json().catch(() => null);
+    const reported = [payload?.error?.code, payload?.error?.type, payload?.code, payload?.type];
+    const known = [
+      "insufficient_quota",
+      "organization_spend_limit_exceeded",
+      "rate_limit_exceeded",
+    ];
+    const category = known.find((code) => reported.includes(code)) ?? "rate_or_quota_limit";
+    throw Error("Provider request failed (429). " + category);
+  }
   if (!r.ok && !(init.method === "DELETE" && r.status === 404))
     throw Error("Provider request failed (" + r.status + ").");
   return r;
