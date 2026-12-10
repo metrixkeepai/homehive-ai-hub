@@ -352,6 +352,8 @@ export async function retrieve(
   } else if (key === "openai-admin" || key === "anthropic-admin") {
     const start = new Date(Date.parse(now) - (initial ? 7 : 3) * 86400000);
     if (key === "openai-admin") {
+      const monthStart = new Date(now.slice(0, 7) + "-01T00:00:00Z");
+      if (initial) start.setTime(monthStart.getTime());
       const v = z
         .object({
           has_more: z.literal(false),
@@ -372,7 +374,7 @@ export async function retrieve(
           await read(
             "/v1/organization/costs?start_time=" +
               start.getTime() / 1000 +
-              "&limit=10&group_by=line_item&group_by=project_id",
+              "&limit=31&group_by=line_item&group_by=project_id",
           ),
         );
       for (const b of v.data)
@@ -394,6 +396,7 @@ export async function retrieve(
             z.object({
               results: z.array(
                 z.object({
+                  model: short.nullish(),
                   input_tokens: count,
                   output_tokens: count,
                   num_model_requests: count,
@@ -405,12 +408,26 @@ export async function retrieve(
         .parse(
           await read(
             "/v1/organization/usage/completions?start_time=" +
-              start.getTime() / 1000 +
-              "&bucket_width=1d&limit=10",
+              monthStart.getTime() / 1000 +
+              "&bucket_width=1d&limit=31&group_by=model",
           ),
         );
       const results = usage.data.flatMap((bucket) => bucket.results);
-      stats["Completion usage since"] = start.toISOString().slice(0, 10);
+      stats["Completion usage since"] = monthStart.toISOString().slice(0, 10);
+      const models = new Map<string, bigint[]>();
+      for (const row of results) {
+        const name = row.model || "Unattributed model";
+        const totals = models.get(name) ?? [0n, 0n, 0n];
+        models.set(name, [
+          totals[0]! + BigInt(row.input_tokens),
+          totals[1]! + BigInt(row.output_tokens),
+          totals[2]! + BigInt(row.num_model_requests),
+        ]);
+      }
+      for (const [name, totals] of models) {
+        stats["Completion usage · " + name] =
+          `${totals[0]} input tokens, ${totals[1]} output tokens, ${totals[2]} requests`;
+      }
       for (const [label, field] of [
         ["Completion input tokens", "input_tokens"],
         ["Completion output tokens", "output_tokens"],
