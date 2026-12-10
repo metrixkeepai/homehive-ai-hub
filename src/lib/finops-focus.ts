@@ -132,7 +132,12 @@ export async function readDelivery(
     const modified = Date.parse(probe.headers.get("last-modified") || "");
     if (!Number.isFinite(publishedAt) || !Number.isFinite(modified) || modified > publishedAt)
       throw Error("Awaiting matching AWS manifest");
-    if (probe.status !== 206 || !length || !etag || (await bounded(probe, 4)).toString() !== "PAR1")
+    if (
+      ![200, 206].includes(probe.status) ||
+      !length ||
+      !etag ||
+      (await bounded(probe, 4)).toString() !== "PAR1"
+    )
       throw Error("S3 ranged reads unavailable");
     const size = Number(length[1]);
     if (!Number.isSafeInteger(size) || size < 12) throw Error("Invalid Parquet length");
@@ -146,7 +151,7 @@ export async function readDelivery(
           "If-Match": etag,
         });
         if (
-          r.status !== 206 ||
+          ![200, 206].includes(r.status) ||
           r.headers.get("etag") !== etag ||
           r.headers.get("content-range") !== "bytes " + start + "-" + (end - 1) + "/" + size
         )

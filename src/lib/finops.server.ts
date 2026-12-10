@@ -230,8 +230,10 @@ async function run(id: string, automatic: boolean) {
             "Provider-Config-Key": c.config_key,
             "Connection-Id": c.remote_id,
             "Base-Url-Override": location.host,
-            Accept: "*/*",
-            ...headers,
+            "Nango-Proxy-Accept": "*/*",
+            ...Object.fromEntries(
+              Object.entries(headers).map(([name, value]) => ["Nango-Proxy-" + name, value]),
+            ),
           },
         });
       const cleared = await db

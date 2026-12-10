@@ -64,6 +64,110 @@ const db = (path, body, method, replace = false) =>
     body,
     method,
   );
+// Explicit staging release check for the owner's live acceptance session.
+// Log only configuration status and response shape. Financial amounts, identifiers,
+// credentials, response bodies and upstream request identifiers never enter Actions logs.
+if (env.PASS === "finops-source-check") {
+  const checks = [];
+  const record = (check_name, outcome) =>
+    checks.push({ run_id: "source-" + env.QA_RUN, check_name, outcome });
+  const definition = await nango("/integrations/matrixkeep-aws-sigv4-staging");
+  assert.equal(definition.provider, "aws-sigv4");
+  const config = definition.integration_config || {};
+  const arn = config.trustedPrincipalArn || config.trusted_principal_arn;
+  record(
+    "AWS broker",
+    JSON.stringify({
+      mode: ["builtin", "custom"].includes(config.stsMode) ? config.stsMode : "unreported",
+      s3: config.service === "s3",
+      missing: Array.isArray(definition.missing_fields) ? definition.missing_fields.length : null,
+      trustedPrincipal:
+        typeof arn === "string" &&
+        /^arn:aws:iam::[0-9]{12}:(role|user)\/[a-zA-Z0-9+=,.@_/-]+$/.test(arn)
+          ? arn
+          : "unreported",
+    }),
+  );
+  const profiles = await db("profiles?select=id&account_type=eq.business&org_name=eq.zai%20Ltd");
+  assert.equal(profiles.length, 1);
+  const u = profiles[0].id;
+  const connections = await db(
+    "spend_connections?select=id,remote_id,config_key&workspace_id=is.null&user_id=eq." +
+      u +
+      "&account_id=eq." +
+      u +
+      "&status=eq.connected&provider=eq.openai-admin",
+  );
+  assert.equal(connections.length, 1);
+  const c = connections[0];
+  const jobs = await db("finops_jobs?select=approved_remote,recurring&connection=eq." + c.id);
+  assert.ok(jobs.length === 1 && jobs[0].recurring && jobs[0].approved_remote === c.remote_id);
+  assert.equal(c.config_key, "matrixkeep-openai-admin-staging");
+  const start = Math.floor(
+    Date.UTC(new Date().getUTCFullYear(), new Date().getUTCMonth(), 1) / 1000,
+  );
+  for (const [label, path] of [
+    ["costs", "costs"],
+    ["usage", "usage/completions"],
+  ]) {
+    try {
+      const r = await fetch(
+        "https://api.nango.dev/proxy/v1/organization/" + path + "?start_time=" + start + "&limit=1",
+        {
+          headers: {
+            Authorization: "Bearer " + env.NANGO_API_KEY,
+            "Provider-Config-Key": c.config_key,
+            "Connection-Id": c.remote_id,
+          },
+          signal: AbortSignal.timeout(45000),
+          redirect: "error",
+        },
+      );
+      const payload = await r.json().catch(() => null);
+      const codes = [
+        payload?.error?.code,
+        payload?.error?.type,
+        payload?.code,
+        payload?.type,
+        payload?.error?.payload?.error?.code,
+      ];
+      const known = [
+        "insufficient_quota",
+        "organization_spend_limit_exceeded",
+        "rate_limit_exceeded",
+        "invalid_api_key",
+        "invalid_request_error",
+        "invalid_connection",
+        "proxy_request_failed",
+        "permission_denied",
+        "server_error",
+      ];
+      const retryAfter = r.headers.get("retry-after");
+      record(
+        "OpenAI " + label,
+        JSON.stringify({
+          status: r.status,
+          code: known.find((x) => codes.includes(x)) || null,
+          retrySeconds: retryAfter && /^\d{1,7}$/.test(retryAfter) ? Number(retryAfter) : null,
+          buckets: Array.isArray(payload?.data) ? payload.data.length : null,
+          records: Array.isArray(payload?.data)
+            ? payload.data.reduce(
+                (n, b) => n + (Array.isArray(b.results) ? b.results.length : 0),
+                0,
+              )
+            : null,
+        }),
+      );
+      if (!r.ok) break;
+    } catch (e) {
+      record("OpenAI " + label, e.name === "TimeoutError" ? "Timed out" : "Transport unavailable");
+      break;
+    }
+  }
+  await db("release_qa_checks", checks);
+  console.log("Read-only staging source checks recorded.");
+  process.exit(0);
+}
 assert.equal((await nango("/integrations/matrixkeep-github-staging")).provider, "github");
 if (env.PASS === "openai-readiness") {
   const key = "openai-admin";
