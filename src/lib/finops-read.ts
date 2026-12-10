@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { gunzipSync } from "node:zlib";
 import { createHash } from "node:crypto";
 import {
   parseFile,
@@ -109,6 +110,11 @@ export function focus(key: string, raw: unknown) {
     });
   });
 }
+export function exportText(bytes: Buffer) {
+  const compressed = bytes[0] === 0x1f && bytes[1] === 0x8b;
+  if (bytes.length > 750000) throw Error("Export too large");
+  return (compressed ? gunzipSync(bytes, { maxOutputLength: 750000 }) : bytes).toString("utf8");
+}
 export function objectRead(key: string, locator: string) {
   const parts = locator.split("/");
   const zone = key === "google-cloud-storage" ? "" : (parts.shift() ?? "");
@@ -118,7 +124,10 @@ export function objectRead(key: string, locator: string) {
     !/^[-a-z0-9]{3,63}$/.test(bucket) ||
     !parts.length ||
     parts.some((t) => !/^[-a-zA-Z0-9_.=]+$/.test(t) || t === ".." || t === ".") ||
-    !/[.](csv|json)$/i.test(parts.at(-1)!) ||
+    !(
+      /[.](csv|json)$/i.test(parts.at(-1)!) ||
+      (key === "aws-sigv4" && /[.]csv[.]gz$/i.test(parts.at(-1)!))
+    ) ||
     locator.length > 300
   )
     throw Error("Invalid export path");
