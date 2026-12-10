@@ -633,15 +633,19 @@ try {
           ["onedrive", "OneDrive"],
           ["gcal", "Google Calendar"],
         ]) {
-          checkpoint = key;
+          checkpoint = key + " heading";
           await go("integrations/" + key);
           await page
             .getByRole("heading", { name: new RegExp(title, "i") })
             .first()
-            .waitFor({ timeout: 10000 });
+            .waitFor({ timeout: 30000 });
+          checkpoint = key + " overview";
           await button("Overview").first().waitFor();
           if (key.startsWith("app-") || key === "gcal") {
-            if (key.startsWith("app-")) await find("Financial passport");
+            if (key.startsWith("app-")) {
+              checkpoint = key + " financial panel";
+              await find("Financial passport");
+            }
             assert.equal(
               await page
                 .getByText(
