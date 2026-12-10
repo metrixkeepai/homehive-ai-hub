@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { spendDb as db, spendAccess, spendRollout } from "./spend.server";
 import { nango, stagingNango, verifyConfig } from "./spend-nango.server";
 import { stores, operation, sector, type Row } from "./finops";
-import { objectRead, retrieve, validate, focus } from "./finops-read";
+import { exportText, objectRead, retrieve, validate, focus } from "./finops-read";
 
 export async function flag(u: string, k: string, w: string | null = null, owner = u) {
   if (!stagingNango()) return false;
@@ -231,8 +231,8 @@ async function run(id: string, automatic: boolean) {
           }
           parts.push(v.value);
         }
-        const body = Buffer.concat(parts).toString("utf8");
-        return stores.includes(p) ? body : JSON.parse(body);
+        const bytes = Buffer.concat(parts);
+        return stores.includes(p) ? exportText(bytes) : JSON.parse(bytes.toString("utf8"));
       },
       !job.success,
       undefined,
