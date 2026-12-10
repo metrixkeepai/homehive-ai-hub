@@ -59,7 +59,7 @@ export function sector(key: string) {
 }
 export const operations: Record<string, string> = {
   "aws-sigv4":
-    "Daily · read one existing S3 FOCUS export. Use only s3:GetObject restricted to that object. Service must be s3. Enter region/bucket/object.csv. Reads can incur request and transfer charges.",
+    "Daily · read one existing S3 FOCUS export. Use only s3:GetObject restricted to that object. Service must be s3. Enter region/bucket/object.csv or region/bucket/object.csv.gz. Each file supports up to 500 records and 750 KB uncompressed. Reads can incur request and transfer charges.",
   "azure-blob-storage":
     "Daily · read one existing Azure FOCUS blob. Use a dedicated principal with Storage Blob Data Reader only. Enter account/container/object.csv. Reads can incur request and transfer charges.",
   "google-cloud-storage":
