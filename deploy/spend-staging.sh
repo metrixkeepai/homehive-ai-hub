@@ -36,11 +36,11 @@ if [[ "$action" == *"[catalogue]"* ]]; then
 fi
 if [[ "$action" == *"[preview]"* ]]; then
  [[ "$previous" == "matrixkeep-staging-web-00253-huq" ]]
- [[ $(git rev-parse HEAD:bun.lock) == 4513217510410f4217d9bc59a2c6105174af0bbe ]]
+ [[ $(git rev-parse HEAD:bun.lock) == e33813c53108f52324c1b9b5db45163a632055c6 ]]
  git fetch --no-tags --depth=1 origin c443c880929ad072280176eb7f2099ecd7728dd9
  git diff --name-only c443c880929ad072280176eb7f2099ecd7728dd9 HEAD > /tmp/finops-files
  cat /tmp/finops-files
- if grep -Ev '^(scripts/nango/staging-wave[.]json|bun[.]lock|[.]dockerignore|[.]github/workflows/(verify|spend-staging)[.]yml|deploy/(finops[a-z.-]*[.]sql|spend-staging[.]sh)|scripts/(nango/(finops-catalogue|readiness)|finops-qa)[.]mjs|src/components/hv/(Feature|PassportModal|Finops|SpendViews|SpendHub)[.]tsx|src/components/hv/navigation([.]test)?[.]ts|src/lib/(features[.]functions|finops[a-z.-]*|spend-integrations[.]functions|spend-nango[.]server|spend[.]server)[.]ts|src/routes/api/internal/spend-events[.]ts)$' /tmp/finops-files;then exit 1;fi
+ if grep -Ev '^(scripts/nango/staging-wave[.]json|bun[.]lock|package[.]json|deploy/finops-aws-role[.]yaml|[.]dockerignore|[.]github/workflows/(verify|spend-staging)[.]yml|deploy/(finops[a-z.-]*[.]sql|spend-staging[.]sh)|scripts/(nango/(finops-catalogue|readiness)|finops-qa)[.]mjs|src/components/hv/(Feature|PassportModal|Finops|SpendViews|SpendHub)[.]tsx|src/components/hv/navigation([.]test)?[.]ts|src/lib/(features[.]functions|finops[a-z.-]*|spend-integrations[.]functions|spend-nango[.]server|spend[.]server)[.]ts|src/routes/api/internal/spend-events[.]ts)$' /tmp/finops-files;then exit 1;fi
  bash scripts/nango/cache-logos.sh
  tag="$repo/web:finops-$head_sha"
  docker build --target runtime --label "org.opencontainers.image.revision=$head_sha" -t "$tag" .
@@ -125,3 +125,4 @@ if [[ "$relay" == true ]];then
  echo "Canonical acceptance PASS 100% $rev $source $root $image"
  trap - EXIT
 fi
+

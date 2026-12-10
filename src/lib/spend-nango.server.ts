@@ -6,6 +6,14 @@ import { spendDb, spendAccess } from "./spend.server";
 export const stagingNango = () =>
   process.env["APP_ENV"] === "staging" &&
   process.env["EXPECTED_SUPABASE_REF"] === "cdfpupivjjamhvmfcvry";
+export class NangoThrottle extends Error {
+  constructor(
+    category: string,
+    readonly retryAfterMs: number,
+  ) {
+    super("Provider request failed (429). " + category);
+  }
+}
 export async function nango(path: string, init: RequestInit = {}) {
   const key = process.env["NANGO_API_KEY"];
   if (!stagingNango() || !key) throw Error("Staging provider configuration required.");
@@ -27,7 +35,13 @@ export async function nango(path: string, init: RequestInit = {}) {
       "rate_limit_exceeded",
     ];
     const category = known.find((code) => reported.includes(code)) ?? "rate_or_quota_limit";
-    throw Error("Provider request failed (429). " + category);
+    const delay = r.headers.get("retry-after");
+    const ms =
+      delay && /^\d+$/.test(delay) ? Number(delay) * 1000 : Date.parse(delay || "") - Date.now();
+    throw new NangoThrottle(
+      category,
+      Number.isFinite(ms) ? Math.min(7 * 86400000, Math.max(0, ms)) : 0,
+    );
   }
   if (!r.ok && !(init.method === "DELETE" && r.status === 404))
     throw Error("Provider request failed (" + r.status + ").");

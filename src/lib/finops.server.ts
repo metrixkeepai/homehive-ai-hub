@@ -1,6 +1,7 @@
+import { exportLocation, manifests, readDelivery } from "./finops-focus";
 import { randomUUID } from "node:crypto";
 import { spendDb as db, spendAccess, spendRollout } from "./spend.server";
-import { nango, stagingNango, verifyConfig } from "./spend-nango.server";
+import { NangoThrottle, nango, stagingNango, verifyConfig } from "./spend-nango.server";
 import { stores, operation, sector, type Row } from "./finops";
 import { exportText, objectRead, retrieve, validate, focus } from "./finops-read";
 
@@ -134,7 +135,8 @@ export async function consent(
   if (mode === "monitor" && !gate.monitor) throw Error("Automatic monitoring unavailable");
   if (!gate.plan.connected_apps?.on || c.status !== "connected")
     throw Error("Connection unavailable");
-  if (stores.includes(p)) objectRead(p, locator);
+  if (p === "aws-sigv4" && locator.endsWith("/")) exportLocation(locator);
+  else if (stores.includes(p)) objectRead(p, locator);
   if (p === "cloudflare" && !/^[a-f0-9]{32}$/.test(locator)) throw Error("Invalid billing account");
   if (locator) {
     const old = await db.from("finops_jobs").select("locator").eq("connection", c.id).maybeSingle();
@@ -153,6 +155,20 @@ export async function consent(
   if (r.error) throw Error("Consent unavailable");
   await event(u, w, p, mode === "once" ? "One financial read authorised" : "Monitoring authorised");
   await run(String(c.id), false);
+}
+function pRetryable(provider: string | undefined, status: string | undefined, e: unknown) {
+  if (
+    provider === "aws-sigv4" &&
+    e instanceof Error &&
+    e.message === "Waiting for AWS manifest delivery"
+  )
+    return true;
+  return (
+    provider === "openai-admin" &&
+    status === "429" &&
+    e instanceof Error &&
+    !/insufficient_quota|organization_spend_limit_exceeded/.test(e.message)
+  );
 }
 async function run(id: string, automatic: boolean) {
   const attempt = new Date(),
@@ -205,6 +221,91 @@ async function run(id: string, automatic: boolean) {
       throw Error("Configuration required");
     stage = "Mapping";
     await verifyConfig(p, c.config_key);
+    if (p === "aws-sigv4" && job.locator.endsWith("/")) {
+      stage = "AWS export";
+      const location = exportLocation(job.locator);
+      const read = (path: string, headers: Record<string, string>) =>
+        nango("/proxy" + path, {
+          headers: {
+            "Provider-Config-Key": c.config_key,
+            "Connection-Id": c.remote_id,
+            "Base-Url-Override": location.host,
+            Accept: "*/*",
+            ...headers,
+          },
+        });
+      const cleared = await db
+        .from("finops_focus_stage")
+        .delete()
+        .eq("connection", id)
+        .neq("ticket", ticket);
+      if (cleared.error) throw Error("Unable to clear interrupted import");
+      let periods = 0;
+      for await (const entry of manifests(location, read)) {
+        const result = await readDelivery(
+          location,
+          entry,
+          read,
+          async (fingerprint) => {
+            const prior = await db
+              .from("finops_focus_periods")
+              .select("snapshot")
+              .eq("connection", id)
+              .eq("partition", entry.partition)
+              .maybeSingle();
+            if (prior.error) throw Error("Checkpoint unavailable");
+            return prior.data?.snapshot === fingerprint;
+          },
+          async (items) => {
+            const staged = await db
+              .from("finops_focus_stage")
+              .insert(items.map((item) => ({ connection: id, ticket, ref: item.ref, item })));
+            if (staged.error) throw Error("Unable to stage FOCUS rows");
+            // Keep long-running imports leased while each bounded batch makes progress.
+            const held = await db
+              .from("finops_jobs")
+              .update({ attempted: new Date().toISOString() })
+              .eq("connection", id)
+              .eq("lease", ticket)
+              .select("connection")
+              .single();
+            if (held.error) throw Error("AWS import lease changed");
+          },
+        );
+        if (result) {
+          const published = await db.rpc("finops_focus_publish", {
+            job: id,
+            ticket_id: ticket,
+            period_key: entry.partition,
+            fingerprint: result.snapshot,
+            expected_count: result.count,
+          });
+          if (published.error) throw Error("AWS reconciliation failed");
+        }
+        periods++;
+      }
+      if (!periods) throw Error("Waiting for AWS manifest delivery");
+      const done = await db
+        .from("finops_jobs")
+        .update({
+          lease: null,
+          success: new Date().toISOString(),
+          failures: 0,
+          error: null,
+          due: new Date(Date.now() + 86400000).toISOString(),
+          stats: {
+            Coverage: "AWS FOCUS 1.2 · incurred charges",
+            "Billing periods": String(periods),
+          },
+        })
+        .eq("connection", id)
+        .eq("lease", ticket)
+        .select("connection")
+        .single();
+      if (done.error) throw Error("AWS import lease changed");
+      await event(u, w, p, "Financial sync completed");
+      return;
+    }
     const { rows, stats } = await retrieve(
       p,
       async (path, headers) => {
@@ -264,20 +365,22 @@ async function run(id: string, automatic: boolean) {
     const status =
       e instanceof Error ? e.message.match(/^Provider request failed \((\d{3})\)/)?.[1] : undefined;
     const error =
-      status === "429" && e instanceof Error
-        ? stage +
-          " HTTP 429 · " +
-          (e.message.endsWith("insufficient_quota") ||
-          e.message.endsWith("organization_spend_limit_exceeded")
-            ? "provider quota reached"
-            : "rate or quota limit")
-        : status
-          ? stage + " HTTP " + status + " · check permissions and availability"
-          : e instanceof Error && ["TimeoutError", "AbortError"].includes(e.name)
-            ? stage + " request timed out"
-            : e instanceof Error && e.name === "ZodError"
-              ? stage + " response failed validation"
-              : stage + " financial read rejected · check scope, mapping or response format";
+      e instanceof Error && e.message === "Waiting for AWS manifest delivery"
+        ? e.message
+        : status === "429" && e instanceof Error
+          ? stage +
+            " HTTP 429 · " +
+            (e.message.endsWith("insufficient_quota") ||
+            e.message.endsWith("organization_spend_limit_exceeded")
+              ? "provider quota reached"
+              : "rate or quota limit")
+          : status
+            ? stage + " HTTP " + status + " · check permissions and availability"
+            : e instanceof Error && ["TimeoutError", "AbortError"].includes(e.name)
+              ? stage + " request timed out"
+              : e instanceof Error && e.name === "ZodError"
+                ? stage + " response failed validation"
+                : stage + " financial read rejected · check scope, mapping or response format";
     await db
       .from("finops_jobs")
       .update({
@@ -285,8 +388,18 @@ async function run(id: string, automatic: boolean) {
         error,
         failures: job.failures + 1,
         ...(partial ? { stats: partial, recurring: false } : {}),
-        due: new Date(Date.now() + Math.min(1440, 15 * 2 ** job.failures) * 60000).toISOString(),
-        ...(status === "403" || status === "401" || job.failures >= 5 ? { recurring: false } : {}),
+        due: new Date(
+          Date.now() +
+            Math.max(
+              Math.min(1440, 15 * 2 ** job.failures) * 60000,
+              e instanceof NangoThrottle ? e.retryAfterMs : 0,
+            ),
+        ).toISOString(),
+        ...(status === "403" ||
+        status === "401" ||
+        (job.failures >= 5 && !pRetryable(c?.provider, status, e))
+          ? { recurring: false }
+          : {}),
       })
       .eq("connection", id)
       .eq("lease", ticket);

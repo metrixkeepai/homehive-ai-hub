@@ -503,11 +503,17 @@ export function FinancialPanel({
         {connected && (stores.includes(provider) || provider === "cloudflare") && (
           <label>
             Authorised scope
+            {provider === "aws-sigv4" && (
+              <span className="block text-sm">
+                For Parquet, enter region/bucket/export-folder/ including the final slash. Select
+                the folder containing metadata and data.
+              </span>
+            )}
             <input
               className={field}
               disabled={!!job?.locator}
               value={job?.locator || locator}
-              onChange={(e) => setLocator(e.target.value.trim())}
+              onChange={(e) => setLocator(e.target.value)}
             />
           </label>
         )}

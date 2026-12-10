@@ -392,7 +392,9 @@ export async function retrieve(
             ref: id([b.start_time, r.line_item, r.project_id]),
             day: new Date(b.start_time * 1000).toISOString().slice(0, 10),
             kind: "Incurred",
-            amount: r.amount.value,
+            amount: /^-?\d+(?:\.\d+)?e[-+]\d+$/i.test(r.amount.value)
+              ? Number(r.amount.value).toFixed(12)
+              : r.amount.value,
             currency: r.amount.currency.toUpperCase(),
             service: r.line_item ?? "",
             project: r.project_id ?? "",
