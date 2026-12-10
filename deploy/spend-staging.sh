@@ -80,16 +80,16 @@ echo "Both live and ready probes passed. Unsigned financial requests rejected."
 relay=false
 if [[ "$previous" == "$rev" && "$action" == *"[qa]"* ]];then relay=true;url=$origin;fi
 if [[ "$action" == *"[accept]"* ]];then
- [[ "$previous" == "matrixkeep-staging-web-00246-wax" && "$source" == "18965d4a01007c5e731926b5f20b5f0aac4c17d2" ]]
+ [[ "$previous" == "matrixkeep-staging-web-00246-wax" && "$source" == "83047dc98aa3aa019cc173aee94a9c24d36b2656" ]]
  [[ $(jq -r .metadata.generation <<<"$before") == $(jq -r .metadata.generation <<<"$after") ]]
  [[ $(jq -r .status.latestReadyRevisionName <<<"$after") == "$rev" && $(jq -r .status.latestCreatedRevisionName <<<"$after") == "$rev" ]]
  # Compare service identity, resources, probe settings, encrypted key references and all environment values without printing them.
  jq -es 'def settings: .spec | del(.containers[0].image) | .containers[0].env |= sort_by(.name); (.[0]|settings)==(.[1]|settings)' <(echo "$original") <(echo "$identity") >/dev/null
- for id in 48553469985 48553457345; do
+ for id in 48560619433 48560603323; do
   gh api "repos/$GITHUB_REPOSITORY/actions/runs/$id" | jq -e --arg sha "$source" '.head_sha==$sha and .conclusion=="success"' >/dev/null
  done
  git fetch --no-tags --depth=1 origin "$source"
- [[ $(git diff --name-only "$source" HEAD) == $'deploy/finops-dispatch-canonical.sql\ndeploy/spend-staging.sh' ]]
+ [[ $(git diff --name-only "$source" HEAD) == 'deploy/spend-staging.sh' ]]
  rollback(){
   serving=$(gcloud run services describe "$service" "${args[@]}" --format=json|jq -r '.status.traffic[]|select(.percent==100)|.revisionName')
   if [[ "$serving" == "$rev" ]];then gcloud run services update-traffic "$service" "${args[@]}" --to-revisions="$previous=100";fi
