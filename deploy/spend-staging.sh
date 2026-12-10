@@ -23,7 +23,9 @@ if [[ "$action" == *"[catalogue]"* ]]; then
  printf 'FROM node:24.22.3-bookworm-slim@sha256:dc26ae92c9fb15cf6b1d63e20f0944b2efe0f115b20e00be48fb23fceb061c54\nCOPY staging-wave.json /wave.json\nCOPY readiness.mjs /job.mjs\nUSER node\nCMD ["node","/job.mjs"]\n' | docker build -t "$tag" -f - scripts/nango
  docker push "$tag"
  image=$(docker inspect --format '{{index .RepoDigests 0}}' "$tag")
- for pass in 1; do
+ pass=1
+ [[ "$action" != *"[openai-readiness]"* ]] || pass=openai-readiness
+ for pass in "$pass"; do
  gcloud run jobs deploy matrixkeep-staging-spend-qa "${args[@]}" --image="$image" --command=node --args=/job.mjs --max-retries=0 --tasks=1 --task-timeout=600s --service-account="matrixkeep-web@$project.iam.gserviceaccount.com" --set-secrets="$bindings,NANGO_API_KEY=NANGO_API_KEY:latest" --set-env-vars="APP_ENV=staging,NANGO_ENVIRONMENT=dev,QA_RUN=$GITHUB_RUN_ID,PASS=$pass" --execute-now --wait
  done
  [[ "$action" == *"[preview]"* || "$action" == *"[qa]"* ]] || exit 0

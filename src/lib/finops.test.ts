@@ -69,17 +69,27 @@ describe("connector financial ledger", () => {
   it("normalises AI costs and unit usage without cash", async () => {
     const a = await retrieve(
       "openai-admin",
-      async (path) => path.includes("/usage/completions") ? ({ has_more: false, data: [{results: [{input_tokens: 10, output_tokens: 3, num_model_requests: 1}]}] }) : ({
-        has_more: false,
-        data: [
-          {
-            start_time: Date.parse(now) / 1000,
-            results: [
-              { amount: { value: 0.06, currency: "usd" }, line_item: "input", project_id: "a" },
-            ],
-          },
-        ],
-      }),
+      async (path) =>
+        path.includes("/usage/completions")
+          ? {
+              has_more: false,
+              data: [{ results: [{ input_tokens: 10, output_tokens: 3, num_model_requests: 1 }] }],
+            }
+          : {
+              has_more: false,
+              data: [
+                {
+                  start_time: Date.parse(now) / 1000,
+                  results: [
+                    {
+                      amount: { value: 0.06, currency: "usd" },
+                      line_item: "input",
+                      project_id: "a",
+                    },
+                  ],
+                },
+              ],
+            },
       true,
       now,
     );

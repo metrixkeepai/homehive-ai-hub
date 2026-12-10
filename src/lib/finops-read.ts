@@ -387,14 +387,29 @@ export async function retrieve(
             project: r.project_id ?? "",
           });
       const count = z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER);
-      const usage = z.object({
-        has_more: z.literal(false),
-        data: z.array(z.object({ results: z.array(z.object({
-          input_tokens: count, output_tokens: count, num_model_requests: count,
-        })) })),
-      }).parse(await read("/v1/organization/usage/completions?start_time=" +
-        start.getTime() / 1000 + "&bucket_width=1d&limit=10"));
-      const results = usage.data.flatMap(bucket => bucket.results);
+      const usage = z
+        .object({
+          has_more: z.literal(false),
+          data: z.array(
+            z.object({
+              results: z.array(
+                z.object({
+                  input_tokens: count,
+                  output_tokens: count,
+                  num_model_requests: count,
+                }),
+              ),
+            }),
+          ),
+        })
+        .parse(
+          await read(
+            "/v1/organization/usage/completions?start_time=" +
+              start.getTime() / 1000 +
+              "&bucket_width=1d&limit=10",
+          ),
+        );
+      const results = usage.data.flatMap((bucket) => bucket.results);
       stats["Completion usage since"] = start.toISOString().slice(0, 10);
       for (const [label, field] of [
         ["Completion input tokens", "input_tokens"],

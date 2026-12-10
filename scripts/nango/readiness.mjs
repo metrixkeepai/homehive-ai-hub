@@ -65,6 +65,32 @@ const db = (path, body, method, replace = false) =>
     method,
   );
 assert.equal((await nango("/integrations/matrixkeep-github-staging")).provider, "github");
+if (env.PASS === "openai-readiness") {
+  const key = "openai-admin";
+  const config = "matrixkeep-openai-admin-staging";
+  const definition = await nango("/integrations/" + config);
+  assert.equal(definition.provider, key);
+  assert.equal(definition.unique_key, config);
+  assert.deepEqual(definition.missing_fields, []);
+  const session = await nango("/connect/sessions", {
+    allowed_integrations: [config],
+    tags: { end_user_id: "matrixkeep-staging-readiness" },
+  });
+  assert.equal(new URL(session.connect_link).origin, "https://connect.nango.dev");
+  const target = "spend_providers?key=eq." + key + "&config_key=eq." + config + "&visible=eq.true";
+  const [row] = await db(target + "&select=capabilities");
+  assert.ok(row);
+  if (!row.capabilities.includes("AUTH")) {
+    assert.deepEqual(row.capabilities, []);
+    await db(target + "&capabilities=eq." + encodeURIComponent("{}"), {
+      capabilities: ["AUTH"], auth_setup: "per_user", tier: "Beta",
+    }, "PATCH");
+  }
+  const [published] = await db(target + "&select=capabilities");
+  assert.ok(published.capabilities.includes("AUTH"));
+  console.log("Restricted OpenAI connection initiation verified. Billing awaits customer consent.");
+  process.exit(0);
+}
 const list = await nango("/providers"),
   definitions = await nango("/integrations");
 assert(
