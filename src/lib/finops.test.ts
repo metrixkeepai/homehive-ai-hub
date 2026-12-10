@@ -255,3 +255,15 @@ it("rejects a mismatched cloud, forged provenance and invalid currency", () => {
   expect(() => validate({ ...row("5").item, source: "Provider" })).toThrow();
   expect(() => validate({ ...row("5").item, currency: "XXX" })).toThrow();
 });
+
+it("accepts a bounded AWS gzip CSV export and rejects excessive expansion", async () => {
+  const { gzipSync } = await import("node:zlib");
+  const { exportText, objectRead } = await import("./finops-read");
+  expect(objectRead("aws-sigv4", "eu-west-2/bucket/billing.csv.gz").path).toBe(
+    "/bucket/billing.csv.gz",
+  );
+  expect(exportText(gzipSync("ProviderName,BilledCost\nAWS,1.00"))).toBe(
+    "ProviderName,BilledCost\nAWS,1.00",
+  );
+  expect(() => exportText(gzipSync(Buffer.alloc(750001)))).toThrow();
+});
