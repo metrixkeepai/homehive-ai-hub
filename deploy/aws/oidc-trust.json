@@ -2,11 +2,11 @@
   "Version":"2012-10-17",
   "Statement":[{
     "Effect":"Allow",
-    "Principal":{"Federated":"arn:aws:iam::<ACCOUNT>:oidc-provider/token.actions.githubusercontent.com"},
+    "Principal":{"Federated":"arn:aws:iam::093466102726:oidc-provider/token.actions.githubusercontent.com"},
     "Action":"sts:AssumeRoleWithWebIdentity",
     "Condition":{"StringEquals":{
       "token.actions.githubusercontent.com:aud":"sts.amazonaws.com",
-      "token.actions.githubusercontent.com:sub":"repo:metrixkeepai/homehive-ai-hub:environment:matrixkeep-aws-staging"
+      "token.actions.githubusercontent.com:sub":"repo:metrixkeepai@340979120/homehive-ai-hub@1414320559:environment:matrixkeep-aws-staging"
     }}
   }]
 }

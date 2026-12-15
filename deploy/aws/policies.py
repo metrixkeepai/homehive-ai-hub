@@ -1,7 +1,7 @@
 """Generate separate draft policies. No API calls. No grants applied."""
 import json,re,sys
-account=sys.argv[1]
-assert re.fullmatch('[0-9]{12}',account)
+account='093466102726'
+if sys.argv[1:] not in ([],[account]): raise SystemExit('Only the MatrixKeep staging member is accepted')
 def arn(service,resource,region='eu-west-2'):
     return f'arn:aws:{service}:{region}:{account}:{resource}'
 def allow(actions,resources,condition=None):

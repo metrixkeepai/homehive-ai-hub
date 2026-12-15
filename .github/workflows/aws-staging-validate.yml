@@ -1,0 +1,37 @@
+name: MatrixKeep AWS offline validation
+on:
+  push:
+    branches: [feature/aws-staging-native]
+    paths: ['deploy/aws/**', '.github/workflows/aws-staging-validate.yml']
+permissions:
+  contents: read
+jobs:
+  validate:
+    if: github.repository == 'metrixkeepai/homehive-ai-hub' && github.ref == 'refs/heads/feature/aws-staging-native'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    env:
+      CHECKPOINT_DISABLE: "1"
+      AWS_EC2_METADATA_DISABLED: "true"
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Verify Terraform without state or AWS credentials
+        working-directory: deploy/aws
+        run: |
+          set -euo pipefail
+          curl -fsSL https://releases.hashicorp.com/terraform/1.12.2/terraform_1.12.2_linux_amd64.zip -o "$RUNNER_TEMP/tf.zip"
+          echo "1eaed12ca41fcfe094da3d76a7e9aa0639ad3409c43be0103ee9f5a1ff4b7437  $RUNNER_TEMP/tf.zip" | sha256sum -c -
+          unzip -q "$RUNNER_TEMP/tf.zip" terraform -d "$RUNNER_TEMP"
+          "$RUNNER_TEMP/terraform" fmt -check
+          "$RUNNER_TEMP/terraform" init -input=false -backend=false -lockfile=readonly
+          "$RUNNER_TEMP/terraform" validate -no-color
+      - name: Check source, credentials policy and isolated adapters
+        working-directory: deploy/aws
+        run: |
+          set -euo pipefail
+          python3 -m unittest test_identity
+          python3 parity.py | cmp - parity.csv
+          "$RUNNER_TOOL_CACHE"/node/24.*/x64/bin/node check.mjs

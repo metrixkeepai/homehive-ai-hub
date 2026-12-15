@@ -28,7 +28,7 @@ try {
  assert.equal(baseline.service.traffic[0].percent,100);
  const tf=['tasks','schedule','foundation'].map(n=>readFileSync(n+'.tf','utf8')).join('\n');
  assert.doesNotMatch(tf,/matrixkeep-finops-staging|AdministratorAccess|publicly_accessible\s*=\s*true|aws_s3_object/);
- for (const expected of ['desired_count = 0','state = "DISABLED"','block_public_policy = true','deletion_protection = true','rds.force_ssl','use_lockfile = true']) assert.ok(tf.includes(expected));
+ for (const expected of ['desired_count = 0','state = "DISABLED"','block_public_policy = true','deletion_protection = true','rds.force_ssl','use_lockfile = true']) assert.ok(tf.replace(/ +/g," ").includes(expected));
  for(const [lang,phrase,money] of [
    ['en','Sain bought Bosch AB-42','120.50'],['ml','സൈൻ വാങ്ങിയ Bosch AB-42','120.50'],
    ['hi','सैन ने Bosch AB-42 खरीदा','१२०.५०'],['ta','சைன் வாங்கிய Bosch AB-42','120.50'],
