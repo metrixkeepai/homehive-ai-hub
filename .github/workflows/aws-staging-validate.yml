@@ -28,6 +28,7 @@ jobs:
           "$RUNNER_TEMP/terraform" fmt -check
           "$RUNNER_TEMP/terraform" init -input=false -backend=false -lockfile=readonly
           "$RUNNER_TEMP/terraform" validate -no-color
+          "$RUNNER_TEMP/terraform" test -no-color
       - name: Check source, credentials policy and isolated adapters
         working-directory: deploy/aws
         run: |
@@ -35,3 +36,32 @@ jobs:
           python3 -m unittest test_identity
           python3 parity.py | cmp - parity.csv
           "$RUNNER_TOOL_CACHE"/node/24.*/x64/bin/node check.mjs
+      - name: Run embedded database checks with no application credentials
+        run: |
+          set -euo pipefail
+          node_bin=( "$RUNNER_TOOL_CACHE"/node/24.*/x64/bin )
+          export PATH="${node_bin[0]}:$PATH"
+          npm install --prefix "$RUNNER_TEMP/db" --no-audit --no-fund --ignore-scripts @electric-sql/pglite@0.5.9
+          ln -s "$RUNNER_TEMP/db/node_modules" node_modules
+          python3 deploy/aws/db-test.py
+          node --test server/email/email.test.mjs server/email/invitation-envelope.test.mjs
+  images:
+    if: github.repository == 'metrixkeepai/homehive-ai-hub' && github.ref == 'refs/heads/feature/aws-staging-native'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Build local images with no registry push
+        run: |
+          set -euo pipefail
+          python3 deploy/aws/overlay.py "$RUNNER_TEMP/isolated"
+          cd "$RUNNER_TEMP/isolated"
+          curl -fsSL https://truststore.pki.rds.amazonaws.com/eu-west-2/eu-west-2-bundle.pem -o server/email/rds-ca.crt
+          echo '17c557502061c4879b844fff983288a2fb07d520f4cf2a5de60f5cda800a4494  server/email/rds-ca.crt' | sha256sum -c -
+          for target in runtime migrator tick connector-worker; do
+            docker build --target "$target" -t "mk-local/$target:check" .
+          done
+          docker build -f server/email/Dockerfile -t mk-local/mail:check .

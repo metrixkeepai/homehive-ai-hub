@@ -3,12 +3,32 @@ import {readFileSync, mkdtempSync, rmSync} from 'node:fs';
 import {execFileSync} from 'node:child_process';
 import {tmpdir} from 'node:os';
 import {fileURLToPath} from 'node:url';
-import {numericEntities, speechLocale,translationRisk} from '../../src/lib/speech-facts.ts';
+
 process.chdir(fileURLToPath(new URL('.',import.meta.url)));
 const tmp=mkdtempSync(tmpdir()+'/mk-');
 try {
  const dir=tmp+'/src';
- execFileSync('python3',['overlay.py',dir]);
+ if(process.argv.includes('--source-test')){
+   execFileSync('python3',['-c',`import shutil,sys
+from pathlib import Path
+from overlay import adapt,root
+out=Path(sys.argv[1])
+shutil.copytree(root,out,ignore=shutil.ignore_patterns('.git','.terraform','node_modules','.env*','*.pem','*.key','*.tfstate*'))
+adapt(out)`,dir]);
+ }else execFileSync('python3',['overlay.py',dir]);
+ const {numericEntities,speechLocale,translationRisk}=await import(dir+'/src/lib/speech-facts.ts');
+ const {authTemplate,renderEmail}=await import(dir+'/server/email/render.mjs');
+ const {seraIntent}=await import(dir+'/server/sera-intent.ts');
+ assert.equal(seraIntent('show my vehicles').section,'vehicles');
+ for(const kind of ['confirmation','recovery','invite']){
+   const message=authTemplate(kind,'staging');
+   assert.match(message.html,/ConfirmationURL/);
+   assert.doesNotMatch(message.html,/run\.app|supabase\.co/);
+ }
+ const msg=renderEmail('welcome',{first_name:'QA'},'staging');
+ assert.ok(msg.text.includes('https://aws-staging.matrixkeep.com/app'));
+ assert.doesNotMatch(readFileSync(dir+'/scripts/aws-finops.sql','utf8'),/run\.app|cron\.schedule|net\.http/);
+
  for(const file of ['server/email/drain.mjs','scripts/migrate.mjs','src/lib/connector-environment.server.ts','src/lib/start-connector-worker.server.ts','src/lib/spend-nango.server.ts','src/lib/membership.functions.ts'])
    execFileSync(process.execPath,['--check',dir+'/'+file]);
  const {validateEnvironment}=await import(dir+'/server/environment.mjs');
@@ -37,7 +57,7 @@ try {
    ['ml','ഞാൻ bought Bosch AB-42','120.50']]){
     const mixed=phrase.startsWith('ഞാൻ');
     const original=phrase+' £'+money;
-    assert.equal(speechLocale(original,[mixed?'en':lang],lang),mixed?'en':lang); // Short Malayalam clause currently follows acoustic hint.
+    assert.equal(speechLocale(original,[mixed?'en':lang],lang),lang);
     if(mixed) assert.equal(speechLocale('ഞാൻ വാങ്ങിയത് Bosch AB-42',['en'],'ml'),'ml');
     assert.deepEqual(numericEntities(original,lang),numericEntities('Sain bought Bosch AB-42 £120.50'));
     assert.ok(translationRisk(original,'Sain bought Bosch AB-42 £130.50',lang));

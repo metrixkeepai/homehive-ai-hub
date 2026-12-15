@@ -11,7 +11,7 @@ def allow(actions,resources,condition=None):
 def policy(*items):return dict(Version='2012-10-17',Statement=list(items))
 repo=arn('ecr','repository/mk-aws-stg/*')
 cluster=arn('ecs','cluster/mk-aws-stg')
-roles=[arn('iam','role/mk-aws-stg-'+kind+'-'+name,'') for kind in ['task','exec'] for name in ['web','storage','mail','connector','migrate']]
+roles=[arn('iam','role/mk-aws-stg-'+kind+'-'+name,'') for kind in ['task','exec'] for name in ['web','storage','mail','connector','tick','migrate']]
 prefix=f'arn:aws:s3:::mk-aws-stg-state-{account}-eu-west-2'
 key=prefix+'/matrixkeep/aws-staging/core.tfstate'
 state=policy(allow('s3:ListBucket',prefix,{'StringLike':{'s3:prefix':['matrixkeep/aws-staging/*']}}),

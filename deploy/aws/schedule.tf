@@ -1,5 +1,5 @@
 locals {
-  timers = { mail = "cron(0/5 * * * ? *)", connector = "rate(5 minutes)" }
+  timers = { mail = "cron(0/5 * * * ? *)", connector = "rate(5 minutes)", tick = "rate(15 minutes)" }
 }
 resource "aws_scheduler_schedule_group" "stg" { name = local.name }
 resource "aws_iam_role" "timer" {

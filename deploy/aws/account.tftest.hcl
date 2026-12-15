@@ -1,0 +1,40 @@
+# Offline plan tests exercise guard conditions only. No provider calls or applied resources.
+mock_provider "aws" {
+  mock_data "aws_caller_identity" {
+    defaults = { account_id = "093466102726", arn = "arn:aws:sts::093466102726:assumed-role/mk-aws-stg-deploy/offline" }
+  }
+  mock_data "aws_availability_zones" {
+    defaults = { names = ["eu-west-2a", "eu-west-2b"] }
+  }
+}
+variables {
+  approved    = true
+  certificate = "arn:aws:acm:eu-west-2:093466102726:certificate/00000000-0000-0000-0000-000000000000"
+  alarm_topic = "arn:aws:sns:eu-west-2:093466102726:mk-aws-stg-alerts"
+  digests     = { for c in ["web", "gateway", "auth", "rest", "storage", "files", "mail", "connector", "migrate", "tick"] : c => "sha256:${join("", [for i in range(64) : "a"])}" }
+}
+run "deny_unapproved" {
+  command = plan
+  variables { approved = false }
+  expect_failures = [aws_vpc.this]
+}
+run "deny_wrong_identity" {
+  command = plan
+  override_data {
+    target = data.aws_caller_identity.current
+    values = { arn = "arn:aws:sts::093466102726:assumed-role/other/not-authorised" }
+  }
+  expect_failures = [aws_vpc.this]
+}
+run "deny_wrong_account" {
+  command = plan
+  variables { account = "000000000000" }
+  expect_failures = [var.account, aws_vpc.this]
+}
+run "verify_initial_safety" {
+  command = plan
+  assert {
+    condition     = alltrue([for s in aws_ecs_service.app : s.desired_count == 0]) && alltrue([for j in aws_scheduler_schedule.job : j.state == "DISABLED"]) && !aws_db_instance.db.publicly_accessible && aws_db_instance.db.storage_encrypted && aws_db_instance.db.deletion_protection && aws_s3_bucket_public_access_block.app.block_public_policy
+    error_message = "The first provisioning phase must remain isolated and dormant."
+  }
+}

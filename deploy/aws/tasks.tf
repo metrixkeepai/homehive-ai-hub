@@ -7,7 +7,7 @@ variable "digests" {
   }
 }
 locals {
-  groups     = { web = ["gateway", "web", "auth", "rest"], storage = ["files", "storage"], mail = ["mail"], connector = ["connector"], migrate = ["migrate"] }
+  groups     = { web = ["gateway", "web", "auth", "rest"], storage = ["files", "storage"], mail = ["mail"], connector = ["connector"], tick = ["tick"], migrate = ["migrate"] }
   components = toset(flatten(values(local.groups)))
   settings = {
     web       = ["SUPABASE_PUBLISHABLE_KEY", "VITE_SUPABASE_PUBLISHABLE_KEY", "SUPABASE_SERVICE_ROLE_KEY", "OPENAI_API_KEY", "NANGO_API_KEY", "NANGO_WEBHOOK_SIGNING_KEY", "APP_USER_CONNECTION_KEY_SECRET", "MEMBERSHIP_OUTBOX_KEY", "GOOGLE_CONNECTOR_CLIENT_ID", "GOOGLE_CONNECTOR_CLIENT_SECRET", "MICROSOFT_CONNECTOR_CLIENT_ID", "MICROSOFT_CONNECTOR_CLIENT_SECRET", "STRIPE_SECRET_KEY", "STRIPE_WEBHOOK_SECRET", "VITE_PAYMENTS_CLIENT_TOKEN"]
@@ -19,6 +19,7 @@ locals {
     mail      = ["MAIL_DATABASE_URL", "MATRIXKEEP_SMTP_HOST", "MATRIXKEEP_SMTP_PASSWORD", "MATRIXKEEP_SMTP_USER", "MATRIXKEEP_MAIL_QA_RECIPIENT", "MEMBERSHIP_OUTBOX_KEY"]
     connector = ["SUPABASE_SERVICE_ROLE_KEY", "SUPABASE_PUBLISHABLE_KEY", "APP_USER_CONNECTION_KEY_SECRET", "OPENAI_API_KEY", "GOOGLE_CONNECTOR_CLIENT_ID", "GOOGLE_CONNECTOR_CLIENT_SECRET", "MICROSOFT_CONNECTOR_CLIENT_ID", "MICROSOFT_CONNECTOR_CLIENT_SECRET"]
     migrate   = ["DATABASE_MIGRATION_URL"]
+    tick      = ["TICK_DATABASE_URL"]
   }
   common = { APP_ENV = "staging", APP_ORIGIN = local.origin, VITE_APP_ORIGIN = local.origin, SUPABASE_URL = local.origin, VITE_SUPABASE_URL = local.origin, NANGO_ENVIRONMENT = "dev" }
   config = {
@@ -30,6 +31,7 @@ locals {
     storage   = { STORAGE_BACKEND = "s3", GLOBAL_S3_BUCKET = aws_s3_bucket.app.id, REGION = "eu-west-2", TENANT_ID = local.name, POSTGREST_URL = "${local.origin}/rest/v1", AWS_DEFAULT_REGION = "eu-west-2" }
     mail      = { APP_ENV = "staging", AWS_DB_HOST = aws_db_instance.db.address, MATRIXKEEP_SMTP_PORT = "587" }
     migrate   = { APP_ENV = "staging", AWS_DB_HOST = aws_db_instance.db.address }
+    tick      = { APP_ENV = "staging", AWS_DB_HOST = aws_db_instance.db.address }
     connector = merge(local.common, { AWS_QUEUE_MODE = "scheduled" })
   }
 }
