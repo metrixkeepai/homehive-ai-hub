@@ -26,7 +26,7 @@ CREATE SCHEMA auth AUTHORIZATION supabase_auth_admin;
 ALTER ROLE supabase_auth_admin SET search_path=auth;
 GRANT USAGE ON SCHEMA auth TO postgres;
 SQL
-sql < claims.sql
+# GoTrue creates auth.uid and auth.role as their schema owner. Never pre-create them here.
 docker run -d --network "$net" --name mk-smtp axllent/mailpit:v1.27.4
 docker run -d --network "$net" --name mk-auth -e GOTRUE_API_HOST=0.0.0.0 -e GOTRUE_API_PORT=9999 \
  -e API_EXTERNAL_URL=http://mk-auth:9999 -e GOTRUE_SITE_URL=http://mk-auth:9999 \
@@ -35,7 +35,18 @@ docker run -d --network "$net" --name mk-auth -e GOTRUE_API_HOST=0.0.0.0 -e GOTR
  -e GOTRUE_EXTERNAL_EMAIL_ENABLED=true -e GOTRUE_MAILER_AUTOCONFIRM=false -e GOTRUE_MAILER_URLPATHS_CONFIRMATION=/verify \
  -e GOTRUE_SMTP_HOST=mk-smtp -e GOTRUE_SMTP_PORT=1025 -e GOTRUE_SMTP_ADMIN_EMAIL=sender@example.test \
  -e GOTRUE_RATE_LIMIT_EMAIL_SENT=20 supabase/gotrue:v2.199.0
-for i in {1..60}; do [[ "$(sql -Atc "select to_regclass('auth.users') is not null")" == t ]] && break; sleep 1; done
+for i in {1..45}; do
+  if [[ "$(docker inspect -f '{{.State.Running}}' mk-auth)" != true ]]; then
+    docker logs --tail 3 mk-auth 2>&1 | sed -E 's@postgres(ql)?://[^ ]+@REDACTED@g' | cut -c1-450
+    exit 1
+  fi
+  [[ "$(sql -Atc "select to_regclass('auth.users') is not null and to_regprocedure('auth.uid()') is not null")" == t ]] && break
+  sleep 1
+done
+sql <<'SQL'
+GRANT USAGE ON SCHEMA auth TO authenticated,anon,service_role;
+GRANT EXECUTE ON FUNCTION auth.uid(),auth.role() TO authenticated,anon,service_role;
+SQL
 sql < ../../drizzle/migrations/0000*.sql
 docker run -d --network "$net" --name mk-rest -e PGRST_DB_URI="postgres://authenticator:$dbpass@mk-pg:5432/matrixkeep?sslmode=disable" \
  -e PGRST_JWT_SECRET="$jwt" -e PGRST_DB_ANON_ROLE=anon -e PGRST_DB_SCHEMAS=public postgrest/postgrest:v14.18

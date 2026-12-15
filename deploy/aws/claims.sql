@@ -1,5 +1,5 @@
--- Use once as the dedicated auth schema owner after GoTrue schema setup.
--- Existing helpers intentionally cause a duplicate error. Review them instead of overwriting.
+-- PGlite-only fixtures for the embedded tests. GoTrue installs and owns its helpers on PostgreSQL.
+-- Never install these test functions on RDS.
 -- PostgREST verifies the token before setting transaction-local request.jwt.claims.
 CREATE FUNCTION auth.uid() RETURNS uuid LANGUAGE sql STABLE SECURITY INVOKER
 SET search_path='' AS $$
