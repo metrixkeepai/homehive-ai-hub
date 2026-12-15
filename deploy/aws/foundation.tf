@@ -59,7 +59,7 @@ resource "aws_vpc" "this" {
   lifecycle {
     prevent_destroy = true
     precondition {
-      condition     = var.approved && startswith(data.aws_caller_identity.current.arn, "arn:aws:sts::${var.account}:assumed-role/mk-aws-stg-deploy/")
+      condition     = var.approved && data.aws_caller_identity.current.account_id == "093466102726" && startswith(data.aws_caller_identity.current.arn, "arn:aws:sts::093466102726:assumed-role/mk-aws-stg-deploy/")
       error_message = "Only the dedicated deploy session after owner approval may plan infrastructure."
     }
   }

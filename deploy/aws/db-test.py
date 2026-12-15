@@ -6,16 +6,30 @@ import subprocess
 root=Path(__file__).resolve().parents[2]
 tests=root/'tests/database'
 base=(tests/'authorization.test.mjs').read_text()
+base=''.join(l for l in base.splitlines(True) if 'CREATE FUNCTION auth.uid()' not in l and 'CREATE FUNCTION auth.role()' not in l)
+base=base.replace('  const dir = new URL', '''  await db.exec(await readFile(new URL('./claims.sql',import.meta.url),'utf8'));
+  const dir = new URL''')
 insert=base.index('  await db.query(\n    `INSERT INTO auth.users')
 with TemporaryDirectory(dir=tests) as tmp:
     # Preserve the original suite's relative import and DB migration URLs.
     suite=Path(tmp)/'aws.test.mjs'
     sql=Path(tmp)/'aws.sql'
+    (Path(tmp)/'claims.sql').write_text(Path(__file__).with_name('claims.sql').read_text())
     sql.write_text(build(root/'deploy'))
     extra="""  await db.exec('CREATE ROLE mk_tick NOLOGIN');
   await db.exec(await readFile(new URL('./aws.sql',import.meta.url),'utf8'));
 """
     suite.write_text((base[:insert]+extra+base[insert:]).replace('../../scripts/','../../../scripts/').replace('../../drizzle/','../../../drizzle/')+"""
+test('PostgREST JSON claims scope a tenant and expire on commit',async()=>{
+ await db.transaction(async tx=>{
+   await tx.query("select set_config('request.jwt.claims',$1,true)",[JSON.stringify({sub:a,role:'authenticated'})]);
+   await tx.exec("set local role authenticated");
+   const result=await tx.query("select auth.uid() as id, auth.role() as role");
+   assert.deepEqual(result.rows[0],{id:a,role:'authenticated'});
+   assert.equal((await tx.query('select id from public.home_items where id=$1',[item])).rows.length,0);
+ });
+ assert.equal((await db.query('select auth.uid() as id')).rows[0].id,null);
+});
 test('AWS FinOps has isolated tables, a restricted tick and no GCP callbacks',async()=>{
  const r=await db.query("select relname,relrowsecurity from pg_class where relnamespace='public'::regnamespace and relname like 'finops_%' and relkind='r'");
  assert.ok(r.rows.length>=8);

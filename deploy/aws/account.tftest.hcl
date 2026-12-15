@@ -29,7 +29,7 @@ run "deny_wrong_identity" {
 run "deny_wrong_account" {
   command = plan
   variables { account = "000000000000" }
-  expect_failures = [var.account, aws_vpc.this]
+  expect_failures = [var.account]
 }
 run "verify_initial_safety" {
   command = plan
@@ -37,4 +37,12 @@ run "verify_initial_safety" {
     condition     = alltrue([for s in aws_ecs_service.app : s.desired_count == 0]) && alltrue([for j in aws_scheduler_schedule.job : j.state == "DISABLED"]) && !aws_db_instance.db.publicly_accessible && aws_db_instance.db.storage_encrypted && aws_db_instance.db.deletion_protection && aws_s3_bucket_public_access_block.app.block_public_policy
     error_message = "The first provisioning phase must remain isolated and dormant."
   }
+}
+run "deny_foreign_sts_account" {
+  command = plan
+  override_data {
+    target = data.aws_caller_identity.current
+    values = { account_id = "000000000000", arn = "arn:aws:sts::000000000000:assumed-role/mk-aws-stg-deploy/offline" }
+  }
+  expect_failures = [aws_vpc.this]
 }
