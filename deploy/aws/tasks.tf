@@ -13,7 +13,7 @@ locals {
     web       = ["SUPABASE_PUBLISHABLE_KEY", "VITE_SUPABASE_PUBLISHABLE_KEY", "SUPABASE_SERVICE_ROLE_KEY", "OPENAI_API_KEY", "NANGO_API_KEY", "NANGO_WEBHOOK_SIGNING_KEY", "APP_USER_CONNECTION_KEY_SECRET", "MEMBERSHIP_OUTBOX_KEY", "GOOGLE_CONNECTOR_CLIENT_ID", "GOOGLE_CONNECTOR_CLIENT_SECRET", "MICROSOFT_CONNECTOR_CLIENT_ID", "MICROSOFT_CONNECTOR_CLIENT_SECRET", "STRIPE_SECRET_KEY", "STRIPE_WEBHOOK_SECRET", "VITE_PAYMENTS_CLIENT_TOKEN"]
     auth      = ["GOTRUE_DB_DATABASE_URL", "GOTRUE_JWT_SECRET", "GOTRUE_SMTP_HOST", "GOTRUE_SMTP_USER", "GOTRUE_SMTP_PASS", "GOTRUE_SMTP_ADMIN_EMAIL"]
     rest      = ["PGRST_DB_URI", "PGRST_JWT_SECRET"]
-    storage   = ["DATABASE_URL", "PGRST_JWT_SECRET", "ANON_KEY", "SERVICE_KEY"]
+    storage   = ["DATABASE_URL", "AUTH_JWT_SECRET", "ANON_KEY", "SERVICE_KEY"]
     gateway   = []
     files     = []
     mail      = ["MAIL_DATABASE_URL", "MATRIXKEEP_SMTP_HOST", "MATRIXKEEP_SMTP_PASSWORD", "MATRIXKEEP_SMTP_USER", "MATRIXKEEP_MAIL_QA_RECIPIENT", "MEMBERSHIP_OUTBOX_KEY"]
@@ -26,9 +26,9 @@ locals {
     web       = merge(local.common, { STRIPE_ENVIRONMENT = "sandbox", PAYMENTS_ENABLED = "false", AWS_QUEUE_MODE = "scheduled", HTTPS_VERIFIED = "true", PORT = "8080" })
     gateway   = {}
     files     = {}
-    auth      = { GOTRUE_API_HOST = "127.0.0.1", GOTRUE_API_PORT = "9999", API_EXTERNAL_URL = local.origin, GOTRUE_SITE_URL = local.origin, GOTRUE_DB_DRIVER = "postgres", GOTRUE_MAILER_AUTOCONFIRM = "false", GOTRUE_SMTP_PORT = "587", GOTRUE_JWT_AUD = "authenticated", GOTRUE_JWT_DEFAULT_GROUP_NAME = "authenticated", GOTRUE_JWT_ADMIN_ROLES = "service_role" }
-    rest      = { PGRST_SERVER_HOST = "127.0.0.1", PGRST_DB_SCHEMAS = "public", PGRST_DB_ANON_ROLE = "anon" }
-    storage   = { STORAGE_BACKEND = "s3", GLOBAL_S3_BUCKET = aws_s3_bucket.app.id, REGION = "eu-west-2", TENANT_ID = local.name, POSTGREST_URL = "${local.origin}/rest/v1", AWS_DEFAULT_REGION = "eu-west-2" }
+    auth      = { GOTRUE_API_HOST = "127.0.0.1", GOTRUE_API_PORT = "9999", API_EXTERNAL_URL = local.origin, GOTRUE_SITE_URL = local.origin, GOTRUE_DB_DRIVER = "postgres", GOTRUE_MAILER_AUTOCONFIRM = "false", GOTRUE_EXTERNAL_EMAIL_ENABLED = "true", GOTRUE_MAILER_URLPATHS_INVITE = "/auth/v1/verify", GOTRUE_MAILER_URLPATHS_CONFIRMATION = "/auth/v1/verify", GOTRUE_MAILER_URLPATHS_RECOVERY = "/auth/v1/verify", GOTRUE_MAILER_URLPATHS_EMAIL_CHANGE = "/auth/v1/verify", GOTRUE_JWT_ISSUER = local.origin, GOTRUE_DB_MAX_POOL_SIZE = "6", GOTRUE_DB_MAX_IDLE_POOL_SIZE = "2", GOTRUE_SMTP_PORT = "587", GOTRUE_JWT_AUD = "authenticated", GOTRUE_JWT_DEFAULT_GROUP_NAME = "authenticated", GOTRUE_JWT_ADMIN_ROLES = "service_role" }
+    rest      = { PGRST_DB_POOL = "6", PGRST_SERVER_HOST = "127.0.0.1", PGRST_DB_SCHEMAS = "public", PGRST_DB_ANON_ROLE = "anon" }
+    storage   = { STORAGE_BACKEND = "s3", GLOBAL_S3_BUCKET = aws_s3_bucket.app.id, REGION = "eu-west-2", TENANT_ID = local.name, STORAGE_PUBLIC_URL = local.origin, REQUEST_ALLOW_X_FORWARDED_PATH = "true", AWS_DEFAULT_REGION = "eu-west-2" }
     mail      = { APP_ENV = "staging", AWS_DB_HOST = aws_db_instance.db.address, MATRIXKEEP_SMTP_PORT = "587" }
     migrate   = { APP_ENV = "staging", AWS_DB_HOST = aws_db_instance.db.address }
     tick      = { APP_ENV = "staging", AWS_DB_HOST = aws_db_instance.db.address }

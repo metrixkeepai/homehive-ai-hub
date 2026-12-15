@@ -65,3 +65,14 @@ jobs:
             docker build --target "$target" -t "mk-local/$target:check" .
           done
           docker build -f server/email/Dockerfile -t mk-local/mail:check .
+  auth:
+    if: github.repository == 'metrixkeepai/homehive-ai-hub' && github.ref == 'refs/heads/feature/aws-staging-native'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Verify GoTrue and PostgREST on isolated PostgreSQL 17
+        working-directory: deploy/aws
+        run: bash auth-ci.sh
