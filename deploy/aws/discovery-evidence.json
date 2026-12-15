@@ -1,0 +1,234 @@
+{
+  "date": "2026-12-15",
+  "region": "eu-west-2",
+  "account": "093466102726",
+  "verifiedPrincipal": "arn:aws:sts::093466102726:assumed-role/AWSReservedSSO_MatrixKeepStagingDiscovery_32b3fada5ce0a027/matrixkeep-discovery",
+  "scope": "London and account metadata. No cross-account, model invocation, secret or object access.",
+  "calls": {
+    "ec2:DescribeRegions": {
+      "status": "success",
+      "observed": [
+        "ap-south-1",
+        "eu-north-1",
+        "eu-west-3",
+        "eu-west-2",
+        "eu-west-1",
+        "ap-northeast-3",
+        "ap-northeast-2",
+        "ap-northeast-1",
+        "ca-central-1",
+        "sa-east-1",
+        "ap-southeast-1",
+        "ap-southeast-2",
+        "eu-central-1",
+        "us-east-1",
+        "us-east-2",
+        "us-west-1",
+        "us-west-2"
+      ]
+    },
+    "organizations:DescribeOrganization": {
+      "status": "success",
+      "observed": "ALL"
+    },
+    "organizations:ListParents": {
+      "status": "error",
+      "observed": "An error occurred (AccessDeniedException) when calling the ListParents operation: You don't have permissions to access this resource."
+    },
+    "ec2:DescribeAvailabilityZones": {
+      "status": "success",
+      "observed": [
+        "eu-west-2a",
+        "eu-west-2b",
+        "eu-west-2c",
+        "eu-west-2d"
+      ]
+    },
+    "ec2:DescribeVpcs": {
+      "status": "success",
+      "observed": [
+        [
+          "172.31.0.0/16",
+          true
+        ]
+      ]
+    },
+    "ec2:DescribeSubnets": {
+      "status": "success",
+      "observed": [
+        "172.31.16.0/20",
+        "172.31.0.0/20",
+        "172.31.32.0/20",
+        "172.31.48.0/20"
+      ]
+    },
+    "ec2:DescribeNatGateways": {
+      "status": "success",
+      "observed": 0
+    },
+    "ec2:DescribeSecurityGroups": {
+      "status": "success",
+      "observed": [
+        "default"
+      ]
+    },
+    "iam:ListOpenIDConnectProviders": {
+      "status": "success",
+      "observed": []
+    },
+    "budgets:DescribeBudgets": {
+      "status": "success",
+      "observed": [
+        [],
+        0
+      ]
+    },
+    "bcm-data-exports:ListExports": {
+      "status": "success",
+      "observed": 0
+    },
+    "ecs:ListClusters": {
+      "status": "success",
+      "observed": 0
+    },
+    "ecs:ListTaskDefinitionFamilies": {
+      "status": "success",
+      "observed": 0
+    },
+    "ecr:DescribeRepositories": {
+      "status": "success",
+      "observed": 0
+    },
+    "rds:DescribeDBInstances": {
+      "status": "success",
+      "observed": 0
+    },
+    "rds:DescribeDBSubnetGroups": {
+      "status": "success",
+      "observed": 0
+    },
+    "elasticloadbalancing:DescribeLoadBalancers": {
+      "status": "error",
+      "observed": "ToolError: elasticloadbalancing: elasticloadbalancing is not yet supported. Please verify if the service is valid. If valid, try alternative methods to execute."
+    },
+    "scheduler:ListSchedules": {
+      "status": "success",
+      "observed": 0
+    },
+    "logs:DescribeLogGroups": {
+      "status": "success",
+      "observed": 0
+    },
+    "cloudwatch:DescribeAlarms": {
+      "status": "success",
+      "observed": 0
+    },
+    "acm:ListCertificates": {
+      "status": "success",
+      "observed": 0
+    },
+    "s3:ListBuckets": {
+      "status": "success",
+      "observed": 0
+    },
+    "resourcegroupstaggingapi:GetResources": {
+      "status": "success",
+      "observed": []
+    },
+    "rds:DescribeOrderableDBInstanceOptions:small": {
+      "status": "success",
+      "observed": [
+        "17.10",
+        "17.11",
+        "17.12",
+        "17.7",
+        "17.8",
+        "17.9"
+      ]
+    },
+    "bedrock:ListFoundationModels": {
+      "status": "success",
+      "observed": [
+        [
+          "amazon.nova-lite-v1:0",
+          [
+            "TEXT",
+            "IMAGE",
+            "VIDEO"
+          ],
+          true
+        ]
+      ]
+    },
+    "elbv2:DescribeLoadBalancers": {
+      "status": "success",
+      "observed": 0
+    },
+    "rds:DescribeOrderableDBInstanceOptions:micro": {
+      "status": "success",
+      "observed": [
+        "17.10",
+        "17.11",
+        "17.12",
+        "17.7",
+        "17.8",
+        "17.9"
+      ]
+    },
+    "bedrock:GetFoundationModel": {
+      "status": "success",
+      "observed": {
+        "modelId": "amazon.nova-lite-v1:0",
+        "inputModalities": [
+          "TEXT",
+          "IMAGE",
+          "VIDEO"
+        ],
+        "outputModalities": [
+          "TEXT"
+        ],
+        "responseStreamingSupported": true,
+        "inferenceTypesSupported": [
+          "ON_DEMAND"
+        ],
+        "modelLifecycle": {
+          "status": "ACTIVE",
+          "startOfLifeTime": "2024-12-03T08:00:00+00:00"
+        }
+      }
+    },
+    "bedrock:ListInferenceProfiles": {
+      "status": "success",
+      "observed": 53
+    }
+  },
+  "quota": [
+    [
+      "On-demand model inference tokens per minute for Amazon Nova Lite",
+      0
+    ],
+    [
+      "Model invocation max tokens per day for Amazon Nova Lite (doubled for cross-region calls)",
+      0
+    ],
+    [
+      "On-demand model inference requests per minute for Amazon Nova Lite",
+      0
+    ]
+  ],
+  "fargate": [
+    [
+      "Fargate On-Demand Burst Launch Rate",
+      100
+    ],
+    [
+      "Fargate On-Demand Sustained Launch Rate",
+      20
+    ],
+    [
+      "Fargate On-Demand vCPU resource count",
+      6
+    ]
+  ],
+  "bedrockQuotaScope": "Nova Lite non-batch results only"
+}

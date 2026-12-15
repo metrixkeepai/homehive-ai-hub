@@ -32,7 +32,7 @@ docker run -d --network "$net" --name mk-auth -e GOTRUE_API_HOST=0.0.0.0 -e GOTR
  -e API_EXTERNAL_URL=http://mk-auth:9999 -e GOTRUE_SITE_URL=http://mk-auth:9999 \
  -e GOTRUE_JWT_AUD=authenticated -e GOTRUE_JWT_DEFAULT_GROUP_NAME=authenticated -e GOTRUE_JWT_SECRET="$jwt" \
  -e GOTRUE_DB_DRIVER=postgres -e GOTRUE_DB_DATABASE_URL="postgres://supabase_auth_admin:$dbpass@mk-pg:5432/matrixkeep?sslmode=disable" \
- -e GOTRUE_EXTERNAL_EMAIL_ENABLED=true -e GOTRUE_MAILER_AUTOCONFIRM=false -e GOTRUE_MAILER_URLPATHS_CONFIRMATION=/verify \
+ -e GOTRUE_EXTERNAL_EMAIL_ENABLED=true -e GOTRUE_MAILER_AUTOCONFIRM=false -e GOTRUE_MAILER_URLPATHS_CONFIRMATION=/verify -e GOTRUE_MAILER_URLPATHS_RECOVERY=/verify -e GOTRUE_SMTP_MAX_FREQUENCY=1s \
  -e GOTRUE_SMTP_HOST=mk-smtp -e GOTRUE_SMTP_PORT=1025 -e GOTRUE_SMTP_ADMIN_EMAIL=sender@example.test \
  -e GOTRUE_RATE_LIMIT_EMAIL_SENT=20 supabase/gotrue:v2.199.0
 for i in {1..45}; do

@@ -3,9 +3,10 @@ locals {
 }
 resource "aws_scheduler_schedule_group" "stg" { name = local.name }
 resource "aws_iam_role" "timer" {
-  for_each           = local.timers
-  name               = "${local.name}-timer-${each.key}"
-  assume_role_policy = jsonencode({ Version = "2012-10-17", Statement = [{ Effect = "Allow", Action = "sts:AssumeRole", Principal = { Service = "scheduler.amazonaws.com" }, Condition = { StringEquals = { "aws:SourceAccount" = var.account, "aws:SourceArn" = aws_scheduler_schedule_group.stg.arn } } }] })
+  permissions_boundary = "arn:aws:iam::093466102726:policy/mk-aws-stg-timer-boundary"
+  for_each             = local.timers
+  name                 = "${local.name}-timer-${each.key}"
+  assume_role_policy   = jsonencode({ Version = "2012-10-17", Statement = [{ Effect = "Allow", Action = "sts:AssumeRole", Principal = { Service = "scheduler.amazonaws.com" }, Condition = { StringEquals = { "aws:SourceAccount" = var.account, "aws:SourceArn" = aws_scheduler_schedule_group.stg.arn } } }] })
 }
 resource "aws_iam_role_policy" "timer" {
   for_each = local.timers

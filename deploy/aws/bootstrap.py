@@ -1,0 +1,52 @@
+"""Render the protected credential and state prerequisites. This script is offline."""
+import json, subprocess, sys
+from pathlib import Path
+from identity import ACCOUNT,REGION
+base=Path(__file__).resolve().parent
+policies=json.loads(subprocess.check_output([sys.executable,base/'policies.py']))
+root='mk-aws-stg'
+bucket=f'{root}-state-{ACCOUNT}-{REGION}'
+arn='arn:aws:s3:::'+bucket
+trust=json.loads((base/'oidc-trust.json').read_text())
+tag=[dict(Key=k,Value=v) for k,v in dict(Project='MatrixKeep',Environment='aws-staging',CostCentre='MK-AWS-STG').items()]
+def resource(kind,**props):
+    return dict(Type='AWS::'+kind,Properties=props,DeletionPolicy='Retain',UpdateReplacePolicy='Retain')
+resources={
+    'StateBucket':resource('S3::Bucket',BucketName=bucket,Tags=tag,
+        VersioningConfiguration={'Status':'Enabled'},
+        BucketEncryption={'ServerSideEncryptionConfiguration':[{'ServerSideEncryptionByDefault':{'SSEAlgorithm':'AES256'}}]},
+        OwnershipControls={'Rules':[{'ObjectOwnership':'BucketOwnerEnforced'}]},
+        PublicAccessBlockConfiguration={k:True for k in ('BlockPublicAcls','BlockPublicPolicy','IgnorePublicAcls','RestrictPublicBuckets')}),
+    'StateTransport':resource('S3::BucketPolicy',Bucket={'Ref':'StateBucket'},PolicyDocument=dict(Version='2012-10-17',Statement=[
+        dict(Effect='Deny',Principal='*',Action='s3:*',Resource=[arn,arn+'/*'],Condition={'Bool':{'aws:SecureTransport':'false'}})])),
+    'Alerts':resource('SNS::Topic',TopicName=root+'-alerts',Tags=tag),
+    'Federation':resource('IAM::OIDCProvider',Url='https://token.actions.githubusercontent.com',ClientIdList=['sts.amazonaws.com'],Tags=tag)
+}
+
+def stmt(actions,resource,**conditions):
+    return dict(Effect='Allow',Action=actions.split(),Resource=resource,**conditions)
+def bound(kind,statements):
+    resources[kind.title()+'Boundary']=resource('IAM::ManagedPolicy',
+        ManagedPolicyName=root+'-'+kind+'-boundary',PolicyDocument=dict(Version='2012-10-17',Statement=statements))
+r=f'{REGION}:{ACCOUNT}:'
+objects=f'arn:aws:s3:::{root}-objects-{ACCOUNT}-{REGION}'
+bound('task',[stmt('s3:ListBucket s3:GetBucketLocation s3:ListBucketMultipartUploads',objects),
+              stmt('s3:GetObject s3:PutObject s3:DeleteObject s3:AbortMultipartUpload s3:ListMultipartUploadParts',objects+'/*')])
+bound('execution',[stmt('ecr:GetAuthorizationToken','*',Condition={'StringEquals':{'aws:RequestedRegion':REGION}}),
+                   stmt('ecr:BatchCheckLayerAvailability ecr:BatchGetImage ecr:GetDownloadUrlForLayer',f'arn:aws:ecr:{r}repository/{root}/*'),
+                   stmt('secretsmanager:GetSecretValue',f'arn:aws:secretsmanager:{r}secret:/{root}/*'),
+                   stmt('logs:CreateLogStream logs:PutLogEvents',f'arn:aws:logs:{r}log-group:/ecs/{root}/*')])
+bound('timer',[stmt('ecs:RunTask',[f'arn:aws:ecs:{r}task-definition/{root}-{x}:*' for x in ['mail','connector','tick']],
+                    Condition={'ArnEquals':{'ecs:cluster':f'arn:aws:ecs:{r}cluster/{root}'}}),
+               stmt('iam:PassRole',[f'arn:aws:iam::{ACCOUNT}:role/{root}-{k}-{x}' for k in ['task','exec'] for x in ['mail','connector','tick']],
+                    Condition={'StringEquals':{'iam:PassedToService':'ecs-tasks.amazonaws.com'}})])
+for phase,policy,environment in [('publish','publish','matrixkeep-aws-staging'),('migrate','migration','matrixkeep-aws-migrate'),('release','release','matrixkeep-aws-release')]:
+    doc=json.loads(json.dumps(trust).replace(':environment:matrixkeep-aws-staging',':environment:'+environment))
+    item=resource('IAM::Role',RoleName=root+'-'+phase,Tags=tag,AssumeRolePolicyDocument=doc,
+        MaxSessionDuration=3600,Policies=[dict(PolicyName=root+'-'+phase,PolicyDocument=policies[policy])])
+    item['DependsOn']='Federation'
+    resources[phase.title()+'Role']=item
+# The stack must fail before provisioning in any other account or region.
+rule={'Assertions':[{'Assert':{'Fn::Equals':[{'Ref':k},v]},'AssertDescription':'Wrong staging target'}
+                   for k,v in [('AWS::AccountId',ACCOUNT),('AWS::Region',REGION)]]}
+print(json.dumps(dict(AWSTemplateFormatVersion='2010-09-09',Rules={'Target':rule},Resources=resources),indent=2))

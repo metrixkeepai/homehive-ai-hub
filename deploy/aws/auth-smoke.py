@@ -2,7 +2,7 @@
 import json, re, secrets, time, html
 from urllib.request import Request, urlopen, HTTPRedirectHandler,build_opener
 from urllib.error import HTTPError, URLError
-from urllib.parse import urlparse
+from urllib.parse import urlparse,parse_qs
 auth='http://mk-auth:9999'
 mail='http://mk-smtp:8025/api/v1'
 rest='http://mk-rest:3000/profiles?select=id'
@@ -22,13 +22,14 @@ def retry(fn):
     raise RuntimeError('Service or local delivery unavailable')
 class NoRedirect(HTTPRedirectHandler):
     def redirect_request(self,*args):return None
-def verify(email):
-    msg=retry(lambda: next((m for m in call(mail+'/messages')['messages'] if any(x['Address']==email for x in m['To'])),None))
+def verify(email,seen=()):
+    msg=retry(lambda: next((m for m in call(mail+'/messages')['messages'] if m['ID'] not in seen and any(x['Address']==email for x in m['To'])),None))
     text=call(mail+'/message/'+msg['ID'])['HTML']
     link=html.unescape(re.search(r'http://mk-auth:9999/verify\?[^"<>\s]+',text)[0])
     try:build_opener(NoRedirect).open(link,timeout=10)
     except HTTPError as e:
         assert e.code in (302,303) and 'error=' not in e.headers['Location']
+        return parse_qs(urlparse(e.headers['Location']).fragment)
 def denied(fn):
     try:fn()
     except HTTPError as e:
@@ -54,4 +55,16 @@ for n in range(2):
     credentials['password']=replacement
     session=login()
     call(auth+'/token?grant_type=refresh_token',{'refresh_token':session['refresh_token']})
+    if n==0:
+        time.sleep(2)
+        seen={m['ID'] for m in call(mail+'/messages')['messages']}
+        call(auth+'/recover',{'email':email})
+        reset=verify(email,seen)
+        assert reset['type']==['recovery']
+        new=secrets.token_hex(20)
+        call(auth+'/user',{'password':new},reset['access_token'][0],'PUT')
+        denied(login)
+        credentials['password']=new
+        assert login()['user']['id']==uid
+        print('PASS SMTP password recovery and old password rejection')
 print('PASS two synthetic users, SMTP confirmation, password change, refresh, signed JWT and profile RLS')

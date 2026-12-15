@@ -58,14 +58,16 @@ locals {
   task_trust = jsonencode({ Version = "2012-10-17", Statement = [{ Effect = "Allow", Principal = { Service = "ecs-tasks.amazonaws.com" }, Action = "sts:AssumeRole", Condition = { StringEquals = { "aws:SourceAccount" = var.account }, ArnLike = { "aws:SourceArn" = "arn:aws:ecs:eu-west-2:${var.account}:*" } } }] })
 }
 resource "aws_iam_role" "task" {
-  for_each           = local.groups
-  name               = "${local.name}-task-${each.key}"
-  assume_role_policy = local.task_trust
+  permissions_boundary = "arn:aws:iam::093466102726:policy/mk-aws-stg-task-boundary"
+  for_each             = local.groups
+  name                 = "${local.name}-task-${each.key}"
+  assume_role_policy   = local.task_trust
 }
 resource "aws_iam_role" "execution" {
-  for_each           = local.groups
-  name               = "${local.name}-exec-${each.key}"
-  assume_role_policy = local.task_trust
+  permissions_boundary = "arn:aws:iam::093466102726:policy/mk-aws-stg-execution-boundary"
+  for_each             = local.groups
+  name                 = "${local.name}-exec-${each.key}"
+  assume_role_policy   = local.task_trust
 }
 resource "aws_iam_role_policy" "execution" {
   for_each = local.groups
