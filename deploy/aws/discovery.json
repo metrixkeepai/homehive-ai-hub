@@ -1,0 +1,18 @@
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Sid": "AccountMetadataOnly",
+      "Effect": "Allow",
+      "Action": ["sts:GetCallerIdentity","ec2:DescribeRegions","organizations:DescribeOrganization","organizations:ListParents","budgets:ViewBudget","bcm-data-exports:ListExports","s3:ListAllMyBuckets","iam:ListOpenIDConnectProviders"],
+      "Resource": "*"
+    },
+    {
+      "Sid": "RegionalMetadata",
+      "Effect": "Allow",
+      "Action": ["tag:GetResources","ec2:DescribeVpcs","ec2:DescribeSubnets","ec2:DescribeSecurityGroups","ec2:DescribeNatGateways","ec2:DescribeAvailabilityZones","ecs:ListClusters","ecs:ListServices","ecs:ListTaskDefinitionFamilies","ecr:DescribeRepositories","rds:DescribeDBInstances","rds:DescribeDBSubnetGroups","rds:DescribeOrderableDBInstanceOptions","elasticloadbalancing:DescribeLoadBalancers","scheduler:ListSchedules","logs:DescribeLogGroups","cloudwatch:DescribeAlarms","bedrock:ListFoundationModels","bedrock:GetFoundationModel","bedrock:ListInferenceProfiles","servicequotas:ListServiceQuotas","acm:ListCertificates"],
+      "Resource": "*",
+      "Condition": {"StringEquals":{"aws:RequestedRegion":"eu-west-2"}}
+    }
+  ]
+}

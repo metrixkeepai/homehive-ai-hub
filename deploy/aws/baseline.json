@@ -1,0 +1,204 @@
+{
+  "snapshotDate": "2026-12-15",
+  "project": "matrixkeep-staging",
+  "region": "europe-west2",
+  "service": {
+    "created": "matrixkeep-staging-web-00257-raz",
+    "generation": 258,
+    "latest": "matrixkeep-staging-web-00257-raz",
+    "observed": 258,
+    "ready": [
+      "True"
+    ],
+    "traffic": [
+      {
+        "percent": 100,
+        "revisionName": "matrixkeep-staging-web-00257-raz",
+        "tag": "finops-review"
+      }
+    ]
+  },
+  "revision": {
+    "revision": "matrixkeep-staging-web-00257-raz",
+    "created": "2026-12-10T20:59:57.288665Z",
+    "commit": null,
+    "digest": "europe-west2-docker.pkg.dev/matrixkeep-staging/spend-stream/web@sha256:493855f98cb314402172c9cb76a985e4f7e88ce9cf8a8fb582044ae86d498a8d",
+    "containers": [
+      {
+        "image": "europe-west2-docker.pkg.dev/matrixkeep-staging/spend-stream/web@sha256:493855f98cb314402172c9cb76a985e4f7e88ce9cf8a8fb582044ae86d498a8d",
+        "resources": {
+          "limits": {
+            "cpu": "1",
+            "memory": "1Gi"
+          }
+        },
+        "envNames": [
+          "APP_ADDITIONAL_RETURN_ORIGINS",
+          "APP_ENV",
+          "APP_ORIGIN",
+          "APP_USER_CONNECTION_KEY_SECRET",
+          "EXPECTED_SUPABASE_REF",
+          "GOOGLE_CONNECTOR_CLIENT_ID",
+          "GOOGLE_CONNECTOR_CLIENT_SECRET",
+          "HTTPS_VERIFIED",
+          "MEMBERSHIP_OUTBOX_KEY",
+          "MICROSOFT_CONNECTOR_CLIENT_ID",
+          "MICROSOFT_CONNECTOR_CLIENT_SECRET",
+          "NANGO_API_KEY",
+          "NANGO_ENVIRONMENT",
+          "NANGO_WEBHOOK_SIGNING_KEY",
+          "OPENAI_API_KEY",
+          "PAYMENTS_ENABLED",
+          "STRIPE_ENVIRONMENT",
+          "STRIPE_SECRET_KEY",
+          "STRIPE_WEBHOOK_SECRET",
+          "SUPABASE_PUBLISHABLE_KEY",
+          "SUPABASE_SERVICE_ROLE_KEY",
+          "SUPABASE_URL",
+          "SUPER_ADMIN_EMAIL",
+          "SUPER_ADMIN_PASSWORD",
+          "SUPER_ADMIN_RESET_PASSWORD",
+          "VITE_APP_ORIGIN",
+          "VITE_PAYMENTS_CLIENT_TOKEN",
+          "VITE_SUPABASE_PUBLISHABLE_KEY",
+          "VITE_SUPABASE_URL"
+        ],
+        "secretBacked": [
+          "APP_USER_CONNECTION_KEY_SECRET",
+          "GOOGLE_CONNECTOR_CLIENT_ID",
+          "GOOGLE_CONNECTOR_CLIENT_SECRET",
+          "MEMBERSHIP_OUTBOX_KEY",
+          "MICROSOFT_CONNECTOR_CLIENT_ID",
+          "MICROSOFT_CONNECTOR_CLIENT_SECRET",
+          "NANGO_API_KEY",
+          "NANGO_WEBHOOK_SIGNING_KEY",
+          "OPENAI_API_KEY",
+          "STRIPE_SECRET_KEY",
+          "STRIPE_WEBHOOK_SECRET",
+          "SUPABASE_PUBLISHABLE_KEY",
+          "SUPABASE_SERVICE_ROLE_KEY",
+          "SUPABASE_URL",
+          "SUPER_ADMIN_EMAIL",
+          "SUPER_ADMIN_PASSWORD",
+          "SUPER_ADMIN_RESET_PASSWORD",
+          "VITE_PAYMENTS_CLIENT_TOKEN",
+          "VITE_SUPABASE_PUBLISHABLE_KEY",
+          "VITE_SUPABASE_URL"
+        ]
+      }
+    ]
+  },
+  "jobs": [
+    {
+      "job": "matrixkeep-staging-admin-rotation",
+      "images": [
+        "europe-west2-docker.pkg.dev/matrixkeep-staging/matrixkeep/web@sha256:eef4c0420ce46e9a6b74571ea20f071ffa3ff25154bf8352876a8952f36287b3"
+      ]
+    },
+    {
+      "job": "matrixkeep-staging-ai-benchmark",
+      "images": [
+        "europe-west2-docker.pkg.dev/matrixkeep-staging/matrixkeep/ai-benchmark:abc1bddd9ed2ef2d80e508f1fa85b3a06b8d259f"
+      ]
+    },
+    {
+      "job": "matrixkeep-staging-ai-parity",
+      "images": [
+        "europe-west2-docker.pkg.dev/matrixkeep-staging/matrixkeep/web@sha256:c0e4b35f9594b7b5d99af6dc9ba268cf05cda101707c3be7b5d4cf4de26c08ae"
+      ]
+    },
+    {
+      "job": "matrixkeep-staging-certification",
+      "images": [
+        "europe-west2-docker.pkg.dev/matrixkeep-staging/matrixkeep/staging-qa:06fec6cfd2dc4bb8ec408b6ad086d4d31957d049"
+      ]
+    },
+    {
+      "job": "matrixkeep-staging-connector-qa",
+      "images": [
+        "europe-west2-docker.pkg.dev/matrixkeep-staging/matrixkeep/connector-qa:6feb1d6d53410ddc7c3bb8171e7d77f4ad370d48"
+      ]
+    },
+    {
+      "job": "matrixkeep-staging-connector-schedule",
+      "images": [
+        "europe-west2-docker.pkg.dev/matrixkeep-staging/matrixkeep/migrator@sha256:c2f4640d7f12088f7c0a2a60863f367be3cb3fb7b05273afe7928f4dcd31c29b"
+      ]
+    },
+    {
+      "job": "matrixkeep-staging-connector-worker",
+      "images": [
+        "europe-west2-docker.pkg.dev/matrixkeep-staging/matrixkeep/connector-worker@sha256:c40b4e2bf67976c55e540ccfe74477bbb5057ff4671d4dc1535df89af8f354fb"
+      ]
+    },
+    {
+      "job": "matrixkeep-staging-mail-worker",
+      "images": [
+        "europe-west2-docker.pkg.dev/matrixkeep-staging/membership-staging/mail-worker@sha256:bccd392a1de121f17ed74c6dc7c1e39633270dfd11c4eb4921989e6ce2e01991"
+      ]
+    },
+    {
+      "job": "matrixkeep-staging-membership-candidate-mail",
+      "images": [
+        "europe-west2-docker.pkg.dev/matrixkeep-staging/matrixkeep/mail-worker@sha256:25c0603d96f10913a228306ce72a30207f172899273445d34066afa8a002e8ef"
+      ]
+    },
+    {
+      "job": "matrixkeep-staging-membership-migrate",
+      "images": [
+        "europe-west2-docker.pkg.dev/matrixkeep-staging/membership-staging/migrator@sha256:b27c5a7accbf4c3aa989e1f76eb41ccd1d46ffeec5c4b4edab62d373ab921559"
+      ]
+    },
+    {
+      "job": "matrixkeep-staging-migrate",
+      "images": [
+        "europe-west2-docker.pkg.dev/matrixkeep-staging/matrixkeep/migrator@sha256:0a9d7886b0800ff2bfeb87e1b62453421e1936219eda192159b2d00173ae6da6"
+      ]
+    },
+    {
+      "job": "matrixkeep-staging-spend-migrate",
+      "images": [
+        "europe-west2-docker.pkg.dev/matrixkeep-staging/spend-stream/migrator@sha256:a55a4fd937b92d73e6705178f72dbd1842a54d986d7345263d539194cf90b3b9"
+      ]
+    },
+    {
+      "job": "matrixkeep-staging-spend-qa",
+      "images": [
+        "europe-west2-docker.pkg.dev/matrixkeep-staging/spend-stream/catalogue@sha256:6c0b5a567147c306ea996f1be5c5166c054436f55ae75ea9615a5d44352e6687"
+      ]
+    },
+    {
+      "job": "matrixkeep-staging-voucher-check",
+      "images": [
+        "europe-west2-docker.pkg.dev/matrixkeep-staging/matrixkeep/staging-qa@sha256:b4cefeafde1de8b84323067953c43ecf9354d6c61c16bf3437c4d1bc855e276a"
+      ]
+    }
+  ],
+  "schedules": [
+    {
+      "name": "projects/matrixkeep-staging/locations/europe-west2/jobs/matrixkeep-staging-mail-worker",
+      "schedule": "*/5 * * * *",
+      "timeZone": "Etc/UTC",
+      "state": "ENABLED"
+    }
+  ],
+  "source": "c549a2f0bc2030fd2af166a150dc56aaf5ccdce9",
+  "promotion": "0328b3783dc6d57e36b4823adc367cf124b38737",
+  "buildJob": 149507940271,
+  "promotionJob": 149515161532,
+  "index": "sha256:74e1b4e4f65e8a91f5495e0e9d652939649c724d69043b749daf57c20629d277",
+  "status": "web artifact verified at snapshot only",
+  "unverified": [
+    "flag values",
+    "database ledger, extensions and cron",
+    "job executions",
+    "provider acceptance",
+    "AWS parity"
+  ],
+  "openPRHeads": {
+    "5": "9a02571db421cfdaa3076b0e3435297cb7a7eb7e",
+    "19": "66cb9c8ac8ebaabc119d8f6728cfe4773af616d0",
+    "27": "dea818a1520b100c32e6ed6998616a41ab4b9656",
+    "28": "b5039095e6e48c303d2f514ef482218e7a919820"
+  }
+}

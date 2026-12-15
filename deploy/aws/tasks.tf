@@ -1,0 +1,173 @@
+# A component image includes its pinned config/entrypoint. No floating tags.
+variable "digests" {
+  type = map(string)
+  validation {
+    condition = alltrue([for v in values(var.digests):can(regex("^sha256:[a-f0-9]{64}$",v))])
+    error_message = "Pin every component to its ECR digest."
+  }
+}
+locals {
+  groups = { web=["gateway","web","auth","rest"], storage=["files","storage"], mail=["mail"], connector=["connector"], migrate=["migrate"] }
+  components = toset(flatten(values(local.groups)))
+  settings = {
+    web = ["SUPABASE_PUBLISHABLE_KEY","VITE_SUPABASE_PUBLISHABLE_KEY","SUPABASE_SERVICE_ROLE_KEY","OPENAI_API_KEY","NANGO_API_KEY","NANGO_WEBHOOK_SIGNING_KEY","APP_USER_CONNECTION_KEY_SECRET","MEMBERSHIP_OUTBOX_KEY","GOOGLE_CONNECTOR_CLIENT_ID","GOOGLE_CONNECTOR_CLIENT_SECRET","MICROSOFT_CONNECTOR_CLIENT_ID","MICROSOFT_CONNECTOR_CLIENT_SECRET","STRIPE_SECRET_KEY","STRIPE_WEBHOOK_SECRET","VITE_PAYMENTS_CLIENT_TOKEN"]
+    auth = ["GOTRUE_DB_DATABASE_URL","GOTRUE_JWT_SECRET","GOTRUE_SMTP_HOST","GOTRUE_SMTP_USER","GOTRUE_SMTP_PASS","GOTRUE_SMTP_ADMIN_EMAIL"]
+    rest = ["PGRST_DB_URI","PGRST_JWT_SECRET"]
+    storage = ["DATABASE_URL","PGRST_JWT_SECRET","ANON_KEY","SERVICE_KEY"]
+    gateway = []
+    files = []
+    mail = ["MAIL_DATABASE_URL","MATRIXKEEP_SMTP_HOST","MATRIXKEEP_SMTP_PASSWORD","MATRIXKEEP_SMTP_USER","MATRIXKEEP_MAIL_QA_RECIPIENT","MEMBERSHIP_OUTBOX_KEY"]
+    connector = ["SUPABASE_SERVICE_ROLE_KEY","SUPABASE_PUBLISHABLE_KEY","APP_USER_CONNECTION_KEY_SECRET","OPENAI_API_KEY","GOOGLE_CONNECTOR_CLIENT_ID","GOOGLE_CONNECTOR_CLIENT_SECRET","MICROSOFT_CONNECTOR_CLIENT_ID","MICROSOFT_CONNECTOR_CLIENT_SECRET"]
+    migrate = ["DATABASE_MIGRATION_URL"]
+  }
+  common = {APP_ENV="staging",APP_ORIGIN=local.origin,VITE_APP_ORIGIN=local.origin,SUPABASE_URL=local.origin,VITE_SUPABASE_URL=local.origin,NANGO_ENVIRONMENT="dev"}
+  config = {
+    web = merge(local.common,{STRIPE_ENVIRONMENT="sandbox",PAYMENTS_ENABLED="false",AWS_QUEUE_MODE="scheduled",HTTPS_VERIFIED="true",PORT="8080"})
+    gateway = {}
+    files = {}
+    auth = {GOTRUE_API_HOST="127.0.0.1",GOTRUE_API_PORT="9999",API_EXTERNAL_URL=local.origin,GOTRUE_SITE_URL=local.origin,GOTRUE_DB_DRIVER="postgres",GOTRUE_MAILER_AUTOCONFIRM="false",GOTRUE_SMTP_PORT="587",GOTRUE_JWT_AUD="authenticated",GOTRUE_JWT_DEFAULT_GROUP_NAME="authenticated",GOTRUE_JWT_ADMIN_ROLES="service_role"}
+    rest = {PGRST_SERVER_HOST="127.0.0.1",PGRST_DB_SCHEMAS="public",PGRST_DB_ANON_ROLE="anon"}
+    storage = {STORAGE_BACKEND="s3",GLOBAL_S3_BUCKET=aws_s3_bucket.app.id,REGION="eu-west-2",TENANT_ID=local.name,POSTGREST_URL="${local.origin}/rest/v1",AWS_DEFAULT_REGION="eu-west-2"}
+    mail = {APP_ENV="staging",AWS_DB_HOST=aws_db_instance.db.address,MATRIXKEEP_SMTP_PORT="587"}
+    migrate = {APP_ENV="staging",AWS_DB_HOST=aws_db_instance.db.address}
+    connector = merge(local.common,{AWS_QUEUE_MODE="scheduled"})
+  }
+}
+resource "aws_ecs_cluster" "app" { name = local.name }
+resource "aws_ecr_repository" "component" {
+  for_each = local.components
+  name = "${local.name}/${each.key}"
+  image_tag_mutability = "IMMUTABLE"
+  image_scanning_configuration { scan_on_push = true }
+  lifecycle { prevent_destroy = true }
+}
+resource "aws_secretsmanager_secret" "config" {
+  for_each = {for k,v in local.settings:k=>v if length(v)>0}
+  name = "/${local.name}/${each.key}"
+  recovery_window_in_days = 14
+  lifecycle { prevent_destroy = true }
+}
+resource "aws_cloudwatch_log_group" "task" {
+  for_each = local.groups
+  name = "/ecs/${local.name}/${each.key}"
+  retention_in_days = 14
+}
+locals {
+  task_trust = jsonencode({Version="2012-10-17",Statement=[{Effect="Allow",Principal={Service="ecs-tasks.amazonaws.com"},Action="sts:AssumeRole",Condition={StringEquals={"aws:SourceAccount"=var.account},ArnLike={"aws:SourceArn"="arn:aws:ecs:eu-west-2:${var.account}:*"}}}]})
+}
+resource "aws_iam_role" "task" {
+  for_each = local.groups
+  name = "${local.name}-task-${each.key}"
+  assume_role_policy = local.task_trust
+}
+resource "aws_iam_role" "execution" {
+  for_each = local.groups
+  name = "${local.name}-exec-${each.key}"
+  assume_role_policy = local.task_trust
+}
+resource "aws_iam_role_policy" "execution" {
+  for_each = local.groups
+  role = aws_iam_role.execution[each.key].id
+  policy = jsonencode({Version="2012-10-17",Statement=[
+    {Effect="Allow",Action=["ecr:GetAuthorizationToken"],Resource="*"},
+    {Effect="Allow",Action=["ecr:BatchGetImage","ecr:GetDownloadUrlForLayer","ecr:BatchCheckLayerAvailability"],Resource=[for c in each.value:aws_ecr_repository.component[c].arn]},
+    {Effect="Allow",Action=["secretsmanager:GetSecretValue"],Resource=[for c in each.value:aws_secretsmanager_secret.config[c].arn if length(local.settings[c])>0]},
+    {Effect="Allow",Action=["logs:CreateLogStream","logs:PutLogEvents"],Resource="${aws_cloudwatch_log_group.task[each.key].arn}:*"}
+  ]})
+}
+resource "aws_iam_role_policy" "objects" {
+  role = aws_iam_role.task["storage"].id
+  policy = jsonencode({Version="2012-10-17",Statement=[
+    {Effect="Allow",Action=["s3:ListBucket","s3:GetBucketLocation","s3:ListBucketMultipartUploads"],Resource=aws_s3_bucket.app.arn},
+    {Effect="Allow",Action=["s3:GetObject","s3:PutObject","s3:DeleteObject","s3:AbortMultipartUpload","s3:ListMultipartUploadParts"],Resource="${aws_s3_bucket.app.arn}/*"}
+  ]})
+}
+resource "aws_ecs_task_definition" "task" {
+  for_each = local.groups
+  family = "${local.name}-${each.key}"
+  requires_compatibilities = ["FARGATE"]
+  network_mode = "awsvpc"
+  cpu = each.key=="web" ? "1024" : "256"
+  memory = each.key=="web" ? "2048" : "1024"
+  execution_role_arn = aws_iam_role.execution[each.key].arn
+  task_role_arn = aws_iam_role.task[each.key].arn
+  container_definitions = jsonencode([for c in each.value:{
+    name=c, essential=true, image="${aws_ecr_repository.component[c].repository_url}@${var.digests[c]}",
+    portMappings=contains(["gateway","files"],c)?[{containerPort=8081,protocol="tcp"}]:[],
+    environment=[for k,v in local.config[c]:{name=k,value=tostring(v)}],
+    secrets=[for s in local.settings[c]:{name=s,valueFrom="${aws_secretsmanager_secret.config[c].arn}:${s}::"}],
+    logConfiguration={logDriver="awslogs",options={"awslogs-group"=aws_cloudwatch_log_group.task[each.key].name,"awslogs-region"="eu-west-2","awslogs-stream-prefix"=c}}
+  }])
+}
+resource "aws_lb" "app" {
+  name = local.name
+  subnets = slice(aws_subnet.zone[*].id,0,2)
+  security_groups = [aws_security_group.sg["alb"].id]
+  idle_timeout = 360
+  drop_invalid_header_fields = true
+  enable_deletion_protection = true
+}
+resource "aws_lb_target_group" "http" {
+  for_each = toset(["web","storage"])
+  name = "${local.name}-${each.key}"
+  port = 8081
+  protocol = "HTTP"
+  target_type = "ip"
+  vpc_id = aws_vpc.this.id
+  health_check {
+    path = "/health/ready"
+    matcher = "200"
+  }
+}
+resource "aws_lb_listener" "https" {
+  load_balancer_arn = aws_lb.app.arn
+  port = 443
+  protocol = "HTTPS"
+  certificate_arn = var.certificate
+  ssl_policy = "ELBSecurityPolicy-TLS13-1-2-2021-06"
+  default_action {
+    type = "fixed-response"
+    fixed_response {
+      content_type = "text/plain"
+      status_code = "404"
+    }
+  }
+}
+resource "aws_lb_listener_rule" "route" {
+  for_each = aws_lb_target_group.http
+  listener_arn = aws_lb_listener.https.arn
+  priority = each.key=="web" ? 20 : 10
+  action {
+    type = "forward"
+    target_group_arn = each.value.arn
+  }
+  condition {
+    host_header { values = [local.host] }
+  }
+  condition {
+    path_pattern { values = [each.key=="web" ? "/*" : "/storage/v1/*"] }
+  }
+}
+resource "aws_ecs_service" "app" {
+  for_each = aws_lb_target_group.http
+  name = "${local.name}-${each.key}"
+  cluster = aws_ecs_cluster.app.id
+  task_definition = aws_ecs_task_definition.task[each.key].arn
+  desired_count = 0
+  launch_type = "FARGATE"
+  deployment_circuit_breaker {
+    enable = true
+    rollback = true
+  }
+  network_configuration {
+    subnets = slice(aws_subnet.zone[*].id,0,2)
+    security_groups = [aws_security_group.sg["app"].id]
+    assign_public_ip = true
+  }
+  load_balancer {
+    target_group_arn = each.value.arn
+    container_name = each.key=="web" ? "gateway" : "files"
+    container_port = 8081
+  }
+  depends_on = [aws_lb_listener_rule.route,aws_iam_role_policy.execution]
+}
