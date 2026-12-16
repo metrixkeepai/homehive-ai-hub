@@ -30,11 +30,12 @@ jobs:
           "$RUNNER_TEMP/terraform" validate -no-color
           "$RUNNER_TEMP/terraform" test -no-color
           PATH="$RUNNER_TEMP:$PATH" python3 -B registry_cli_test.py
+          PATH="$RUNNER_TEMP:$PATH" python3 -B registry_backend_test.py
       - name: Check source, credentials policy and isolated adapters
         working-directory: deploy/aws
         run: |
           set -euo pipefail
-          python3 -m unittest test_identity test_preview test_executor test_pilot test_diagnostics
+          python3 -m unittest test_identity test_preview test_executor test_pilot test_diagnostics test_registry_gate
           python3 acceptance.py > "$RUNNER_TEMP/live-register.csv"
           python3 reconcile.py | cmp - evidence/ledger-review.csv
           python3 parity.py | cmp - parity.csv

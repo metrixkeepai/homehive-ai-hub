@@ -71,7 +71,7 @@ run "only_image_repositories" {
     digests     = {}
   }
   assert {
-    condition     = length(aws_ecr_repository.component) == 10 && alltrue([for r in aws_ecr_repository.component : r.image_tag_mutability == "IMMUTABLE" && r.image_scanning_configuration[0].scan_on_push])
+    condition     = length(aws_ecr_repository.component) == 10 && alltrue([for r in aws_ecr_repository.component : r.image_tag_mutability == "IMMUTABLE" && r.image_scanning_configuration[0].scan_on_push && !r.force_delete && one(r.encryption_configuration).encryption_type == "AES256"])
     error_message = "Require ten immutable repositories with image scanning."
   }
 }
