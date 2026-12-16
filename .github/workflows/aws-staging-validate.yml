@@ -83,3 +83,5 @@ jobs:
       - name: Verify GoTrue and PostgREST on isolated PostgreSQL 17
         working-directory: deploy/aws
         run: bash auth-ci.sh
+      - name: Assemble all ten linux/amd64 candidates and scan before publication
+        run: bash deploy/aws/scan-candidates.sh
