@@ -21,9 +21,10 @@ variable "account" {
   }
 }
 variable "certificate" {
-  type = string
+  default = null
+  type    = string
   validation {
-    condition     = can(regex("^arn:aws:acm:eu-west-2:093466102726:certificate/[a-f0-9-]{36}$", var.certificate))
+    condition     = var.certificate == null || can(regex("^arn:aws:acm:eu-west-2:093466102726:certificate/[a-f0-9-]{36}$", var.certificate))
     error_message = "Require a London member-account certificate."
   }
 }

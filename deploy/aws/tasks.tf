@@ -1,6 +1,7 @@
 # A component image includes its pinned config/entrypoint. No floating tags.
 variable "digests" {
-  type = map(string)
+  default = {}
+  type    = map(string)
   validation {
     condition     = alltrue([for v in values(var.digests) : can(regex("^sha256:[a-f0-9]{64}$", v))])
     error_message = "Pin every component to its ECR digest."
@@ -41,7 +42,13 @@ resource "aws_ecr_repository" "component" {
   name                 = "${local.name}/${each.key}"
   image_tag_mutability = "IMMUTABLE"
   image_scanning_configuration { scan_on_push = true }
-  lifecycle { prevent_destroy = true }
+  lifecycle {
+    prevent_destroy = true
+    precondition {
+      condition     = data.aws_caller_identity.current.account_id == "093466102726" && startswith(data.aws_caller_identity.current.arn, "arn:aws:sts::093466102726:assumed-role/mk-aws-stg-deploy/")
+      error_message = "ECR requires the member deploy session."
+    }
+  }
 }
 resource "aws_secretsmanager_secret" "config" {
   for_each                = { for k, v in local.settings : k => v if length(v) > 0 }
@@ -127,8 +134,14 @@ resource "aws_lb_listener" "https" {
   load_balancer_arn = aws_lb.app.arn
   port              = 443
   protocol          = "HTTPS"
-  certificate_arn   = var.certificate
-  ssl_policy        = "ELBSecurityPolicy-TLS13-1-2-2021-06"
+  lifecycle {
+    precondition {
+      condition     = var.certificate != null
+      error_message = "A verified staging ACM ARN is required."
+    }
+  }
+  certificate_arn = var.certificate
+  ssl_policy      = "ELBSecurityPolicy-TLS13-1-2-2021-06"
   default_action {
     type = "fixed-response"
     fixed_response {

@@ -24,7 +24,7 @@ run "deny_wrong_identity" {
     target = data.aws_caller_identity.current
     values = { arn = "arn:aws:sts::093466102726:assumed-role/other/not-authorised" }
   }
-  expect_failures = [aws_vpc.this]
+  expect_failures = [aws_vpc.this, aws_ecr_repository.component]
 }
 run "deny_wrong_account" {
   command = plan
@@ -44,7 +44,7 @@ run "deny_foreign_sts_account" {
     target = data.aws_caller_identity.current
     values = { account_id = "000000000000", arn = "arn:aws:sts::000000000000:assumed-role/mk-aws-stg-deploy/offline" }
   }
-  expect_failures = [aws_vpc.this]
+  expect_failures = [aws_vpc.this, aws_ecr_repository.component]
 }
 run "pilot_defaults" {
   command = plan
@@ -60,4 +60,23 @@ run "pilot_only" {
     condition     = alltrue([for c in aws_scheduler_schedule.clock : c.state == "ENABLED"]) && alltrue([for j in aws_scheduler_schedule.job : j.state == "DISABLED"])
     error_message = "Activation enabled a producer."
   }
+}
+
+run "only_image_repositories" {
+  command = plan
+  plan_options { target = [aws_ecr_repository.component] }
+  variables {
+    approved    = false
+    certificate = null
+    digests     = {}
+  }
+  assert {
+    condition     = length(aws_ecr_repository.component) == 10 && alltrue([for r in aws_ecr_repository.component : r.image_tag_mutability == "IMMUTABLE" && r.image_scanning_configuration[0].scan_on_push])
+    error_message = "Require ten immutable repositories with image scanning."
+  }
+}
+run "reject_full_plan_without_certificate" {
+  command = plan
+  variables { certificate = null }
+  expect_failures = [aws_lb_listener.https]
 }
