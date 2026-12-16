@@ -91,7 +91,7 @@ def window():
         with path.open('w') as f:
             cfg.write(f)
         def call(*args):
-            return aws(*args, profile='mk-state', env=dict(ENV, AWS_CONFIG_FILE=str(path)))
+            return aws(*args, profile='mk-state', env=dict(ENV, AWS_CONFIG_FILE=str(path), AWS_MAX_ATTEMPTS='1'))
         who = call('sts','get-caller-identity')
         require(who['Account'] == ACCOUNT and re.fullmatch(
             f'arn:aws:sts::{ACCOUNT}:assumed-role/AWSReservedSSO_MatrixKeepRegistryWindow_[0-9a-f]{{16}}/matrixkeep-operator',
@@ -144,6 +144,30 @@ def empty():
 def confirm(phrase):
     require(input('Type '+phrase+' to continue > ') == phrase, 'Cancelled')
 
+def saved_matches(raw, policy):
+    try:
+        return json.loads(raw,object_pairs_hook=unique)==policy
+    except (TypeError, ValueError):
+        return False
+
+def readback(policy):
+    # Remove the generated copy so simply pressing Return cannot verify it.
+    subprocess.run(['/usr/bin/pbcopy'],input=b'',check=True)
+    until=min(row['Condition']['DateLessThan']['aws:CurrentTime'] for row in policy['Statement'])
+    while utc(now())<until:
+        print('Reload MatrixKeepRegistryWindow. Copy the complete SAVED inline JSON from AWS.')
+        print('Use the editor only to select all and copy. Cancel without saving. Never paste JSON in Terminal.')
+        confirm('COPIED')
+        raw=subprocess.check_output(['/usr/bin/pbpaste'])
+        if utc(now())>=until:break
+        if saved_matches(raw,policy):
+            print('Copied document matches. This does not prove effective permissions.')
+            return
+        print('Missing, malformed or different policy. No AWS request from this check.')
+        print('Check the saved expiry and policy. Type RECOPY for another local comparison or stop.')
+        confirm('RECOPY')
+    raise ValueError('Saved policy expired')
+
 def install(folder, label, policy):
     raw = json.dumps(policy, indent=2)
     path = folder/(label+'.json')
@@ -152,7 +176,10 @@ def install(folder, label, policy):
     print(label, path, raw, sep='\n')
     subprocess.run(['/usr/bin/pbcopy'], input=raw.encode(), check=True)
     print('Review clipboard. Replace MatrixKeepRegistryWindow inline policy only. Wait for 093466102726 provisioning.')
+    print('Check the saved end time',policy['Statement'][0]['Condition']['DateLessThan']['aws:CurrentTime'])
+    print('Wait for Up to date on 093466102726. PROVISIONED clears your generated clipboard copy.')
     confirm('PROVISIONED')
+    readback(policy)
 
 def probe(call, arn):
     # Use the permission-set principal, not the operator used for ordinary inspection.
@@ -219,6 +246,7 @@ def resume(folder):
     require(not (d/'named-delete-attempt.json').exists(),'Prior name write attempted')
     stale()
     print('Local retirement policy matches. Expected cutoff',expiry)
+    readback(recovery_policy(expiry,True))
     with window() as call:
         probe(call,EXPIRED)
         audit(call)

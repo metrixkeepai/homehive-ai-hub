@@ -376,3 +376,32 @@ class RenewalIncident(unittest.TestCase):
         self.assertTrue(i.audit_role(read,'example')['inline'][0]['matchesRenewal'])
         self.assertEqual(calls,[('iam',x) for x in ('get-role','list-role-policies','list-attached-role-policies','get-role-policy')])
         with self.assertRaises(ValueError):i.audit_role(read,'wrong')
+
+class PolicyReadback(unittest.TestCase):
+    def test_stale_read_cannot_authorize_retire(self):
+        import registry_recovery as r
+        end='2026-12-16T22:43:44Z'
+        doc=r.recovery_policy(end)
+        self.assertTrue(r.saved_matches(json.dumps(doc,sort_keys=True),doc))
+        for stale in [r.recovery_policy('2026-12-16T19:25:48Z'),r.recovery_policy(end,True)]:
+            self.assertFalse(r.saved_matches(json.dumps(doc),stale))
+        for invalid in [b'',b'PROVISIONED',b'{"a":1,"a":2}',b'\xff']:
+            self.assertFalse(r.saved_matches(invalid,doc))
+
+    def test_clear_and_recopy_local_only(self):
+        import registry_recovery as r
+        from unittest.mock import patch,Mock,call
+        doc=r.recovery_policy(r.utc(r.now()+r.timedelta(hours=1)))
+        with patch.multiple(r,confirm=Mock(),aws=Mock()),patch.object(r.subprocess,'run') as clear,patch.object(
+                r.subprocess,'check_output',side_effect=[b'{}',json.dumps(doc).encode()]):
+            r.readback(doc)
+            clear.assert_called_once_with(['/usr/bin/pbcopy'],input=b'',check=True)
+            self.assertEqual(r.confirm.call_args_list,[call('COPIED'),call('RECOPY'),call('COPIED')])
+            r.aws.assert_not_called()
+
+    def test_expired_even_if_matching(self):
+        import registry_recovery as r
+        from unittest.mock import patch
+        with patch.object(r.subprocess,'run'),patch.object(r.subprocess,'check_output') as read:
+            with self.assertRaises(ValueError):r.readback(r.recovery_policy('2000-01-01T00:00:00Z'))
+            read.assert_not_called()
