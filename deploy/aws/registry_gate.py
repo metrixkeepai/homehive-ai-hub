@@ -52,7 +52,7 @@ def state_policy():
     return dict(Version='2012-10-17',Statement=[
         allow('s3:ListBucket s3:GetBucketVersioning s3:GetBucketPublicAccessBlock s3:GetEncryptionConfiguration s3:GetBucketOwnershipControls s3:GetBucketPolicyStatus s3:GetBucketPolicy s3:GetBucketLocation',bucket),
         allow('s3:GetObject',[arn(KEY),arn(LOCK)]),
-        allow('s3:PutObject',[arn(KEY),arn(LOCK)],Condition={'StringEquals':{'s3:x-amz-server-side-encryption':'AES256'}}),
+        allow('s3:PutObject',arn(LOCK),Condition={'Null':{'s3:if-none-match':'false'},'StringEquals':{'s3:x-amz-server-side-encryption':'AES256'}}),
         allow('s3:DeleteObject',arn(LOCK))])
 if __name__=='__main__':print(json.dumps(state_policy(),indent=2))
 
@@ -80,8 +80,4 @@ def check_state(s3):
     listing=s3('list-objects-v2','--prefix',PREFIX,'--max-keys','2','--no-paginate')
     require(listing['IsTruncated'] is False,'Truncated state listing')
     keys=[r['Key'] for r in listing.get('Contents',[])]
-    require(keys in ([],[KEY]) and listing['KeyCount']==len(keys),'Unexpected state or lock')
-    if not keys:return None
-    head=s3('head-object','--key',KEY)
-    require(head['ServerSideEncryption']=='AES256' and head.get('VersionId') not in (None,'','null'),'State protection')
-    return head['VersionId']
+    require(not keys and listing['KeyCount']==0,'Unexpected state or lock')

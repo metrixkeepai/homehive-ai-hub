@@ -26,13 +26,12 @@ class Store(Identity):
     do_HEAD=do_GET
     def do_PUT(self):
         k=self.key()
-        require(k in (LOCK,KEY) and self.headers.get('x-amz-server-side-encryption')=='AES256','Invalid write')
+        require(k==LOCK and self.headers.get('x-amz-server-side-encryption')=='AES256','Invalid write')
         if k==LOCK:
             require(self.headers.get('If-None-Match')=='*','Not conditional')
             if k in self.server.store:
                 self.send(b'<Error><Code>PreconditionFailed</Code></Error>',412)
                 return
-        else:require(LOCK in self.server.store,'Missing lock')
         self.server.store[k]=self.rfile.read(int(self.headers['Content-Length']))
         self.server.events.append(('put',k))
         self.send()
@@ -76,8 +75,7 @@ def main():
         tf(*plan_args())
         result=json.loads(tf('show','-json','registry.tfplan'))
         require(len(locked_review(result))==10 and server.provider,'Invalid plan')
-        require(server.events[-2:]==[('put',LOCK),('delete',LOCK)] and list(server.store)==[KEY],'Lock lifecycle')
-        require(json.loads(tf('state','pull'))['resources']==[],'Unexpected state')
-        print('PASS isolated S3 lock, encrypted state, separate provider, ten immutable AES256 creates',server.events)
+        require(server.events==[('put',LOCK),('delete',LOCK)] and not server.store,'Lock lifecycle')
+        print('PASS isolated S3 conditional encrypted lock only, separate provider, ten immutable AES256 creates',server.events)
         server.shutdown()
 if __name__=='__main__':main()

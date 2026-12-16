@@ -5,6 +5,8 @@ on:
     paths:
       - 'deploy/aws/.terraform.lock.hcl'
       - 'deploy/aws/registry_cli_test.py'
+      - 'deploy/aws/registry_backend_test.py'
+      - 'deploy/aws/locked_registry.py'
       - '.github/workflows/aws-staging-provider.yml'
 permissions:
   contents: read
@@ -29,4 +31,6 @@ jobs:
           export PATH="$RUNNER_TEMP:$PATH" CHECKPOINT_DISABLE=1
           terraform version
           python3 -B registry_cli_test.py --darwin-arm64
+          terraform init -backend=false -input=false -lockfile=readonly -no-color
+          python3 -B registry_backend_test.py
           git diff --exit-code -- .terraform.lock.hcl

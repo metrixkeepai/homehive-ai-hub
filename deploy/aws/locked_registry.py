@@ -1,10 +1,30 @@
 """Owner-only remote S3 plan. Never upload the private plan or run apply here."""
-import hashlib,json,os,re,sys,tempfile
+import configparser,hashlib,json,os,re,sys,tempfile
 from pathlib import Path
 from first_plan import command,stack_check,role,operator,BASE,verify,Stop,report,local_preview
 from pilot_checks import validate_status,unique
 from registry_gate import (require,inspect_bucket,evidence,backend,locked_review,plan_args,check_state,
     ACCOUNT,REGION,SOURCE,STATUS,PREVIEW,BUCKET,KEY,expected)
+
+def state_config(home,work):
+    # Reuse the existing Identity Center token cache without editing the user config.
+    source=configparser.RawConfigParser()
+    source.read(home/'.aws/config')
+    profile=source['profile mk-preview']
+    cfg=configparser.RawConfigParser()
+    if 'sso_session' in profile:
+        session=profile['sso_session']
+        section='sso-session '+session
+        cfg[section]={k:source[section][k] for k in ['sso_start_url','sso_region','sso_registration_scopes'] if k in source[section]}
+        require(cfg[section]['sso_region']==REGION,'SSO region')
+        ref=dict(sso_session=session)
+    else:
+        require(profile['sso_region']==REGION,'SSO region')
+        ref=dict(sso_start_url=profile['sso_start_url'],sso_region=REGION)
+    cfg['profile mk-state']=dict(ref,sso_account_id=ACCOUNT,sso_role_name='MatrixKeepRegistryState',region=REGION)
+    location=work/'state-config'
+    with location.open('x') as f:cfg.write(f)
+    return str(location)
 
 def plan(sha):
     os.umask(0o077)
@@ -31,7 +51,7 @@ def plan(sha):
             return cli([*args,'--profile','mk-preview'],env)
         require(role(aws('sts','get-caller-identity'))==operator,'Operator')
         stack_check(aws)
-        state=cli(['configure','export-credentials','--profile','mk-state','--format','process'],env)
+        state=cli(['configure','export-credentials','--profile','mk-state','--format','process'],dict(env,AWS_CONFIG_FILE=state_config(home,work),AWS_SHARED_CREDENTIALS_FILE=os.devnull))
         deploy=aws('sts','assume-role','--role-arn',f'arn:aws:iam::{ACCOUNT}:role/mk-aws-stg-deploy',
             '--role-session-name','registry-plan-'+sha[:12],'--duration-seconds','900')['Credentials']
         creds=work/'sessions'
@@ -57,38 +77,35 @@ def plan(sha):
         require(json.loads(tf('version','-json'))['terraform_version']=='1.12.2','Version')
         guard()
         inspect_bucket(s3)
-        prior=check_state(s3)
+        check_state(s3)
         tf('init','-input=false','-lockfile=readonly','-backend-config=profile=mk-state','-no-color')
         backend(json.loads((work/'.terraform/terraform.tfstate').read_bytes()))
-        def empty():
-            current=check_state(s3)
-            if current:
-                raw=json.loads(tf('state','pull'),object_pairs_hook=unique)
-                require(raw['resources']==[] and not raw.get('outputs'),'Nonempty state')
-            return current
-        start=empty()
-        require(not prior or prior==start,'State changed')
+        check_state(s3)
         tf(*plan_args())
         path=work/'registry.tfplan'
         blob=path.read_bytes()
         names=locked_review(json.loads(tf('show','-json',path.name),object_pairs_hook=unique))
         require(path.read_bytes()==blob,'Plan changed')
         guard()
-        end=empty()
-        require(end and (not start or start==end),'State changed')
+        check_state(s3)
         dest=Path(tempfile.mkdtemp(dir=home,prefix='.mk-private-registry-'))
         with (dest/path.name).open('xb') as f:f.write(blob)
         digest=hashlib.sha256(blob).hexdigest()
         require(hashlib.sha256((dest/path.name).read_bytes()).hexdigest()==digest,'Saved plan')
         print('Private plan retained locally in ~/'+dest.name+' (never share)',file=sys.stderr)
         return dict(source=sha,account=ACCOUNT,region=REGION,role='mk-aws-stg-deploy',previewSHA256=PREVIEW,
-            backend=BUCKET+'/'+KEY,lockDuringPlan=True,stateVersionSHA256=hashlib.sha256(end.encode()).hexdigest(),
+            backend=BUCKET+'/'+KEY,lockDuringPlan=True,statePrefixEmpty=True,
             planSHA256=digest,create=names,update=0,delete=0,immutable=True,scanOnPush=True,
             encryption='AES256',forceDelete=False,applied=False)
 
 if __name__=='__main__':
     try:result=plan(sys.argv[1])
-    except Stop as exc:result=exc.payload
+    except Stop as exc:
+        result=exc.payload
+        if result['stage']=='aws configure export-credentials':
+            result['diagnostics'][0]['nextStep']='Check the operator assignment for MatrixKeepRegistryState and the existing SSO session.'
+        if result['stage'] in ['terraform plan','terraform init']:
+            result['lockAdvice']='Leave any contested lock intact. Never force unlock or disable locking.'
     except Exception as exc:
         result=report('locked registry preflight',1,stderr=str(exc).encode())
         if type(exc) is ValueError and exc.args and exc.args[0] in ('State identity','Operator','Collision','State changed','Nonempty state','Unexpected state or lock','Wrong preview','Unexpected backend','Unsafe repository','Transport policy','State protection','Status mismatch'):

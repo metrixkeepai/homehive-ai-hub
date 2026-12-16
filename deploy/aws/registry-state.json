@@ -30,11 +30,11 @@
       "Action": [
         "s3:PutObject"
       ],
-      "Resource": [
-        "arn:aws:s3:::mk-aws-stg-state-093466102726-eu-west-2/matrixkeep/aws-staging/core.tfstate",
-        "arn:aws:s3:::mk-aws-stg-state-093466102726-eu-west-2/matrixkeep/aws-staging/core.tfstate.tflock"
-      ],
+      "Resource": "arn:aws:s3:::mk-aws-stg-state-093466102726-eu-west-2/matrixkeep/aws-staging/core.tfstate.tflock",
       "Condition": {
+        "Null": {
+          "s3:if-none-match": "false"
+        },
         "StringEquals": {
           "s3:x-amz-server-side-encryption": "AES256"
         }
