@@ -169,3 +169,42 @@ class Recovery(unittest.TestCase):
             self.assertEqual(issue['category'],label)
             self.assertEqual(issue['operations'],['DeleteChangeSet'])
             self.assertNotIn('SECRET_MARKER',json.dumps(issue))
+
+class WindowRead(unittest.TestCase):
+    def test_forms_are_read_only(self):
+        import registry_probe as p
+        calls=[]
+        def read(service,op,*args):
+            self.assertEqual((service,op),('cloudformation','describe-change-set'))
+            calls.append(args)
+            if args[1]==p.EXPIRED:raise p.Denied('AccessDenied no identity-based policy allows SECRET')
+            return dict(StackName=p.STACK,StackId=p.STACK_ID,ChangeSetId=p.EXPIRED,ChangeSetName=p.NAME,
+                        Status='CREATE_COMPLETE',ExecutionStatus='AVAILABLE')
+        data=p.run_forms(read)
+        self.assertEqual(len(set(calls)),5)
+        self.assertEqual([k for k,v in data.items() if v['status']=='MATCH'],['name+stackName','name+stackArn'])
+        self.assertNotIn('SECRET',json.dumps(data))
+        for op in ['execute-change-set','delete-change-set','create-change-set']:
+            with self.assertRaises(ValueError):p.client('unused',{})('cloudformation',op)
+
+    def test_wrong_target_stops(self):
+        import registry_probe as p
+        from unittest.mock import Mock
+        with self.assertRaises(ValueError):p.run_forms(Mock(return_value=dict(StackId='another')))
+        with self.assertRaises(ValueError):p.identify(Mock(return_value=dict(Account='070786844541')),p.WINDOW)
+        self.assertEqual(p.resource('on resource: '+p.STACK_ID+' because'),p.STACK_ID)
+        self.assertEqual(p.resource('on resource: SECRET because'),'not identified')
+
+    def test_denied_trail_filter(self):
+        import registry_probe as p
+        from unittest.mock import Mock
+        role=p.WINDOW+'a'*16
+        row=dict(eventName='DescribeChangeSet',eventSource='cloudformation.amazonaws.com',recipientAccountId=ACCOUNT,
+            awsRegion=REGION,errorCode='AccessDenied',errorMessage='no identity-based policy allows SECRET',
+            userIdentity=dict(arn=f'arn:aws:sts::{ACCOUNT}:assumed-role/{role}/matrixkeep-operator'),
+            requestParameters=dict(changeSetName=p.EXPIRED,stackName=p.STACK))
+        data=p.events(Mock(return_value=dict(Events=[dict(CloudTrailEvent=json.dumps(r)) for r in
+            [row,dict(row,recipientAccountId='070786844541'),dict(row,userIdentity={})]])),role)
+        self.assertEqual(len(data['denied']),1)
+        self.assertEqual(data['denied'][0]['request'],'arn+stackName')
+        self.assertNotIn('SECRET',json.dumps(data))
