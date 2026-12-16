@@ -1,0 +1,248 @@
+"""One-off guided recovery. Run beside (or import from) the pinned owner checkout."""
+import configparser, contextlib, io, json, os, re, subprocess, sys, tempfile, time
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+from first_plan import BASE, STACK, Stop, command, operator, role, verify
+from locked_registry import state_config
+from registry_gate import check_state, require
+from registry_window import (ACCOUNT, REGION, ROLE, DIGEST, NAMES, BUCKET, original,
+                             private_plan, unique, utc)
+from registry_changes import validate, preview, change_authority
+from registry_authorize import activate
+from registry_receipt import main as receipt
+from traceback import extract_tb
+
+EXECUTOR = '90eff1ba82b0f09c6df6cb7025774f8f8cacf33e'
+OLD = '2026-12-16T15:56:21Z'
+CF = f'arn:aws:cloudformation:{REGION}:{ACCOUNT}:'
+STACK_ID = CF+'stack/'+STACK+'/fde48f10-f8f0-11f1-9832-0affcbc25cbf'
+EXPIRED = CF+'changeSet/open-registry-74925dec2fdd-20261216155621/150cc553-ec23-4dd9-9f4e-848ff6301f9f'
+IAM = f'arn:aws:iam::{ACCOUNT}:'
+BOUNDARY = IAM+'policy/mk-aws-stg-plan-boundary'
+HOME = Path.home()
+ENV = dict(PATH=os.environ['PATH'], HOME=str(HOME), AWS_IGNORE_CONFIGURED_ENDPOINT_URLS='true',
+           AWS_EC2_METADATA_DISABLED='true', AWS_SHARED_CREDENTIALS_FILE=os.devnull)
+def now():
+    return datetime.now(timezone.utc)
+
+def aws(*args, env=ENV, profile='mk-preview'):
+    opts = ['--profile', profile] if profile else []
+    return json.loads(command(['aws', *args, *opts, '--region', REGION, '--no-cli-pager',
+                               '--output', 'json'], env, BASE) or '{}', object_pairs_hook=unique)
+
+def cf(*args):
+    return aws('cloudformation', *args, '--stack-name', STACK)
+
+def body(*args):
+    b = cf('get-template', '--template-stage', 'Original', *args)['TemplateBody']
+    return json.loads(b, object_pairs_hook=unique) if isinstance(b, str) else b
+
+def pending():
+    out = cf('list-change-sets')
+    require(not out.get('NextToken'), 'Partial change list')
+    return [row['ChangeSetId'] for row in out['Summaries']
+            if row['ExecutionStatus'] != 'EXECUTE_COMPLETE' and row['Status'] != 'DELETE_COMPLETE']
+
+def stack(expected, status):
+    require(role(aws('sts','get-caller-identity')) == operator, 'Operator')
+    s, = cf('describe-stacks')['Stacks']
+    require(s['StackId'] == STACK_ID and s['StackStatus'] == status and not s.get('RoleARN')
+            and {p['ParameterKey']:p['ParameterValue'] for p in s['Parameters']} ==
+            {'OperatorArn':operator,'AlertEmail':'aws-matrixkeep-staging@scalivora.com'}
+            and body() == expected, 'Stack drift')
+
+def stale():
+    stack(original(), 'CREATE_COMPLETE')
+    require(pending() == [EXPIRED], 'Unexpected pending change')
+    args = ['--change-set-name', EXPIRED]
+    require(validate(cf('describe-change-set', *args), body(*args), STACK_ID, OLD, False) == EXPIRED, 'Old preview mismatch')
+
+def access(retire, until):
+    def grant(actions, resource):
+        return dict(Effect='Allow', Action=actions.split(), Resource=resource,
+                    Condition={'DateLessThan':{'aws:CurrentTime':until}})
+    rows = [grant('iam:GetRole iam:GetRolePolicy iam:ListRolePolicies iam:ListAttachedRolePolicies',
+                  IAM+'role/'+ROLE), grant('iam:GetPolicy iam:GetPolicyVersion', BOUNDARY)]
+    if retire:
+        delete = grant('cloudformation:DeleteChangeSet', STACK_ID)
+        delete['Condition']['StringEquals'] = {'aws:RequestedRegion':REGION,
+                                              'cloudformation:ChangeSetName':EXPIRED}
+        rows.append(delete)
+    return dict(Version='2012-10-17', Statement=rows)
+
+@contextlib.contextmanager
+def window():
+    with tempfile.TemporaryDirectory(dir='/tmp') as d:
+        path = Path(state_config(HOME, Path(d)))
+        cfg = configparser.RawConfigParser()
+        cfg.read(path)
+        cfg['profile mk-state']['sso_role_name'] = 'MatrixKeepRegistryWindow'
+        with path.open('w') as f:
+            cfg.write(f)
+        def call(*args):
+            return aws(*args, profile='mk-state', env=dict(ENV, AWS_CONFIG_FILE=str(path)))
+        who = call('sts','get-caller-identity')
+        require(who['Account'] == ACCOUNT and re.fullmatch(
+            f'arn:aws:sts::{ACCOUNT}:assumed-role/AWSReservedSSO_MatrixKeepRegistryWindow_[0-9a-f]{{16}}/matrixkeep-operator',
+            who['Arn']), 'Wrong window identity')
+        yield call
+
+def normal(v, key=''):
+    if isinstance(v, dict):
+        return {k:normal(x,k) for k,x in v.items()}
+    if isinstance(v, list):
+        return sorted([normal(x) for x in v], key=lambda x:json.dumps(x,sort_keys=True))
+    return [v] if key in ('Action','Resource','AWS','s3:prefix') else v
+
+def audit(call):
+    def iam(action, *args):
+        return call('iam', action, *args)
+    r = ['--role-name',ROLE]
+    b = ['--policy-arn',BOUNDARY]
+    live = iam('get-role', *r)['Role']
+    docs = original()['Resources']
+    target = docs['DeployRole']['Properties']
+    trust = target['AssumeRolePolicyDocument']
+    trust['Statement'][0]['Principal']['AWS'] = operator
+    require(live['Arn'] == IAM+'role/'+ROLE and live['PermissionsBoundary']['PermissionsBoundaryArn'] == BOUNDARY
+            and normal(live['AssumeRolePolicyDocument']) == normal(trust)
+            and iam('list-role-policies', *r)['PolicyNames'] == ['PlanOnly']
+            and iam('list-attached-role-policies', *r)['AttachedPolicies'] == [], 'Deploy trust or binding drift')
+    inline = iam('get-role-policy', *r, '--policy-name','PlanOnly')['PolicyDocument']
+    version = iam('get-policy', *b)['Policy']['DefaultVersionId']
+    doc = iam('get-policy-version', *b, '--version-id', version)['PolicyVersion']
+    require(doc['IsDefaultVersion'] is True and normal(doc['Document']) ==
+            normal(docs['PlanBoundary']['Properties']['PolicyDocument']) ==
+            normal(inline) == normal(target['Policies'][0]['PolicyDocument']), 'IAM document drift')
+    print('Verified original role trust, PlanOnly and PlanBoundary', version)
+
+def empty():
+    c = aws('sts','assume-role','--role-arn',IAM+'role/'+ROLE,'--role-session-name',
+            'registry-recovery-read','--duration-seconds','900')['Credentials']
+    env = dict(ENV, AWS_CONFIG_FILE=os.devnull,AWS_ACCESS_KEY_ID=c['AccessKeyId'],
+               AWS_SECRET_ACCESS_KEY=c['SecretAccessKey'],AWS_SESSION_TOKEN=c['SessionToken'])
+    def read(*args):
+        return aws(*args, profile=None, env=env)
+    verify(read('sts','get-caller-identity'),'deploy',REGION)
+    check_state(lambda op,*a: read('s3api',op,'--bucket',BUCKET,'--expected-bucket-owner',ACCOUNT,*a))
+    for name in NAMES:
+        require(read('ecr','describe-repositories','--registry-id',ACCOUNT,'--repository-names',name)
+                == {'verifiedAbsent':True}, 'ECR collision')
+    print('State prefix empty, ten names absent')
+
+def confirm(phrase):
+    require(input('Type '+phrase+' to continue > ') == phrase, 'Cancelled')
+
+def install(folder, label, policy):
+    raw = json.dumps(policy, indent=2)
+    path = folder/(label+'.json')
+    with path.open('x') as f:
+        f.write(raw)
+    print(label, path, raw, sep='\n')
+    subprocess.run(['/usr/bin/pbcopy'], input=raw.encode(), check=True)
+    print('Review clipboard. Replace MatrixKeepRegistryWindow inline policy only. Wait for 093466102726 provisioning.')
+    confirm('PROVISIONED')
+
+def retire(folder):
+    stack(original(), 'CREATE_COMPLETE')
+    current = pending()
+    if current:
+        if utc(now()) < '2026-12-16T16:56:21Z':
+            sys.exit('Start recovery after 16 December 2026 16:56:21 UTC. Nothing changed.')
+        stale()
+    install(folder,'recovery',access(bool(current),utc(now()+timedelta(hours=1))))
+    with window() as call:
+        audit(call)
+        empty()
+        if current:
+            require(utc(now()) >= '2026-12-16T16:56:21Z', 'Wait until original authority expiry')
+            print('Delete stale preview only', EXPIRED)
+            confirm('RETIRE OLD PREVIEW')
+            stale()
+            call('cloudformation','delete-change-set','--stack-name',STACK,'--change-set-name',EXPIRED)
+            for _ in range(12):
+                if pending() == []:
+                    break
+                time.sleep(3)
+    require(pending() == [], 'Deletion not confirmed')
+    print('No pending changes. Keep IAM editor ready. No other deploys.')
+    confirm('READY FOR PREVIEW')
+    stack(original(), 'CREATE_COMPLETE')
+    with window() as call:
+        audit(call)
+    empty()
+
+def change(folder, restore):
+    require(pending() == [], 'Other changes pending')
+    if restore:
+        info, = cf('describe-stacks')['Stacks']
+        require(info['StackId'] == STACK_ID and info['StackStatus'] == 'UPDATE_COMPLETE', 'Restore target')
+    buf = io.StringIO()
+    with contextlib.redirect_stdout(buf):
+        preview(restore)
+    print(buf.getvalue())
+    path = Path(buf.getvalue().splitlines()[0])
+    data = json.loads((path/'change.json').read_text(),object_pairs_hook=unique)
+    arn = data['change']
+    policy = change_authority(STACK_ID,arn,data['expires'])
+    require(data['restore'] is restore and data['planSHA256'] == DIGEST and
+            policy == json.loads((path/'authority.json').read_text(),object_pairs_hook=unique), 'Authority mismatch')
+    if not restore:
+        start = datetime.strptime(arn.split('/')[-2][-14:],'%Y%m%d%H%M%S').replace(tzinfo=timezone.utc)
+        print('Activate before',utc(start+timedelta(minutes=30)),'apply before',utc(start+timedelta(minutes=40)))
+    install(folder,'close' if restore else 'open',policy)
+    require(pending() == [arn] and utc(now()) < data['expires'], 'Unexpected change or deadline')
+    if not restore:
+        require(start <= now() < start+timedelta(minutes=30), 'Window expired')
+    activate(arn)
+
+def finish(folder):
+    stack(original(),'UPDATE_COMPLETE')
+    install(folder,'audit',access(False,utc(now()+timedelta(hours=1))))
+    with window() as call:
+        audit(call)
+    print('Remove MatrixKeepRegistryWindow assignment now and clear its inline policy. Keep operator access.')
+    confirm('REMOVED')
+    result = receipt()
+    (folder/'independent.json').write_text(json.dumps(result,indent=2))
+    print(json.dumps(result,indent=2))
+    print('Compare with the executor receipt.json. Both receipts required before publishing.')
+
+def main(mode):
+    os.umask(0o077)
+    require(mode in ('--recover','--restore-only','--audit-restored'), 'Mode')
+    require(command(['git','rev-parse','HEAD'],ENV,BASE).decode().strip() == EXECUTOR
+            and not command(['git','status','--porcelain','--','.'],ENV,BASE).strip(), 'Checkout')
+    folder = Path(tempfile.mkdtemp(prefix='mk-recovery-',dir=HOME))
+    print('Recovery directory',folder)
+    if mode == '--recover':
+        require(not any(HOME.glob('.mk-ecr-*/attempt.json')), 'Unresolved apply attempt')
+        private_plan(HOME)
+        retire(folder)
+        change(folder,False)
+        print('Opening verified. Restore even if apply fails. Never retry a partial apply.')
+        try:
+            rc = subprocess.run(['bash','owner-registry.sh',EXECUTOR,'--apply-reviewed'],cwd=BASE,env=ENV).returncode
+        except OSError:
+            rc = 126
+        print('Executor exit',rc)
+        if rc:
+            print('Keep private recovery files. No retry. Confirm Terraform is stopped before restoration.')
+            confirm('TERRAFORM STOPPED')
+    if mode != '--audit-restored':
+        require(role(aws('sts','get-caller-identity')) == operator, 'Operator')
+        if mode == '--restore-only':
+            confirm('TERRAFORM STOPPED')
+        change(folder,True)
+    finish(folder)
+
+if __name__ == '__main__':
+    try:
+        main(sys.argv[1] if len(sys.argv)==2 else '')
+    except Stop as e:
+        e.payload.pop('applied',None)
+        print(json.dumps(e.payload))
+        sys.exit('Inspect stack and change status. Never retry an uncertain operation.')
+    except (Exception,KeyboardInterrupt) as e:
+        reason = str(e) if isinstance(e,ValueError) and re.fullmatch('[A-Za-z ]{1,70}',str(e)) else type(e).__name__
+        sys.exit('Stopped at line '+str([(f.name,f.lineno) for f in extract_tb(e.__traceback__)[-4:]])+' / '+reason+'. Check stack and changes. No automatic retries.')

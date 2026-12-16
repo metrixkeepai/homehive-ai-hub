@@ -59,3 +59,70 @@ class Window(unittest.TestCase):
         for stmt in p['Statement'][2:]:
             self.assertEqual(stmt['Condition']['StringEquals']['aws:CalledViaFirst'],'cloudformation.amazonaws.com')
             self.assertNotIn('iam:PassRole',stmt['Action'])
+
+class Recovery(unittest.TestCase):
+    def test_scoped_retirement(self):
+        import registry_recovery as r
+        doc = r.access(True, START)['Statement']
+        self.assertEqual(len(doc),3)
+        self.assertEqual(doc[-1]['Action'],['cloudformation:DeleteChangeSet'])
+        self.assertEqual(doc[-1]['Resource'],r.STACK_ID)
+        self.assertEqual(doc[-1]['Condition']['StringEquals'],
+            {'aws:RequestedRegion':REGION,'cloudformation:ChangeSetName':r.EXPIRED})
+        self.assertEqual(doc[:-1],r.access(False,START)['Statement'])
+        for s in doc:
+            self.assertEqual(s['Condition']['DateLessThan']['aws:CurrentTime'],START)
+            self.assertNotIn('*',s['Resource'])
+        for s in doc[:-1]:
+            self.assertTrue(all(a.startswith(('iam:Get','iam:List')) for a in s['Action']))
+
+    def test_live_iam_drift(self):
+        import registry_recovery as r
+        props = original()['Resources']['DeployRole']['Properties']
+        trust = props['AssumeRolePolicyDocument']
+        trust['Statement'][0]['Principal']['AWS'] = r.operator
+        p = props['Policies'][0]['PolicyDocument']
+        responses = {'get-role':dict(Role=dict(Arn=r.IAM+'role/'+r.ROLE,AssumeRolePolicyDocument=trust,
+            PermissionsBoundary=dict(PermissionsBoundaryArn=r.BOUNDARY))),
+            'list-role-policies':dict(PolicyNames=['PlanOnly']),
+            'list-attached-role-policies':dict(AttachedPolicies=[]),
+            'get-role-policy':dict(PolicyDocument=copy.deepcopy(p)),
+            'get-policy':dict(Policy=dict(DefaultVersionId='v1')),
+            'get-policy-version':dict(PolicyVersion=dict(IsDefaultVersion=True,Document=p))}
+        def call(service, action, *args):
+            self.assertEqual(service,'iam')
+            return responses[action]
+        r.audit(call)
+        for k in responses:
+            with self.subTest(key=k):
+                saved = copy.deepcopy(responses[k])
+                if k=='get-role':trust['Statement'][0]['Principal']['AWS']='*'
+                elif k=='list-role-policies':responses[k]['PolicyNames'].append('Extra')
+                elif k=='list-attached-role-policies':responses[k]['AttachedPolicies'].append({})
+                elif k=='get-role-policy':responses[k]['PolicyDocument']['Statement'].pop()
+                elif k=='get-policy-version':responses[k]['PolicyVersion']['IsDefaultVersion']=False
+                else:continue
+                with self.assertRaises(ValueError):r.audit(call)
+                responses[k]=saved
+
+    def test_unrelated_preview_blocks(self):
+        import registry_recovery as r
+        from unittest.mock import patch
+        with patch.object(r,'stack'),patch.object(r,'pending',return_value=[r.EXPIRED,'other']),patch.object(r,'cf') as cf:
+            with self.assertRaises(ValueError):r.stale()
+            cf.assert_not_called()
+
+    def test_restore_after_failure_and_no_apply_on_failed_activation(self):
+        import registry_recovery as r
+        from unittest.mock import patch,Mock
+        with tempfile.TemporaryDirectory() as tmp, patch.multiple(r,HOME=Path(tmp),
+                command=Mock(side_effect=[r.EXECUTOR.encode(),b'']*2),
+                private_plan=Mock(),retire=Mock(),change=Mock(),finish=Mock(),
+                role=Mock(return_value=r.operator),aws=Mock(),confirm=Mock()),patch.object(r.subprocess,'run') as run:
+            run.return_value.returncode=1
+            r.main('--recover')
+            self.assertEqual([c.args[1] for c in r.change.call_args_list],[False,True])
+            r.confirm.assert_called_once_with('TERRAFORM STOPPED')
+            r.change.side_effect=ValueError('Expired')
+            with self.assertRaises(ValueError):r.main('--recover')
+            self.assertEqual(run.call_count,1)
