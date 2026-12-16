@@ -80,3 +80,27 @@ run "reject_full_plan_without_certificate" {
   variables { certificate = null }
   expect_failures = [aws_lb_listener.https]
 }
+run "deny_excess_worker_spend" {
+  command = plan
+  variables {
+    pilot_clock   = true
+    accepted_jobs = ["mail", "connector", "tick", "review", "retention"]
+  }
+  assert {
+    condition     = local.worker_launches == 20865 && local.pilot_usd > 69.35
+    error_message = "31-day worker exposure undercounted."
+  }
+  expect_failures = [aws_scheduler_schedule_group.stg]
+}
+run "deny_missing_overnight_callback" {
+  command = plan
+  variables { accepted_jobs = ["tick"] }
+  expect_failures = [aws_scheduler_schedule_group.stg]
+}
+run "check_dormant_cost" {
+  command = plan
+  assert {
+    condition     = local.worker_launches == 0 && local.pilot_usd == local.standing_usd && local.standing_usd > 0
+    error_message = "Dormant services still incur standing costs."
+  }
+}

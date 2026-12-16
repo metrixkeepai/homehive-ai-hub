@@ -1,7 +1,19 @@
 locals {
   timers = { mail = "cron(0/5 * * * ? *)", connector = "cron(0/5 * * * ? *)", tick = "cron(0/15 * * * ? *)" }
 }
-resource "aws_scheduler_schedule_group" "stg" { name = local.name }
+resource "aws_scheduler_schedule_group" "stg" {
+  name = local.name
+  lifecycle {
+    precondition {
+      condition     = local.pilot_usd <= 69.35
+      error_message = "31-day estimate exceeds the approved AWS pilot. Keep producers disabled pending revised pricing or separate approval."
+    }
+    precondition {
+      condition     = length(setintersection(var.accepted_jobs, toset(["tick", "connector", "review"]))) == 0
+      error_message = "Current ingress and pilot hours cannot support unattended API-dependent jobs. Verify internal routing and overnight coverage first."
+    }
+  }
+}
 resource "aws_iam_role" "timer" {
   permissions_boundary = "arn:aws:iam::093466102726:policy/mk-aws-stg-timer-boundary"
   for_each             = local.timers
