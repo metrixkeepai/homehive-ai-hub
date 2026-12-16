@@ -35,3 +35,14 @@ class Diagnostics(unittest.TestCase):
     def test_denied_is_never_absent(self):
         with patch('subprocess.run',return_value=subprocess.CompletedProcess([],1,b'',b'AccessDenied')):
             with self.assertRaises(Stop):command(['aws','ecr','describe-repositories'],{},'.')
+    def test_content_mismatch(self):
+        msg=b'The cached package for registry.terraform.io/hashicorp/aws 6.75.0 does not match any of the checksums recorded in the dependency lock file'
+        d=report('terraform plan',1,stderr=msg)['diagnostics'][0]
+        self.assertEqual(d['category'],'provider-content-mismatch')
+    def test_signed_lock_coverage(self):
+        from pathlib import Path
+        import re
+        data=Path(__file__).with_name('.terraform.lock.hcl').read_text()
+        self.assertEqual(re.findall(r'version\s*=\s*"([^"]+)"',data),['6.75.0'])
+        self.assertEqual(len(set(re.findall(r'"h1:([^"]+)"',data))),4)
+        self.assertEqual(len(set(re.findall(r'"zh:([a-f0-9]{64})"',data))),16)

@@ -1,5 +1,5 @@
 """Offline CLI integration. Synthetic STS only. Never import this into owner planning."""
-import json,os,subprocess,tempfile,threading
+import hashlib,json,os,platform,subprocess,sys,tempfile,threading
 from http.server import BaseHTTPRequestHandler,HTTPServer
 from pathlib import Path
 from first_plan import local_preview,plan_args,command
@@ -27,9 +27,9 @@ class Identity(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(xml)
 
-def main():
+def main(legacy=False,direct=False):
     base=Path(__file__).resolve().parent
-    with tempfile.TemporaryDirectory() as tmp, HTTPServer(('127.0.0.1',0),Identity) as server:
+    with tempfile.TemporaryDirectory(prefix="mkt-",dir="/tmp") as tmp, HTTPServer(('127.0.0.1',0),Identity) as server:
         server.count=0
         server.reject=False
         threading.Thread(target=server.serve_forever,daemon=True).start()
@@ -39,13 +39,37 @@ def main():
                  AWS_EC2_METADATA_DISABLED='true',CHECKPOINT_DISABLE='1',TF_IN_AUTOMATION='true')
         for f in [*base.glob('*.tf'),base/'.terraform.lock.hcl']:
             data=f.read_bytes()
+            if legacy and f.name=='.terraform.lock.hcl':
+                data=subprocess.check_output(['git','show','8e0f9c8ddbbe70747d6548eb4a678453afd55fa9:deploy/aws/.terraform.lock.hcl'],cwd=base)
+                if hashlib.sha256(data).hexdigest()!='6e189db9735b171d00a70610fd6822e8aac8a2f82ace9a7879185c4d793f24f0':
+                    raise ValueError('Unexpected historical lock')
             if f.name=='foundation.tf':
                 data=local_preview(data).replace(b'provider "aws" {',('provider "aws" {\n  endpoints { sts = "http://127.0.0.1:%s" }'%server.server_port).encode())
             (d/f.name).write_bytes(data)
         def tf(*args):
             return subprocess.check_output(['terraform',*args],cwd=d,env=env)
-        tf('init','-input=false','-lockfile=readonly','-no-color','-plugin-dir='+str(base/'.terraform/providers'))
+        lock=d/'.terraform.lock.hcl'
+        before=lock.read_bytes()
+        source=[] if direct else ['-plugin-dir='+str(base/'.terraform/providers')]
+        init=tf('init','-input=false','-lockfile=readonly','-no-color',*source)
+        if direct and b'6.75.0 (signed by HashiCorp)' not in init:
+            raise ValueError('AWS provider signature not verified')
+        if before!=lock.read_bytes():raise ValueError('Lock changed during readonly install')
+        print('PASS readonly init',platform.system(),platform.machine(),'historical' if legacy else 'current')
+        if direct:print('Verified AWS 6.75.0 signed by HashiCorp')
         env.update(HTTPS_PROXY='http://127.0.0.1:1',HTTP_PROXY='http://127.0.0.1:1',NO_PROXY='127.0.0.1')
+        if legacy:
+            try:
+                command(['terraform',*plan_args()],env,d)
+            except Stop as failure:
+                issues=failure.payload['diagnostics']
+                print('Historical lock control:',issues)
+                if not any(i['fingerprint']=='576896074bcce0c3' for i in issues):
+                    raise AssertionError('Historical failure fingerprint differs')
+                print('PASS reproduced owner fingerprint 576896074bcce0c3 before STS, calls:',server.count)
+                server.shutdown()
+                return
+            raise AssertionError('Historical failure did not reproduce')
         tf(*plan_args())
         plan=json.loads(tf('show','-json','registry.tfplan'))
         if not server.count or len(review(plan))!=10:raise ValueError('CLI plan did not pass review')
@@ -63,4 +87,10 @@ def main():
         else:
             raise AssertionError('Wrong identity accepted')
         server.shutdown()
-if __name__=='__main__':main()
+if __name__=='__main__':
+    if sys.argv[1:]==['--darwin-arm64']:
+        if (platform.system(),platform.machine())!=('Darwin','arm64'):
+            raise SystemExit('Require native Apple Silicon')
+        main(direct=True)
+        main(legacy=True,direct=True)
+    else:main()

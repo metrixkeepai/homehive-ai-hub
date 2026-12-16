@@ -1,0 +1,32 @@
+name: MatrixKeep AWS Apple Silicon registry check
+on:
+  push:
+    branches: [feature/aws-staging-native]
+    paths:
+      - 'deploy/aws/.terraform.lock.hcl'
+      - 'deploy/aws/registry_cli_test.py'
+      - '.github/workflows/aws-staging-provider.yml'
+permissions:
+  contents: read
+jobs:
+  darwin-arm64:
+    if: github.repository_id == '1414320559' && github.repository_owner_id == '340979120' && github.ref == 'refs/heads/feature/aws-staging-native'
+    runs-on: macos-15
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Check native read-only installation, plan and previous failure
+        working-directory: deploy/aws
+        run: |
+          set -euo pipefail
+          test "$(uname -sm)" = "Darwin arm64"
+          curl --proto '=https' -fsS https://releases.hashicorp.com/terraform/1.12.2/terraform_1.12.2_darwin_arm64.zip -o "$RUNNER_TEMP/tf.zip"
+          echo "1ca02f336ff4f993d6441806d38a0bcc0bbca0e3c877b84c9c2dc80cfcd0dc8b  $RUNNER_TEMP/tf.zip" | shasum -a 256 -c -
+          unzip -q "$RUNNER_TEMP/tf.zip" terraform -d "$RUNNER_TEMP"
+          export PATH="$RUNNER_TEMP:$PATH" CHECKPOINT_DISABLE=1
+          terraform version
+          python3 -B registry_cli_test.py --darwin-arm64
+          git diff --exit-code -- .terraform.lock.hcl
