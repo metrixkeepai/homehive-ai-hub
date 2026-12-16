@@ -74,6 +74,14 @@ jobs:
           done
       - name: Assemble all ten linux/amd64 candidates and scan before publication
         run: bash deploy/aws/scan-candidates.sh
+      - name: Retain candidate evidence even on a blocked release
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: candidate-evidence-${{ github.sha }}
+          path: ${{ runner.temp }}/mk-evidence/
+          retention-days: 5
+          if-no-files-found: error
   auth:
     if: github.repository == 'metrixkeepai/homehive-ai-hub' && github.ref == 'refs/heads/feature/aws-staging-native'
     runs-on: ubuntu-24.04

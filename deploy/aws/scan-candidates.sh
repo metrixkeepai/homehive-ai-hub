@@ -6,6 +6,8 @@ cd "$(dirname "$0")"
 [[ $(uname -m) == x86_64 && "$GITHUB_SHA" =~ ^[a-f0-9]{40}$ ]]
 export DOCKER_DEFAULT_PLATFORM=linux/amd64
 scratch=$(mktemp -d "$RUNNER_TEMP/scan.XXXXXXXX")
+evidence="$RUNNER_TEMP/mk-evidence"
+mkdir -m 700 "$evidence"
 trap 'rm -rf "$scratch"' EXIT
 pull() {
   docker pull --platform linux/amd64 "$1" >&2
@@ -38,7 +40,11 @@ for c in "${components[@]}"; do
     rest)
       # A static binary can produce no package inventory. Preserve version evidence,
       # but never count version output as a complete vulnerability scan.
-      docker run --rm --network none "$src" --version
+      docker image inspect --format '{{json .Config.Entrypoint}} {{json .Config.Cmd}}' "$src"
+      exe=$(docker image inspect --format '{{index .Config.Cmd 0}}' "$src")
+      [[ ${exe##*/} == postgrest ]]
+      docker run --rm --network none --entrypoint "$exe" "$src" --version | tee "$evidence/rest-version.txt"
+      grep -F '14.18' "$evidence/rest-version.txt" || failed=1
       ;;
     *)
       user=$(docker image inspect --format '{{.Config.User}}' "$src")
@@ -48,9 +54,16 @@ for c in "${components[@]}"; do
         echo "USER 0"
         case "$c" in
           files|gateway)
-            echo "RUN apk upgrade --no-cache && (apk add --no-cache --upgrade 'nginx>=1.30.7-r0' || echo 'Required nginx update unavailable, retaining candidate for findings only' >&2)" ;;
+            echo "RUN cp /etc/nginx/nginx.conf /tmp/mk.conf && apk del nginx-module-geoip nginx-module-image-filter nginx-module-njs nginx-module-xslt && apk upgrade --no-cache && apk add --no-cache 'nginx=1.30.9-r0' && mv /tmp/mk.conf /etc/nginx/nginx.conf" ;;
           auth|storage) echo 'RUN apk upgrade --no-cache' ;;
           *) echo 'RUN apt-get update && DEBIAN_FRONTEND=noninteractive apt-get -y --no-install-recommends upgrade && rm -rf /var/lib/apt/lists/*' ;;
+        esac
+        case "$c" in
+          migrate) echo 'CMD ["node","scripts/migrate.mjs"]' ;;
+          web) echo 'CMD ["node","server/start.mjs"]' ;;
+        esac
+        case "$c" in
+          migrate|mail|tick|web|connector) echo 'RUN rm -rf /usr/local/lib/node_modules/npm /usr/local/bin/npm /usr/local/bin/npx /root/.npm' ;;
         esac
         echo "USER ${user:-0}"
       } | docker build --network=default -t "mk-local/$c:patched" -f - "$scratch"
@@ -65,7 +78,11 @@ for c in "${components[@]}"; do
       ;;
   esac
   id=$(docker image inspect --format '{{.Os}}/{{.Architecture}} {{.Id}}' "mk-local/$c:check")
-  echo "candidate $c $id"
+  echo "candidate $c $id" | tee -a "$evidence/images.txt"
+  docker image inspect --format '{{json .Config.Entrypoint}} {{json .Config.Cmd}}' "$src" > "$evidence/$c-launch.txt"
+  if [[ $c == migrate ]]; then
+    docker run --rm --network none --entrypoint node "$src" --check scripts/migrate.mjs
+  fi
   [[ $id =~ ^linux/amd64\ sha256:[0-9a-f]{64}$ ]]
 done
 scanner=$(pull aquasec/trivy@sha256:bcc376de8d77cfe086a917230e818dc9f8528e3c852f7b1aff648949b6258d1c)
@@ -75,13 +92,15 @@ scan_user=(--user "$(id -u):$(id -g)" -e HOME=/cache)
 docker run --rm "${scan_user[@]}" -v "$scratch/cache:/cache" "$scanner" image --cache-dir /cache --download-db-only --no-progress
 for c in "${components[@]}"; do
   docker save "mk-local/$c:check" -o "$scratch/image.tar"
-  if docker run --rm "${scan_user[@]}" --network none -v "$scratch/cache:/cache" -v "$scratch/image.tar:/image.tar:ro" "$scanner" image --cache-dir /cache --input /image.tar --skip-db-update --skip-java-db-update --offline-scan --scanners vuln --severity HIGH,CRITICAL --format json > "$scratch/report.json"; then
-    python3 - "$c" "$scratch/report.json" <<'PY' || failed=1
+  trivy=(docker run --rm "${scan_user[@]}" --network none -v "$scratch/cache:/cache" -v "$scratch/image.tar:/image.tar:ro" "$scanner" image --cache-dir /cache --input /image.tar --skip-db-update --skip-java-db-update --offline-scan --scanners vuln)
+  "${trivy[@]}" --format cyclonedx > "$evidence/$c.cdx.json" || failed=1
+  if "${trivy[@]}" --list-all-pkgs --format json > "$evidence/$c.json"; then
+    python3 - "$c" "$evidence/$c.json" <<'PY' || failed=1
 import json,sys
 report=json.load(open(sys.argv[2]))
-if not report.get('SchemaVersion') or not report.get('Results'):
+if not report.get('SchemaVersion') or not any(r.get('Packages') for r in report.get('Results') or []):
     sys.exit('Incomplete vulnerability inventory for '+sys.argv[1])
-issues=[v for item in report['Results'] for v in item.get('Vulnerabilities',[])]
+issues=[v for item in report['Results'] for v in item.get('Vulnerabilities',[]) if v['Severity'] in ('HIGH','CRITICAL')]
 print('scan',sys.argv[1],{k:sum(v['Severity']==k for v in issues) for k in ('HIGH','CRITICAL')})
 for v in sorted(issues,key=lambda x:x['Severity']!='CRITICAL'):
     print('finding',sys.argv[1],v['Severity'],v['VulnerabilityID'],v['PkgName'],v['InstalledVersion'],v.get('FixedVersion','no fix'))
