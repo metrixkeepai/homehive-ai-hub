@@ -1,0 +1,11 @@
+{
+  "asOf":"2026-12-16",
+  "prior":"../baseline.json",
+  "ownerTraffic":{"revision":"matrixkeep-staging-web-00257-raz","percent":100,"tag":"finops-review","refreshProvesDigest":false},
+  "ownerQuery":{"cron.timezone":"GMT","TimeZone":"UTC"},
+  "awsTimezone":"UTC",
+  "ledger":{"observed":69,"exact":59,"historicalBlobs":10,"sourceOnlyRestorations":8,"schemaEquivalent":null},
+  "proofRun":49684429387,
+  "aws":{"account":"093466102726","region":"eu-west-2","role":"AWSReservedSSO_MatrixKeepStagingDiscovery_32b3fada5ce0a027","denied":["iam:GetRole","cloudformation:DescribeStacks","cloudformation:ListChangeSets"],"apply":false},
+  "liveAcceptance":"BLOCKED"
+}

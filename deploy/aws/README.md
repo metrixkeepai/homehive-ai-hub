@@ -1,4 +1,5 @@
 # MatrixKeep London staging | pre-provisioning only
+See [16 December operator preview](PILOT.md) for the current controls and blocked live gates. It supersedes earlier operator, clock and OIDC notes.
 
 Restricted discovery verified member 093466102726 and the exact IAM Identity Center role on 15 December 2026. No AWS provisioning, backend initialisation, provider invocation against live resources, DNS or credential changes occurred. Terraform provider validation runs on a hosted runner without AWS credentials. Offline plans test guard conditions only. All services start at zero and schedules start disabled. See [release gates](RELEASE.md).
 

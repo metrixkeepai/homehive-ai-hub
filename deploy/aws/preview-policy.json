@@ -1,0 +1,16 @@
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Effect": "Allow",
+      "Action": ["cloudformation:CreateChangeSet","cloudformation:DescribeChangeSet","cloudformation:DescribeStacks","cloudformation:ListChangeSets","cloudformation:GetTemplate"],
+      "Resource": "arn:aws:cloudformation:eu-west-2:093466102726:stack/mk-aws-stg-bootstrap/*",
+      "Condition": {"StringEquals":{"aws:RequestedRegion":"eu-west-2"}}
+    },
+    {
+      "Effect": "Deny",
+      "Action": ["cloudformation:ExecuteChangeSet","cloudformation:CreateStack","cloudformation:UpdateStack","cloudformation:DeleteStack","iam:PassRole"],
+      "Resource": "*"
+    }
+  ]
+}
