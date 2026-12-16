@@ -72,6 +72,8 @@ jobs:
           for target in runtime migrator tick connector-worker mail; do
             docker image inspect --format "{{.Id}} {{.RepoTags}}" "mk-local/$target:check"
           done
+      - name: Assemble all ten linux/amd64 candidates and scan before publication
+        run: bash deploy/aws/scan-candidates.sh
   auth:
     if: github.repository == 'metrixkeepai/homehive-ai-hub' && github.ref == 'refs/heads/feature/aws-staging-native'
     runs-on: ubuntu-24.04
@@ -83,5 +85,3 @@ jobs:
       - name: Verify GoTrue and PostgREST on isolated PostgreSQL 17
         working-directory: deploy/aws
         run: bash auth-ci.sh
-      - name: Assemble all ten linux/amd64 candidates and scan before publication
-        run: bash deploy/aws/scan-candidates.sh
