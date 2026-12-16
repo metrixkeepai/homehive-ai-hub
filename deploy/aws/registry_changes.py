@@ -7,17 +7,25 @@ from registry_window import (ACCOUNT,REGION,ROLE,require,hashof,private_plan,ori
 from first_plan import command,BASE,STACK,operator,role,Stop
 from executor_policy import iam
 
+def change_scope(change_id):
+    # IAM filters on ChangeSetName. Never wildcard a name or send a short name for mutation.
+    prefix=f'arn:aws:cloudformation:{REGION}:{ACCOUNT}:changeSet/'
+    pattern=re.escape(prefix)+r'((?:open|close)-registry-'+DIGEST[:12]+r'-[0-9]{14})/[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}'
+    match=re.fullmatch(pattern,change_id)
+    require(match,'Change ARN scope')
+    return {'aws:RequestedRegion':REGION,'cloudformation:ChangeSetName':[match[1],change_id]}
+
 def change_authority(stack_id,change_id,until):
     # Render a separate temporary Identity Center grant only after validating the live preview.
+    require(re.fullmatch(re.escape(f'arn:aws:cloudformation:{REGION}:{ACCOUNT}:stack/{STACK}/')+r'[0-9a-f-]{36}',stack_id),'Stack ARN scope')
     region={'StringEquals':{'aws:RequestedRegion':REGION}}
     via={'StringEquals':{'aws:CalledViaFirst':'cloudformation.amazonaws.com'}}
     def allow(actions,scope,condition):
         return dict(Effect='Allow',Action=actions.split(),Resource=scope,
             Condition={**condition,'DateLessThan':{'aws:CurrentTime':until}})
     return dict(Version='2012-10-17',Statement=[
-        allow('cloudformation:DescribeChangeSet cloudformation:DescribeStacks cloudformation:GetTemplate',stack_id,region),
-        allow('cloudformation:ExecuteChangeSet',stack_id,{'StringEquals':{'aws:RequestedRegion':REGION,
-            'cloudformation:ChangeSetName':change_id}}),
+        allow('cloudformation:DescribeStacks cloudformation:GetTemplate',stack_id,region),
+        allow('cloudformation:DescribeChangeSet cloudformation:ExecuteChangeSet',stack_id,{'StringEquals':change_scope(change_id)}),
         allow('iam:GetRole iam:GetRolePolicy iam:ListRolePolicies iam:ListAttachedRolePolicies iam:ListRoleTags iam:PutRolePolicy',
             iam+'role/'+ROLE,via),
         allow('iam:GetPolicy iam:GetPolicyVersion iam:ListPolicyVersions iam:ListPolicyTags iam:CreatePolicyVersion iam:SetDefaultPolicyVersion iam:DeletePolicyVersion',

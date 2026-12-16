@@ -5,7 +5,11 @@ RULES=[
  ('No such file or directory|command not found','missing-tool','Verify AWS CLI v2, Git, Python and the downloaded Terraform executable.'),
  ('expired-token|ExpiredToken|InvalidClientTokenId|RequestExpired|SSO session.*expired|Error loading SSO Token|Token has expired','session-expired','Refresh only mk-preview with aws sso login --profile mk-preview.'),
  ('SignatureDoesNotMatch|Signature expired|RequestTimeTooSkewed','signature-clock','Check Mac date, time and time zone.'),
- ('AccessDenied|not authorized|UnauthorizedOperation|Forbidden','permission-denied','Review the named read action against the current role and boundary. Do not broaden IAM.'),
+ ('explicit deny in a service control policy|no service control policy allows','scp-denial','Stop. An organization control blocked this action. Do not widen the permission set.'),
+ ('explicit deny in a permissions boundary|no permissions boundary allows','boundary-denial','Stop. Check the boundary on the caller role.'),
+ ('explicit deny in a session policy|no session policy allows','session-policy-denial','Stop. Check the federated session policy.'),
+ ('no identity-based policy allows','missing-identity-allow','Check the provisioned permission set, UTC expiry, stack ARN and exact change-set condition.'),
+ ('AccessDenied|not authorized|UnauthorizedOperation|Forbidden','permission-denied','Check the denied action against the provisioned role, conditions and boundary. Do not broaden IAM.'),
  ('account ID not allowed|not allowed account|ECR requires the member deploy session|wrong operator|AWS account|AWS assumed role','identity-rejected','Stop and verify operator, member and deploy role.'),
  ('registry already exists|repository already exists','repository-collision','Review existing repositories. No import or overwrite is permitted.'),
  ('backend is not empty','state-present','Stop the first plan. Use a separately reviewed locked plan.'),
@@ -30,7 +34,7 @@ RULES=[
  ('Repository settings drift|Incomplete registry plan|Unapproved action|Plan failed, deferred','plan-review','Review immutable tags, region, scan settings and the exact create-only resource set.'),
  ('configuring Terraform AWS Provider|configuring AWS Provider|retrieving caller identity|validating provider credentials','provider-configuration','Review the STS operation and pinned provider configuration.'),
 ]
-OPERATIONS=('GetCallerIdentity','AssumeRole','ListObjectsV2','DescribeRepositories','ListTagsForResource','DescribeAvailabilityZones','DescribeRegions','GetUser','ListAccountAliases','DescribeStacks','GetTemplate')
+OPERATIONS=('DeleteChangeSet','ExecuteChangeSet','DescribeChangeSet','GetCallerIdentity','AssumeRole','ListObjectsV2','DescribeRepositories','ListTagsForResource','DescribeAvailabilityZones','DescribeRegions','GetUser','ListAccountAliases','DescribeStacks','GetTemplate')
 SOURCES=('foundation.tf','tasks.tf','schedule.tf','pilot_cost.tf')
 CODES=('AccessDenied','AccessDeniedException','UnauthorizedOperation','InvalidClientTokenId','ExpiredToken','ExpiredTokenException','SignatureDoesNotMatch','RequestExpired','ThrottlingException','RegionDisabledException','InvalidIdentityToken','NoSuchBucket','NoSuchKey','UnrecognizedClientException','InvalidEndpointException','InvalidParameterException')
 SUMMARIES=('Required plugins are not installed','Required plugins are not installed or are inconsistent with the lock file','Failed to install provider','Failed to load plugin schemas','Invalid index','Invalid provider configuration','Invalid value for variable','Invalid value for input variable','Unsupported argument','Invalid function argument','Unsupported attribute','Invalid for_each argument','Resource precondition failed','Error acquiring the state lock','Invalid target','Invalid configuration','Plugin did not respond','Failed to instantiate provider','Failed to request discovery document','Invalid AWS Region','No valid credential sources found','Failed to configure the backend','Failed to read variables file','Error configuring Terraform AWS Provider','Retrieving AWS account details','Validating provider credentials','Error in function call','Failed to write plan file','Failed to save plan','Cannot write plan file','Inconsistent dependency lock file','Failed to load state','Invalid resource instance data')

@@ -7,7 +7,7 @@ from locked_registry import state_config
 from registry_gate import check_state, require
 from registry_window import (ACCOUNT, REGION, ROLE, DIGEST, NAMES, BUCKET, original,
                              private_plan, unique, utc)
-from registry_changes import validate, preview, change_authority
+from registry_changes import validate, preview, change_authority, change_scope
 from registry_authorize import activate
 from registry_receipt import main as receipt
 from traceback import extract_tb
@@ -64,9 +64,8 @@ def access(retire, until):
     rows = [grant('iam:GetRole iam:GetRolePolicy iam:ListRolePolicies iam:ListAttachedRolePolicies',
                   IAM+'role/'+ROLE), grant('iam:GetPolicy iam:GetPolicyVersion', BOUNDARY)]
     if retire:
-        delete = grant('cloudformation:DeleteChangeSet', STACK_ID)
-        delete['Condition']['StringEquals'] = {'aws:RequestedRegion':REGION,
-                                              'cloudformation:ChangeSetName':EXPIRED}
+        delete = grant('cloudformation:DescribeChangeSet cloudformation:DeleteChangeSet', STACK_ID)
+        delete['Condition']['StringEquals'] = change_scope(EXPIRED)
         rows.append(delete)
     return dict(Version='2012-10-17', Statement=rows)
 
@@ -143,6 +142,15 @@ def install(folder, label, policy):
     print('Review clipboard. Replace MatrixKeepRegistryWindow inline policy only. Wait for 093466102726 provisioning.')
     confirm('PROVISIONED')
 
+def probe(call, arn):
+    # Use the permission-set principal, not the operator used for ordinary inspection.
+    cs = call('cloudformation','describe-change-set','--stack-name',STACK,'--change-set-name',arn)
+    require(cs['ChangeSetId'] == arn and cs['StackId'] == STACK_ID and
+            cs['ChangeSetName'] == change_scope(arn)['cloudformation:ChangeSetName'][0] and
+            cs['Status'] == 'CREATE_COMPLETE' and cs['ExecutionStatus'] == 'AVAILABLE',
+            'Window conditional read mismatch')
+    print('Conditional DescribeChangeSet passed for MatrixKeepRegistryWindow', arn)
+
 def retire(folder):
     stack(original(), 'CREATE_COMPLETE')
     current = pending()
@@ -156,6 +164,7 @@ def retire(folder):
         empty()
         if current:
             require(utc(now()) >= '2026-12-16T16:56:21Z', 'Wait until original authority expiry')
+            probe(call, EXPIRED)
             print('Delete stale preview only', EXPIRED)
             confirm('RETIRE OLD PREVIEW')
             stale()
@@ -194,6 +203,8 @@ def change(folder, restore):
     require(pending() == [arn] and utc(now()) < data['expires'], 'Unexpected change or deadline')
     if not restore:
         require(start <= now() < start+timedelta(minutes=30), 'Window expired')
+    with window() as call:
+        probe(call, arn)
     activate(arn)
 
 def finish(folder):
@@ -210,6 +221,19 @@ def finish(folder):
 
 def main(mode):
     os.umask(0o077)
+    if mode == '--offline':
+        import registry_authorize, registry_changes, safe_diagnostics
+        root = Path(__file__).resolve().parent
+        require(all(Path(m.__file__).resolve().parent == root for m in (registry_changes,safe_diagnostics))
+                and registry_authorize.validate is validate, 'Wrong policy modules')
+        for a in (EXPIRED, EXPIRED.replace('/open-', '/close-')):
+            cond = change_authority(STACK_ID, a, OLD)['Statement'][1]['Condition']['StringEquals']
+            require(cond == {'aws:RequestedRegion': REGION, 'cloudformation:ChangeSetName':[a.split('/')[-2],a]},
+                    'Invalid change condition')
+        require(access(True,OLD)['Statement'][-1]['Condition']['StringEquals'] == change_scope(EXPIRED),
+                'Invalid retirement condition')
+        print('Offline recovery policy checks passed. No window started.')
+        return
     require(mode in ('--recover','--restore-only','--audit-restored'), 'Mode')
     require(command(['git','rev-parse','HEAD'],ENV,BASE).decode().strip() == EXECUTOR
             and not command(['git','status','--porcelain','--','.'],ENV,BASE).strip(), 'Checkout')

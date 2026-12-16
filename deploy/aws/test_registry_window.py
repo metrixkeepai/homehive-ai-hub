@@ -54,8 +54,9 @@ class Window(unittest.TestCase):
                 f.chmod(0o644)
                 with self.assertRaises(ValueError):private_plan(home)
     def test_executor(self):
-        p=change_authority('stack','id','time')
-        self.assertEqual(p['Statement'][1]['Condition']['StringEquals']['cloudformation:ChangeSetName'],'id')
+        import registry_recovery as r
+        p=change_authority(r.STACK_ID,r.EXPIRED,START)
+        self.assertEqual(p['Statement'][1]['Condition']['StringEquals']['cloudformation:ChangeSetName'],[r.EXPIRED.split('/')[-2],r.EXPIRED])
         for stmt in p['Statement'][2:]:
             self.assertEqual(stmt['Condition']['StringEquals']['aws:CalledViaFirst'],'cloudformation.amazonaws.com')
             self.assertNotIn('iam:PassRole',stmt['Action'])
@@ -65,10 +66,10 @@ class Recovery(unittest.TestCase):
         import registry_recovery as r
         doc = r.access(True, START)['Statement']
         self.assertEqual(len(doc),3)
-        self.assertEqual(doc[-1]['Action'],['cloudformation:DeleteChangeSet'])
+        self.assertEqual(doc[-1]['Action'],['cloudformation:DescribeChangeSet','cloudformation:DeleteChangeSet'])
         self.assertEqual(doc[-1]['Resource'],r.STACK_ID)
         self.assertEqual(doc[-1]['Condition']['StringEquals'],
-            {'aws:RequestedRegion':REGION,'cloudformation:ChangeSetName':r.EXPIRED})
+            {'aws:RequestedRegion':REGION,'cloudformation:ChangeSetName':[r.EXPIRED.split('/')[-2],r.EXPIRED]})
         self.assertEqual(doc[:-1],r.access(False,START)['Statement'])
         for s in doc:
             self.assertEqual(s['Condition']['DateLessThan']['aws:CurrentTime'],START)
@@ -126,3 +127,45 @@ class Recovery(unittest.TestCase):
             r.change.side_effect=ValueError('Expired')
             with self.assertRaises(ValueError):r.main('--recover')
             self.assertEqual(run.call_count,1)
+
+    def test_scope_both_forms_all_phases(self):
+        import registry_recovery as r
+        for phase in ('retire','open','close'):
+            arn = r.EXPIRED if phase=='retire' else r.EXPIRED.replace('open-',phase+'-').replace('155621','173400')
+            name = arn.split('/')[-2]
+            rules = (r.access(True,START) if phase=='retire' else change_authority(r.STACK_ID,arn,START))['Statement']
+            write = 'cloudformation:'+('DeleteChangeSet' if phase=='retire' else 'ExecuteChangeSet')
+            for action in ['cloudformation:DescribeChangeSet',write]:
+                rule, = [s for s in rules if action in s['Action']]
+                self.assertEqual(rule['Resource'],r.STACK_ID)
+                self.assertEqual(rule['Condition'],{'DateLessThan':{'aws:CurrentTime':START},
+                    'StringEquals':{'aws:RequestedRegion':REGION,'cloudformation:ChangeSetName':[name,arn]}})
+            self.assertFalse(any(('cloudformation:ExecuteChangeSet' if phase=='retire' else
+                'cloudformation:DeleteChangeSet') in s['Action'] for s in rules))
+        for bad in [r.EXPIRED+'*',r.EXPIRED.replace(REGION,'us-east-1'),r.EXPIRED.replace(ACCOUNT,'070786844541'),
+                    r.EXPIRED.replace('74925dec2fdd','ffffffffffff'),r.EXPIRED.split('/')[-2]]:
+            with self.assertRaises(ValueError):r.change_scope(bad)
+        with self.assertRaises(ValueError):change_authority('*',r.EXPIRED,START)
+
+    def test_conditional_probe_pinned(self):
+        import registry_recovery as r
+        from unittest.mock import Mock
+        data=dict(ChangeSetId=r.EXPIRED,ChangeSetName=r.EXPIRED.split('/')[-2],StackId=r.STACK_ID,
+                  Status='CREATE_COMPLETE',ExecutionStatus='AVAILABLE')
+        call=Mock(return_value=data)
+        r.probe(call,r.EXPIRED)
+        call.assert_called_once_with('cloudformation','describe-change-set','--stack-name',r.STACK,
+                                     '--change-set-name',r.EXPIRED)
+        for key in data:
+            with self.assertRaises(ValueError):r.probe(Mock(return_value=dict(data,**{key:'other'})),r.EXPIRED)
+
+    def test_window_denial(self):
+        from safe_diagnostics import classify
+        for reason,label in [('no identity-based policy allows','missing-identity-allow'),
+                             ('explicit deny in a service control policy','scp-denial'),
+                             ('no permissions boundary allows','boundary-denial'),
+                             ('no session policy allows','session-policy-denial')]:
+            issue=classify('AccessDenied cloudformation:DeleteChangeSet '+reason+' SECRET_MARKER')
+            self.assertEqual(issue['category'],label)
+            self.assertEqual(issue['operations'],['DeleteChangeSet'])
+            self.assertNotIn('SECRET_MARKER',json.dumps(issue))
