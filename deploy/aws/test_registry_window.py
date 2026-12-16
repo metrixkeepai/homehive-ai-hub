@@ -208,3 +208,31 @@ class WindowRead(unittest.TestCase):
         self.assertEqual(len(data['denied']),1)
         self.assertEqual(data['denied'][0]['request'],'arn+stackName')
         self.assertNotIn('SECRET',json.dumps(data))
+
+class ConsoleAudit(unittest.TestCase):
+    def test_audit_mismatch(self):
+        import registry_console_audit as a
+        doc=a.access(True,a.EXPIRY)
+        self.assertTrue(a.compare(doc)['matchesReviewedDocument'])
+        doc['Statement'].reverse()
+        self.assertTrue(a.compare(doc)['matchesReviewedDocument'])
+        rule=doc['Statement'][0]
+        rule['Action'].remove('cloudformation:DescribeChangeSet')
+        rule['Condition']['DateLessThan']['aws:CurrentTime']='2026-12-16T16:56:21Z'
+        rule['Condition']['StringEquals']['cloudformation:ChangeSetName']='SECRET_MARKER'
+        result=a.compare(doc)
+        self.assertFalse(result['matchesReviewedDocument'])
+        self.assertEqual(result['describe']['literalActionCount'],0)
+        self.assertFalse(result['delete']['unexpiredAtProbe'])
+        self.assertFalse(result['delete']['nameAndArnMatch'])
+        self.assertNotIn('SECRET_MARKER',json.dumps(result))
+    def test_console_denial_redacted(self):
+        import registry_console_audit as a
+        row=dict(eventTime=a.OBSERVED,recipientAccountId=ACCOUNT,awsRegion=REGION,
+            eventSource='cloudformation.amazonaws.com',eventName='DescribeChangeSet',
+            userIdentity=dict(arn=f'arn:aws:sts::{ACCOUNT}:assumed-role/{a.ROLE}/matrixkeep-operator'),
+            errorCode='AccessDenied',errorMessage='SECRET_MARKER no identity-based policy allows',
+            requestParameters=dict(changeSetName=a.EXPIRED,stackName=a.STACK))
+        self.assertEqual(a.event(row)['request'],'arn+stackName')
+        self.assertNotIn('SECRET_MARKER',json.dumps(a.event(row)))
+        with self.assertRaises(ValueError):a.event(dict(row,recipientAccountId='070786844541'))
