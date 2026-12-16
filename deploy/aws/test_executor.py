@@ -27,3 +27,20 @@ class Executor(unittest.TestCase):
             with self.assertRaises(SystemExit):e.validate(bad,cs,body,status)
         with self.assertRaises(SystemExit):e.validate(who,cs,dict(body,Resources={}),status)
         with self.assertRaises(SystemExit):e.validate(who,cs,body,dict(status,StackStatus='CREATE_COMPLETE'))
+    def test_registry_guard(self):
+        import registry_review as r
+        def item(k,v):
+            return dict(address=k,mode='managed',provider_name='registry.terraform.io/hashicorp/aws',
+                change=dict(actions=['create'],after=dict(name=v,region=e.REGION,image_tag_mutability='IMMUTABLE',
+                image_scanning_configuration=[dict(scan_on_push=True)],tags_all=dict(Project='MatrixKeep',ManagedBy='Terraform',Environment='aws-staging',CostCentre='MK-AWS-STG'))))
+        rows=[item(k,v) for k,v in r.expected.items()]
+        plan=dict(applyable=True,terraform_version='1.12.2',resource_changes=rows)
+        self.assertEqual(len(r.review(plan)),10)
+        for changes in [rows[:-1],rows+rows[:1]]:
+            with self.assertRaises(ValueError):r.review(dict(plan,resource_changes=changes))
+        for actions in [['update'],['delete','create'],['delete']]:
+            rows[0]['change']['actions']=actions
+            with self.assertRaises(ValueError):r.review(plan)
+        rows[0]['change']['actions']=['create']
+        rows[0]['change']['after']['region']='us-east-1'
+        with self.assertRaises(ValueError):r.review(plan)
