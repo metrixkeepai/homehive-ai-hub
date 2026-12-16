@@ -29,6 +29,7 @@ jobs:
           "$RUNNER_TEMP/terraform" init -input=false -backend=false -lockfile=readonly
           "$RUNNER_TEMP/terraform" validate -no-color
           "$RUNNER_TEMP/terraform" test -no-color
+          PATH="$RUNNER_TEMP:$PATH" python3 -B registry_cli_test.py
       - name: Check source, credentials policy and isolated adapters
         working-directory: deploy/aws
         run: |
