@@ -64,17 +64,17 @@ class Window(unittest.TestCase):
 class Recovery(unittest.TestCase):
     def test_scoped_retirement(self):
         import registry_recovery as r
-        doc = r.access(True, START)['Statement']
-        self.assertEqual(len(doc),3)
-        self.assertEqual(doc[-1]['Action'],['cloudformation:DescribeChangeSet','cloudformation:DeleteChangeSet'])
+        doc = r.recovery_policy(START,True)['Statement']
+        self.assertEqual(len(doc),4)
+        self.assertEqual(doc[-1]['Action'],['cloudformation:DeleteChangeSet'])
         self.assertEqual(doc[-1]['Resource'],r.STACK_ID)
         self.assertEqual(doc[-1]['Condition']['StringEquals'],
             {'aws:RequestedRegion':REGION,'cloudformation:ChangeSetName':[r.EXPIRED.split('/')[-2],r.EXPIRED]})
-        self.assertEqual(doc[:-1],r.access(False,START)['Statement'])
+        self.assertEqual(doc[:-1],r.recovery_policy(START)['Statement'])
         for s in doc:
             self.assertEqual(s['Condition']['DateLessThan']['aws:CurrentTime'],START)
             self.assertNotIn('*',s['Resource'])
-        for s in doc[:-1]:
+        for s in doc[:-2]:
             self.assertTrue(all(a.startswith(('iam:Get','iam:List')) for a in s['Action']))
 
     def test_live_iam_drift(self):
@@ -133,13 +133,14 @@ class Recovery(unittest.TestCase):
         for phase in ('retire','open','close'):
             arn = r.EXPIRED if phase=='retire' else r.EXPIRED.replace('open-',phase+'-').replace('155621','173400')
             name = arn.split('/')[-2]
-            rules = (r.access(True,START) if phase=='retire' else change_authority(r.STACK_ID,arn,START))['Statement']
+            rules = (r.recovery_policy(START,True) if phase=='retire' else change_authority(r.STACK_ID,arn,START))['Statement']
             write = 'cloudformation:'+('DeleteChangeSet' if phase=='retire' else 'ExecuteChangeSet')
             for action in ['cloudformation:DescribeChangeSet',write]:
                 rule, = [s for s in rules if action in s['Action']]
                 self.assertEqual(rule['Resource'],r.STACK_ID)
                 self.assertEqual(rule['Condition'],{'DateLessThan':{'aws:CurrentTime':START},
-                    'StringEquals':{'aws:RequestedRegion':REGION,'cloudformation:ChangeSetName':[name,arn]}})
+                    'StringEquals':({'aws:RequestedRegion':REGION,'cloudformation:ChangeSetName':[name,arn]}
+                        if action==write else {'aws:RequestedRegion':REGION})})
             self.assertFalse(any(('cloudformation:ExecuteChangeSet' if phase=='retire' else
                 'cloudformation:DeleteChangeSet') in s['Action'] for s in rules))
         for bad in [r.EXPIRED+'*',r.EXPIRED.replace(REGION,'us-east-1'),r.EXPIRED.replace(ACCOUNT,'070786844541'),
@@ -264,3 +265,36 @@ class MemberAudit(unittest.TestCase):
             self.assertEqual('cloudtrail' in result,trail)
             self.assertEqual(read.call_count,5+int(trail))
             self.assertNotIn('PolicyDocument',json.dumps(result))
+
+class AuditReadGate(unittest.TestCase):
+    def test_no_write_authority_until_live_match(self):
+        import registry_recovery as r
+        from unittest.mock import patch,Mock
+        from contextlib import nullcontext
+        for fail_at in [1,2,3]:
+            calls=[]
+            def cloud(service,action,*args):
+                calls.append(action)
+                if len(calls)==fail_at:raise ValueError('Denied')
+                return dict(ChangeSetId=r.EXPIRED,ChangeSetName=r.EXPIRED.split('/')[-2],
+                            StackId=r.STACK_ID,Status='CREATE_COMPLETE',ExecutionStatus='AVAILABLE')
+            with tempfile.TemporaryDirectory() as d,patch.multiple(r,stack=Mock(),stale=Mock(),
+                    window=lambda:nullcontext(cloud),install=Mock(),audit=Mock(),empty=Mock(),confirm=Mock()):
+                with self.assertRaises(ValueError):r.retire(Path(d))
+                self.assertEqual(calls,['describe-change-set','describe-change-set','delete-change-set'][:fail_at])
+                self.assertEqual((Path(d)/'read-pass.json').exists(),fail_at>1)
+                self.assertEqual(r.install.call_count,1 if fail_at==1 else 2)
+                read=r.install.call_args_list[0].args[2]['Statement']
+                self.assertEqual([a for s in read for a in s['Action'] if a.startswith('cloudformation:')],
+                                 ['cloudformation:DescribeChangeSet'])
+                if fail_at>1:
+                    write=r.install.call_args_list[1].args[2]['Statement']
+                    self.assertEqual(write[:-1],read)
+                    self.assertEqual(write[-1]['Condition']['DateLessThan'],read[-1]['Condition']['DateLessThan'])
+
+    def test_missing_preview_stops_before_install(self):
+        import registry_recovery as r
+        from unittest.mock import patch,Mock
+        with patch.multiple(r,stack=Mock(),pending=Mock(return_value=[]),install=Mock()):
+            with self.assertRaises(ValueError):r.retire(Path('.'))
+            r.install.assert_not_called()

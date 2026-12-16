@@ -58,6 +58,8 @@ def stale():
     require(validate(cf('describe-change-set', *args), body(*args), STACK_ID, OLD, False) == EXPIRED, 'Old preview mismatch')
 
 def access(retire, until):
+    # Preserve the historical policy for the 17:33 evidence comparison.
+    # The combined read/write statement must never be installed again.
     def grant(actions, resource):
         return dict(Effect='Allow', Action=actions.split(), Resource=resource,
                     Condition={'DateLessThan':{'aws:CurrentTime':until}})
@@ -68,6 +70,16 @@ def access(retire, until):
         delete['Condition']['StringEquals'] = change_scope(EXPIRED)
         rows.append(delete)
     return dict(Version='2012-10-17', Statement=rows)
+
+def recovery_policy(until, allow_retirement=False):
+    doc = access(False,until)
+    rows = doc['Statement']
+    rows.append(dict(Effect='Allow', Action=['cloudformation:DescribeChangeSet'], Resource=STACK_ID,
+        Condition={'DateLessThan':{'aws:CurrentTime':until},'StringEquals':{'aws:RequestedRegion':REGION}}))
+    if allow_retirement:
+        rows.append(dict(Effect='Allow',Action=['cloudformation:DeleteChangeSet'],Resource=STACK_ID,
+            Condition={'DateLessThan':{'aws:CurrentTime':until},'StringEquals':change_scope(EXPIRED)}))
+    return doc
 
 @contextlib.contextmanager
 def window():
@@ -149,30 +161,37 @@ def probe(call, arn):
             cs['ChangeSetName'] == change_scope(arn)['cloudformation:ChangeSetName'][0] and
             cs['Status'] == 'CREATE_COMPLETE' and cs['ExecutionStatus'] == 'AVAILABLE',
             'Window conditional read mismatch')
-    print('Conditional DescribeChangeSet passed for MatrixKeepRegistryWindow', arn)
+    print('LIVE READ PASSED', arn)
 
 def retire(folder):
     stack(original(), 'CREATE_COMPLETE')
-    current = pending()
-    if current:
-        if utc(now()) < '2026-12-16T16:56:21Z':
-            sys.exit('Start recovery after 16 December 2026 16:56:21 UTC. Nothing changed.')
-        stale()
-    install(folder,'recovery',access(bool(current),utc(now()+timedelta(hours=1))))
+    stale()
+    until = utc(now()+timedelta(hours=1))
+    install(folder,'read-only',recovery_policy(until))
     with window() as call:
+        probe(call,EXPIRED)
         audit(call)
-        empty()
-        if current:
-            require(utc(now()) >= '2026-12-16T16:56:21Z', 'Wait until original authority expiry')
-            probe(call, EXPIRED)
-            print('Delete stale preview only', EXPIRED)
-            confirm('RETIRE OLD PREVIEW')
-            stale()
-            call('cloudformation','delete-change-set','--stack-name',STACK,'--change-set-name',EXPIRED)
-            for _ in range(12):
-                if pending() == []:
-                    break
-                time.sleep(3)
+    empty()
+    proof = dict(account=ACCOUNT,region=REGION,stack=STACK_ID,change=EXPIRED,observed=utc(now()),
+                 role='MatrixKeepRegistryWindow',available=True,planSHA256=DIGEST,writes=0)
+    with (folder/'read-pass.json').open('x') as f:
+        json.dump(proof,f,indent=2)
+    print('Read evidence saved. No AWS writes by this script yet. The write condition remains unchanged.')
+    confirm('PREPARE RETIREMENT')
+    require(utc(now()) < until,'Read expired')
+    stale()
+    install(folder,'retire',recovery_policy(until,True))
+    with window() as call:
+        probe(call,EXPIRED)
+        print('Delete stale preview only', EXPIRED)
+        confirm('RETIRE OLD PREVIEW')
+        stale()
+        require(utc(now()) < until,'Retirement expired')
+        call('cloudformation','delete-change-set','--stack-name',STACK,'--change-set-name',EXPIRED)
+        for _ in range(12):
+            if pending() == []:
+                break
+            time.sleep(3)
     require(pending() == [], 'Deletion not confirmed')
     print('No pending changes. Keep IAM editor ready. No other deploys.')
     confirm('READY FOR PREVIEW')
@@ -230,7 +249,7 @@ def main(mode):
             cond = change_authority(STACK_ID, a, OLD)['Statement'][1]['Condition']['StringEquals']
             require(cond == {'aws:RequestedRegion': REGION, 'cloudformation:ChangeSetName':[a.split('/')[-2],a]},
                     'Invalid change condition')
-        require(access(True,OLD)['Statement'][-1]['Condition']['StringEquals'] == change_scope(EXPIRED),
+        require(recovery_policy(OLD,True)['Statement'][-1]['Condition']['StringEquals'] == change_scope(EXPIRED),
                 'Invalid retirement condition')
         print('Offline recovery policy checks passed. No window started.')
         return

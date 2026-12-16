@@ -24,8 +24,8 @@ def change_authority(stack_id,change_id,until):
         return dict(Effect='Allow',Action=actions.split(),Resource=scope,
             Condition={**condition,'DateLessThan':{'aws:CurrentTime':until}})
     return dict(Version='2012-10-17',Statement=[
-        allow('cloudformation:DescribeStacks cloudformation:GetTemplate',stack_id,region),
-        allow('cloudformation:DescribeChangeSet cloudformation:ExecuteChangeSet',stack_id,{'StringEquals':change_scope(change_id)}),
+        allow('cloudformation:DescribeChangeSet cloudformation:DescribeStacks cloudformation:GetTemplate',stack_id,region),
+        allow('cloudformation:ExecuteChangeSet',stack_id,{'StringEquals':change_scope(change_id)}),
         allow('iam:GetRole iam:GetRolePolicy iam:ListRolePolicies iam:ListAttachedRolePolicies iam:ListRoleTags iam:PutRolePolicy',
             iam+'role/'+ROLE,via),
         allow('iam:GetPolicy iam:GetPolicyVersion iam:ListPolicyVersions iam:ListPolicyTags iam:CreatePolicyVersion iam:SetDefaultPolicyVersion iam:DeletePolicyVersion',
