@@ -1,20 +1,39 @@
 """Owner-side, post-bootstrap ECR preview only. Does not run apply or publish."""
 import hashlib,json,os,re,subprocess,sys,tempfile
 from pathlib import Path
-from preview import role
+from preview import role,STACK,TEMPLATE
 from executor_policy import operator,bucket
 from identity import verify,ACCOUNT,REGION
 from pilot_checks import validate_status
-from registry_review import review
+from registry_review import review,expected
 
 BASE=Path(__file__).resolve().parent
 def command(args,env,cwd):
     p=subprocess.run(args,env=env,cwd=cwd,stdout=subprocess.PIPE,stderr=subprocess.PIPE)
     if p.returncode:
+        if args[:3]==['aws','ecr','describe-repositories'] and b'(RepositoryNotFoundException)' in p.stderr:
+            return b'{"verifiedAbsent":true}'
         # Do not print subprocess output or temporary credentials.
         code=re.search(rb'\b(AccessDenied(?:Exception)?|ExpiredToken|NoSuchBucket|InvalidClientTokenId|UnauthorizedOperation)\b',p.stderr)
-        raise SystemExit('Stopped at '+' '.join(args[:2])+' / '+(code[1].decode() if code else 'check session, permissions and local tools'))
+        raise SystemExit('Stopped at '+' '.join(args[:3] if args[0]=='aws' else args[:2])+' / '+(code[1].decode() if code else 'check session, permissions and local tools'))
     return p.stdout
+def stack_check(aws):
+    desc=aws('cloudformation','describe-stacks','--stack-name',STACK,profile=True)['Stacks']
+    if (len(desc)!=1 or desc[0]['StackStatus']!='CREATE_COMPLETE' or
+        not desc[0]['StackId'].startswith(f'arn:aws:cloudformation:{REGION}:{ACCOUNT}:stack/{STACK}/') or
+        {p['ParameterKey']:p['ParameterValue'] for p in desc[0]['Parameters']}!=
+        {'OperatorArn':operator,'AlertEmail':'aws-matrixkeep-staging@scalivora.com'}):
+        raise ValueError('Unexpected stack or parameters')
+    body=aws('cloudformation','get-template','--stack-name',STACK,'--template-stage','Original',profile=True)['TemplateBody']
+    if (json.loads(body) if isinstance(body,str) else body)!=json.loads(TEMPLATE.read_bytes()):
+        raise ValueError('Live stack template differs')
+def local_preview(module):
+    # Initial prefix must be empty. Avoid S3 initialization/locking writes by design.
+    before,rest=module.split(b'  backend "s3" {')
+    block,after=rest.split(b'\n  }',1)
+    if hashlib.sha256(block).hexdigest()!='fdf0b036307e11cde3845ef6dbe291d14255203087d7e0ab6e0bb6f87e444e2f':
+        raise ValueError('Unreviewed backend')
+    return before+after
 def preview(status,commit,run=command):
     proof=validate_status(status)
     if not re.fullmatch('[0-9a-f]{40}',commit):raise ValueError('Reviewed Git SHA required')
@@ -31,10 +50,12 @@ def preview(status,commit,run=command):
         # Only tracked module files enter the isolated first-plan directory.
         for f in git('ls-files','--','*.tf','.terraform.lock.hcl').decode().splitlines():
             if '/' in f:raise ValueError('Unexpected nested module')
-            (Path(work)/f).write_bytes(git('show',commit+':deploy/aws/'+f))
+            module=git('show',commit+':deploy/aws/'+f)
+            (Path(work)/f).write_bytes(local_preview(module) if f=='foundation.tf' else module)
         def tf(*args):return run(['terraform',*args],env,work)
         if json.loads(tf('version','-json'))['terraform_version']!='1.12.2':raise ValueError('Require Terraform 1.12.2')
         if role(aws('sts','get-caller-identity',profile=True))!=operator:raise ValueError('Wrong operator')
+        stack_check(aws)
         cred=aws('sts','assume-role','--role-arn',f'arn:aws:iam::{ACCOUNT}:role/mk-aws-stg-deploy',
                  '--role-session-name','registry-review-'+commit[:12],'--duration-seconds','900',profile=True)['Credentials']
         env.update(AWS_ACCESS_KEY_ID=cred['AccessKeyId'],AWS_SECRET_ACCESS_KEY=cred['SecretAccessKey'],AWS_SESSION_TOKEN=cred['SessionToken'])
@@ -45,6 +66,9 @@ def preview(status,commit,run=command):
             if res.get('KeyCount')!=0 or res.get('Contents') or res.get('IsTruncated') is not False:
                 raise ValueError('Backend is not empty. Require locked planning.')
         guard()
+        for name in sorted(expected.values()):
+            res=aws('ecr','describe-repositories','--registry-id',ACCOUNT,'--repository-names',name)
+            if res!={'verifiedAbsent':True}:raise ValueError('Repository already exists: '+name)
         tf('init','-input=false','-lockfile=readonly','-no-color')
         guard()
         tf('plan','-input=false','-lock=false','-target=aws_ecr_repository.component',
@@ -55,7 +79,8 @@ def preview(status,commit,run=command):
         if hashlib.sha256(path.read_bytes()).hexdigest()!=sha:raise ValueError('Plan changed')
         guard()
         return dict(proof,source=commit,account=ACCOUNT,region=REGION,role='mk-aws-stg-deploy',
-                    planSHA256=sha,repositories=creates,applied=False)
+                    stack='CREATE_COMPLETE',templateMatched=True,statePrefixEmpty=True,backend='temporary-local-review-only',
+                    confirmedAbsent=10,planSHA256=sha,repositories=creates,applied=False)
 if __name__=='__main__':
     if len(sys.argv)!=3:raise SystemExit('Usage: python3 -B first_plan.py STATUS_FILE REVIEWED_COMMIT')
     print(json.dumps(preview(Path(sys.argv[1]).read_bytes(),sys.argv[2]),indent=2))

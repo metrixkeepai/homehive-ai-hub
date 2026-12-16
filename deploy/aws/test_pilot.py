@@ -37,7 +37,7 @@ class Pilot(unittest.TestCase):
             if api=='git rev-parse':return sha.encode()
             if api=='git status':return b''
             if api=='git ls-files':return b'foundation.tf\n'
-            if api=='git show':return b''
+            if api=='git show':return Path(__file__).with_name('foundation.tf').read_bytes()
             if api=='terraform version':return b'{"terraform_version":"1.12.2"}'
             if api=='aws sts' and args[2]=='get-caller-identity':
                 role=operator.split('/')[-1] if '--profile' in args else 'mk-aws-stg-deploy'
@@ -45,6 +45,16 @@ class Pilot(unittest.TestCase):
                 return json.dumps(dict(Account=ACCOUNT,Arn=f'arn:aws:sts::{ACCOUNT}:assumed-role/{role}/tester'))
             if api=='aws sts' and args[2]=='assume-role':
                 return json.dumps(dict(Credentials=dict(AccessKeyId='fake',SecretAccessKey='fake',SessionToken='never-emit')))
+            if api=='aws cloudformation':
+                if args[2]=='describe-stacks':
+                    return json.dumps(dict(Stacks=[dict(StackId='arn:aws:cloudformation:eu-west-2:093466102726:stack/mk-aws-stg-bootstrap/id',
+                        StackStatus='CREATE_COMPLETE',Parameters=[dict(ParameterKey='OperatorArn',ParameterValue=operator),
+                        dict(ParameterKey='AlertEmail',ParameterValue='aws-matrixkeep-staging@scalivora.com')])]))
+                self.assertEqual(args[2],'get-template')
+                return json.dumps(dict(TemplateBody={} if 'template' in bad else TEMPLATE.read_text()))
+            if api=='aws ecr':
+                self.assertEqual(args[2],'describe-repositories')
+                return json.dumps(dict(verifiedAbsent='collision' not in bad))
             if api=='aws s3api':
                 self.assertEqual(args[2],'list-objects-v2')
                 return json.dumps(dict(KeyCount=int('state' in bad),IsTruncated=False))
@@ -62,7 +72,7 @@ class Pilot(unittest.TestCase):
         result=preview(status,sha,run)
         self.assertEqual(len(result['repositories']),10)
         self.assertNotIn('never-emit',json.dumps(result))
-        for fail in ['identity','state']:
+        for fail in ['identity','state','collision','template']:
             bad.clear()
             bad.add(fail)
             calls.clear()
