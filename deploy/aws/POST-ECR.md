@@ -1,0 +1,21 @@
+# MatrixKeep AWS release controls after ECR creation
+
+This checkpoint permits no automatic deployment. Use account 093466102726, eu-west-2 only. Do not rerun first_plan.py, the registry provisioning helper, or the saved create plan. Those flows expect empty state and absent repositories.
+
+## Publication
+
+Keep the PublishRole PendingReview deny in place during candidate checks. The other two roles stay denied throughout publication. The historical OIDC proof is run 49684429387. Recheck exact subject, issuer, audience, branch, repository ID, SHA, ref type, protected environment and initiating actor before every release. Require a separate authorised initiator and reviewer. Do not use repository push as publication approval.
+
+The isolated validation job builds application images, checks Nginx syntax, resolves vendor images and scans the ten candidates locally. Local image IDs are not ECR manifest digests. Record vendor digest pins, scanner identity, dependency locks and base images. Block promotion on an incomplete scan, unresolved high or critical findings or a changed digest. Scan the exact final build before any push. Rebuilt images need fresh evidence.
+
+publish_review.py is an offline renderer, not an execution script. After candidate clearance, a separately reviewed temporary change may replace only the inline policies of PublishRole for 30 minutes. Preserve the original trust. Use only the ten exact approved repository ARNs and a revision tag. Require a fresh AWS identity and a single-stack comparison to bootstrap-review.json. Reject all unrelated changes, replacements and pending changes. Review the actual change set, its expiry and the available restoration path before authorising an update. Never remove PendingReview manually. Restore the complete original policy list via a separately validated reverse change even after partial failure. Confirm the original role document, trust, denial and all other stack resources. Verify no new IAM assignments exist. Do not renew a window because of a scan failure.
+
+Capture DescribeImages and DescribeImageScanFindings by exact digest for each tag after push. publish_scans.py reads a local JSON report with identity, region, revision and repositories keyed by mk-aws-stg/component. Each entry contains pushedDigest, image (DescribeImages response) and scan (DescribeImageScanFindings response). It checks basic scan status and counts and emits digests only after all ten match. Require live evidence of image platform and vulnerability review separately. Do not feed unsigned files directly into Terraform.
+
+## Infrastructure and recovery
+
+Use only the existing encrypted core state with native locking. Capture current version ID and reject ECR changes, unexpected updates, replacements, imports or deletes. Validate a London ACM certificate for aws-staging.matrixkeep.com using its own validation CNAME. Leave application DNS absent until the independent ALB is ready. Use an exact tester /32, reviewed London SNS destination, pinned digests and disabled producers. Review live plan SHA, IAM, ingress, TLS and expenditure before any infrastructure apply.
+
+For a failed release disable pilot starts and all schedules, drain one-shot workers, preserve the last task definitions and pin their known good digests. Return services to zero when isolation is uncertain. Inspect ECS events, target health and alarm history before allowing new traffic. Never overwrite immutable tags or roll back by running Terraform destroy. If a state write failed, preserve the encrypted state versions and compare live inventory, lock owner and serial before a separately approved recovery. Never force-unlock on a timeout.
+
+Before database migration take an approved encrypted snapshot, record the migration ledger and test rollback against an isolated restore. Restore into a new private instance, verify RLS, JWT identities, RPCs, storage metadata and isolation with synthetic users. Match object versions from versioned private S3 and check permissions before switching staging-only endpoints. Require separate cost approval for extra restore resources. Record RPO, RTO, deletion of approved disposable copies, alarm delivery and cleanup. No rollback route may point to GCP or managed Supabase.

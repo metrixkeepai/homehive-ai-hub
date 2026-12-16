@@ -11,7 +11,7 @@ pull() {
   docker pull --platform linux/amd64 "$1" >&2
   docker image inspect --format '{{index .RepoDigests 0}}' "$1"
 }
-nginx=$(pull nginxinc/nginx-unprivileged:stable-alpine)
+nginx=$(pull nginxinc/nginx-unprivileged@sha256:f5116ed4606f3eb015dd4a8e28cb9b351476dc0ad4bc6e9f93b19cec130cdf03)
 echo "base nginx $nginx"
 for proxy in gateway files; do
   file=gateway.conf
@@ -21,7 +21,7 @@ for proxy in gateway files; do
     docker build -t "mk-local/$proxy:check" -f - "$scratch"
   docker run --rm --network none --entrypoint nginx "mk-local/$proxy:check" -t
 done
-for spec in auth=supabase/gotrue:v2.199.0 rest=postgrest/postgrest:v14.18 storage=supabase/storage-api:v1.98.7; do
+for spec in auth=supabase/gotrue@sha256:85c8323c05854ba911a8b2968c513e7e1b4cf7ebf75a30124ae923e7127cf01f rest=postgrest/postgrest@sha256:c7cd7e265a85b05248abf53f4473fcec7e327c282d0bd0cf60f1551996d09fcf storage=supabase/storage-api@sha256:4d72e2a446855a8c5e9c91b5772b39a28e9f492ef032bb30f2bb9e9749efca6f; do
   ref=$(pull "${spec#*=}")
   echo "base ${spec%=*} $ref"
   docker tag "$ref" "mk-local/${spec%=*}:check"
@@ -31,11 +31,31 @@ docker tag mk-local/migrator:check mk-local/migrate:check
 docker tag mk-local/connector-worker:check mk-local/connector:check
 components=(auth connector files gateway mail migrate rest storage tick web)
 for c in "${components[@]}"; do
+  # Apply upstream distribution fixes in candidate layers, preserving the original runtime user.
+  src="mk-local/$c:check"
+  case "$c" in
+    rest) ;;
+    *)
+      user=$(docker image inspect --format '{{.Config.User}}' "$src")
+      [[ "${user:-0}" =~ ^[A-Za-z0-9_.:-]+$ ]]
+      {
+        echo "FROM $src"
+        echo "USER 0"
+        case "$c" in
+          auth|storage|files|gateway) echo 'RUN apk upgrade --no-cache' ;;
+          *) echo 'RUN apt-get update && DEBIAN_FRONTEND=noninteractive apt-get -y --no-install-recommends upgrade && rm -rf /var/lib/apt/lists/*' ;;
+        esac
+        echo "USER ${user:-0}"
+      } | docker build --network=default -t "mk-local/$c:patched" -f - "$scratch"
+      docker tag "mk-local/$c:patched" "$src"
+      if [[ $c == gateway || $c == files ]]; then docker run --rm --network none --entrypoint nginx "$src" -t; fi
+      ;;
+  esac
   id=$(docker image inspect --format '{{.Os}}/{{.Architecture}} {{.Id}}' "mk-local/$c:check")
   echo "candidate $c $id"
   [[ $id =~ ^linux/amd64\ sha256:[0-9a-f]{64}$ ]]
 done
-scanner=$(pull aquasec/trivy:0.69.3)
+scanner=$(pull aquasec/trivy@sha256:bcc376de8d77cfe086a917230e818dc9f8528e3c852f7b1aff648949b6258d1c)
 echo "scanner $scanner"
 mkdir "$scratch/cache"
 docker run --rm -v "$scratch/cache:/cache" "$scanner" image --cache-dir /cache --download-db-only --no-progress
@@ -49,8 +69,8 @@ report=json.load(open(sys.argv[2]))
 assert report.get('SchemaVersion') and report.get('Results'), 'Missing results'
 issues=[v for item in report['Results'] for v in item.get('Vulnerabilities',[])]
 print('scan',sys.argv[1],{k:sum(v['Severity']==k for v in issues) for k in ('HIGH','CRITICAL')})
-for v in issues[:30]:
-    print('finding',sys.argv[1],v['VulnerabilityID'],v['PkgName'],v['InstalledVersion'],v.get('FixedVersion','no fix'))
+for v in sorted(issues,key=lambda x:x['Severity']!='CRITICAL')[:50]:
+    print('finding',sys.argv[1],v['Severity'],v['VulnerabilityID'],v['PkgName'],v['InstalledVersion'],v.get('FixedVersion','no fix'))
 sys.exit(int(bool(issues)))
 PY
   else
