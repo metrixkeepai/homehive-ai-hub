@@ -35,7 +35,7 @@ jobs:
         working-directory: deploy/aws
         run: |
           set -euo pipefail
-          python3 -m unittest test_identity test_preview test_executor test_pilot test_diagnostics test_registry_gate
+          python3 -m unittest test_identity test_preview test_executor test_pilot test_diagnostics test_registry_gate test_registry_window
           python3 acceptance.py > "$RUNNER_TEMP/live-register.csv"
           python3 reconcile.py | cmp - evidence/ledger-review.csv
           python3 parity.py | cmp - parity.csv

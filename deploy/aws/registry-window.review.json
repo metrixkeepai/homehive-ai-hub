@@ -1,0 +1,176 @@
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Effect": "Allow",
+      "Action": [
+        "s3:ListBucket",
+        "s3:GetBucketVersioning",
+        "s3:GetBucketPublicAccessBlock",
+        "s3:GetEncryptionConfiguration",
+        "s3:GetBucketOwnershipControls",
+        "s3:GetBucketPolicyStatus",
+        "s3:GetBucketPolicy",
+        "s3:GetBucketLocation"
+      ],
+      "Resource": "arn:aws:s3:::mk-aws-stg-state-093466102726-eu-west-2",
+      "Condition": {
+        "StringEquals": {
+          "aws:RequestedRegion": "eu-west-2"
+        }
+      }
+    },
+    {
+      "Effect": "Allow",
+      "Action": [
+        "s3:GetObject"
+      ],
+      "Resource": [
+        "arn:aws:s3:::mk-aws-stg-state-093466102726-eu-west-2/matrixkeep/aws-staging/core.tfstate",
+        "arn:aws:s3:::mk-aws-stg-state-093466102726-eu-west-2/matrixkeep/aws-staging/core.tfstate.tflock"
+      ],
+      "Condition": {
+        "StringEquals": {
+          "aws:RequestedRegion": "eu-west-2"
+        }
+      }
+    },
+    {
+      "Effect": "Allow",
+      "Action": [
+        "s3:PutObject"
+      ],
+      "Resource": "arn:aws:s3:::mk-aws-stg-state-093466102726-eu-west-2/matrixkeep/aws-staging/core.tfstate.tflock",
+      "Condition": {
+        "Null": {
+          "s3:if-none-match": "false"
+        },
+        "StringEquals": {
+          "s3:x-amz-server-side-encryption": "AES256",
+          "aws:RequestedRegion": "eu-west-2"
+        },
+        "StringLike": {
+          "aws:userid": "*:registry-state-74925dec2fdd1a530394"
+        },
+        "DateGreaterThanEquals": {
+          "aws:CurrentTime": "<window-start-UTC>"
+        },
+        "DateLessThan": {
+          "aws:CurrentTime": "<window-end-UTC>"
+        }
+      }
+    },
+    {
+      "Effect": "Allow",
+      "Action": [
+        "s3:DeleteObject"
+      ],
+      "Resource": "arn:aws:s3:::mk-aws-stg-state-093466102726-eu-west-2/matrixkeep/aws-staging/core.tfstate.tflock",
+      "Condition": {
+        "StringEquals": {
+          "aws:RequestedRegion": "eu-west-2"
+        },
+        "StringLike": {
+          "aws:userid": "*:registry-state-74925dec2fdd1a530394"
+        },
+        "DateGreaterThanEquals": {
+          "aws:CurrentTime": "<window-start-UTC>"
+        },
+        "DateLessThan": {
+          "aws:CurrentTime": "<window-end-UTC>"
+        }
+      }
+    },
+    {
+      "Effect": "Allow",
+      "Action": [
+        "s3:PutObject"
+      ],
+      "Resource": "arn:aws:s3:::mk-aws-stg-state-093466102726-eu-west-2/matrixkeep/aws-staging/core.tfstate",
+      "Condition": {
+        "StringEquals": {
+          "s3:x-amz-server-side-encryption": "AES256",
+          "aws:RequestedRegion": "eu-west-2"
+        },
+        "StringLike": {
+          "aws:userid": "*:registry-state-74925dec2fdd1a530394"
+        },
+        "DateGreaterThanEquals": {
+          "aws:CurrentTime": "<window-start-UTC>"
+        },
+        "DateLessThan": {
+          "aws:CurrentTime": "<window-end-UTC>"
+        }
+      }
+    },
+    {
+      "Effect": "Allow",
+      "Action": [
+        "ecr:DescribeRepositories",
+        "ecr:ListTagsForResource"
+      ],
+      "Resource": [
+        "arn:aws:ecr:eu-west-2:093466102726:repository/mk-aws-stg/auth",
+        "arn:aws:ecr:eu-west-2:093466102726:repository/mk-aws-stg/connector",
+        "arn:aws:ecr:eu-west-2:093466102726:repository/mk-aws-stg/files",
+        "arn:aws:ecr:eu-west-2:093466102726:repository/mk-aws-stg/gateway",
+        "arn:aws:ecr:eu-west-2:093466102726:repository/mk-aws-stg/mail",
+        "arn:aws:ecr:eu-west-2:093466102726:repository/mk-aws-stg/migrate",
+        "arn:aws:ecr:eu-west-2:093466102726:repository/mk-aws-stg/rest",
+        "arn:aws:ecr:eu-west-2:093466102726:repository/mk-aws-stg/storage",
+        "arn:aws:ecr:eu-west-2:093466102726:repository/mk-aws-stg/tick",
+        "arn:aws:ecr:eu-west-2:093466102726:repository/mk-aws-stg/web"
+      ],
+      "Condition": {
+        "StringEquals": {
+          "aws:RequestedRegion": "eu-west-2"
+        }
+      }
+    },
+    {
+      "Effect": "Allow",
+      "Action": [
+        "ecr:CreateRepository",
+        "ecr:TagResource"
+      ],
+      "Resource": [
+        "arn:aws:ecr:eu-west-2:093466102726:repository/mk-aws-stg/auth",
+        "arn:aws:ecr:eu-west-2:093466102726:repository/mk-aws-stg/connector",
+        "arn:aws:ecr:eu-west-2:093466102726:repository/mk-aws-stg/files",
+        "arn:aws:ecr:eu-west-2:093466102726:repository/mk-aws-stg/gateway",
+        "arn:aws:ecr:eu-west-2:093466102726:repository/mk-aws-stg/mail",
+        "arn:aws:ecr:eu-west-2:093466102726:repository/mk-aws-stg/migrate",
+        "arn:aws:ecr:eu-west-2:093466102726:repository/mk-aws-stg/rest",
+        "arn:aws:ecr:eu-west-2:093466102726:repository/mk-aws-stg/storage",
+        "arn:aws:ecr:eu-west-2:093466102726:repository/mk-aws-stg/tick",
+        "arn:aws:ecr:eu-west-2:093466102726:repository/mk-aws-stg/web"
+      ],
+      "Condition": {
+        "StringEquals": {
+          "aws:RequestTag/Project": "MatrixKeep",
+          "aws:RequestTag/Environment": "aws-staging",
+          "aws:RequestTag/ManagedBy": "Terraform",
+          "aws:RequestTag/CostCentre": "MK-AWS-STG",
+          "aws:RequestedRegion": "eu-west-2"
+        },
+        "ForAllValues:StringEquals": {
+          "aws:TagKeys": [
+            "CostCentre",
+            "Environment",
+            "ManagedBy",
+            "Project"
+          ]
+        },
+        "StringLike": {
+          "aws:userid": "*:registry-create-74925dec2fdd1a530394"
+        },
+        "DateGreaterThanEquals": {
+          "aws:CurrentTime": "<window-start-UTC>"
+        },
+        "DateLessThan": {
+          "aws:CurrentTime": "<window-end-UTC>"
+        }
+      }
+    }
+  ]
+}

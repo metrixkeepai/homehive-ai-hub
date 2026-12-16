@@ -1,0 +1,79 @@
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Effect": "Allow",
+      "Action": [
+        "cloudformation:DescribeChangeSet",
+        "cloudformation:DescribeStacks",
+        "cloudformation:GetTemplate"
+      ],
+      "Resource": "<verified-stack-arn>",
+      "Condition": {
+        "StringEquals": {
+          "aws:RequestedRegion": "eu-west-2"
+        },
+        "DateLessThan": {
+          "aws:CurrentTime": "<window-end-UTC>"
+        }
+      }
+    },
+    {
+      "Effect": "Allow",
+      "Action": [
+        "cloudformation:ExecuteChangeSet"
+      ],
+      "Resource": "<verified-stack-arn>",
+      "Condition": {
+        "StringEquals": {
+          "aws:RequestedRegion": "eu-west-2",
+          "cloudformation:ChangeSetName": "<verified-change-set-arn>"
+        },
+        "DateLessThan": {
+          "aws:CurrentTime": "<window-end-UTC>"
+        }
+      }
+    },
+    {
+      "Effect": "Allow",
+      "Action": [
+        "iam:GetRole",
+        "iam:GetRolePolicy",
+        "iam:ListRolePolicies",
+        "iam:ListAttachedRolePolicies",
+        "iam:ListRoleTags",
+        "iam:PutRolePolicy"
+      ],
+      "Resource": "arn:aws:iam::093466102726:role/mk-aws-stg-deploy",
+      "Condition": {
+        "StringEquals": {
+          "aws:CalledViaFirst": "cloudformation.amazonaws.com"
+        },
+        "DateLessThan": {
+          "aws:CurrentTime": "<window-end-UTC>"
+        }
+      }
+    },
+    {
+      "Effect": "Allow",
+      "Action": [
+        "iam:GetPolicy",
+        "iam:GetPolicyVersion",
+        "iam:ListPolicyVersions",
+        "iam:ListPolicyTags",
+        "iam:CreatePolicyVersion",
+        "iam:SetDefaultPolicyVersion",
+        "iam:DeletePolicyVersion"
+      ],
+      "Resource": "arn:aws:iam::093466102726:policy/mk-aws-stg-plan-boundary",
+      "Condition": {
+        "StringEquals": {
+          "aws:CalledViaFirst": "cloudformation.amazonaws.com"
+        },
+        "DateLessThan": {
+          "aws:CurrentTime": "<window-end-UTC>"
+        }
+      }
+    }
+  ]
+}
