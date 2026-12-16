@@ -26,7 +26,7 @@ class Store(Identity):
     do_HEAD=do_GET
     def do_PUT(self):
         k=self.key()
-        require(k==LOCK and self.headers.get('x-amz-server-side-encryption')=='AES256','Invalid write')
+        require((k==LOCK or (k==KEY and self.server.applying and LOCK in self.server.store)) and self.headers.get('x-amz-server-side-encryption')=='AES256','Invalid write')
         if k==LOCK:
             require(self.headers.get('If-None-Match')=='*','Not conditional')
             if k in self.server.store:
@@ -42,12 +42,17 @@ class Store(Identity):
         self.server.events.append(('delete',k))
         self.send(code=204)
     def do_POST(self):
+        if self.headers.get('X-Amz-Target'):
+            import offline_ecr
+            return offline_ecr.handle(self)
         if 'Credential=deploy/' in self.headers['Authorization']:self.server.provider=True
         super().do_POST()
 
 def main():
     base=Path(__file__).resolve().parent
     with tempfile.TemporaryDirectory(dir='/tmp') as tmp,HTTPServer(('127.0.0.1',0),Store) as server:
+        server.repos={}
+        server.applying=False
         server.count=0
         server.reject=server.provider=False
         server.store={}
@@ -56,7 +61,7 @@ def main():
         work=Path(tmp)
         url='http://127.0.0.1:'+str(server.server_port)
         for f in [*base.glob('*.tf'),base/'.terraform.lock.hcl']:
-            data=f.read_text().replace('provider "aws" {','provider "aws" {\n  endpoints { sts = "'+url+'" }')
+            data=f.read_text().replace('provider "aws" {','provider "aws" {\n  endpoints {\n    ecr = "'+url+'"\n    sts = "'+url+'"\n  }')
             (work/f.name).write_text(data)
         creds=work/'sessions'
         creds.write_text(''.join(f'[{p}]\naws_access_key_id={k}\naws_secret_access_key=fixture\naws_session_token=fixture\n' for p,k in [('default','deploy'),('mk-state','state')]))
@@ -77,5 +82,19 @@ def main():
         require(len(locked_review(result))==10 and server.provider,'Invalid plan')
         require(server.events==[('put',LOCK),('delete',LOCK)] and not server.store,'Lock lifecycle')
         print('PASS isolated S3 conditional encrypted lock only, separate provider, ten immutable AES256 creates',server.events)
+        from registry_window import check_plan
+        from registry_execute import state_receipt
+        import shutil
+        shutil.rmtree(work/'.terraform')
+        plugin='-plugin-dir='+str(base/'.terraform/providers')
+        tf('init','-backend=false','-input=false','-lockfile=readonly',plugin)
+        check_plan(json.loads(tf('show','-json','registry.tfplan')))
+        tf('init','-input=false','-lockfile=readonly','-backend-config=profile=mk-state','-no-color',
+           '-backend-config=endpoints={s3="'+url+'",sts="'+url+'"}','-backend-config=use_path_style=true',plugin)
+        server.applying=True
+        tf('apply','-input=false','-parallelism=2','-lock=true','-lock-timeout=5s','-no-color','registry.tfplan')
+        state_receipt(json.loads(tf('state','pull')))
+        require(list(server.store)==[KEY] and len(server.repos)==10,'Unexpected backend result')
+        print('PASS loopback saved plan re-open, 10 exact creates, protected state and lock release')
         server.shutdown()
 if __name__=='__main__':main()
