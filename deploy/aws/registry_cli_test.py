@@ -64,7 +64,7 @@ def main(legacy=False,direct=False):
             except Stop as failure:
                 issues=failure.payload['diagnostics']
                 print('Historical lock control:',issues)
-                if not any(i['fingerprint']=='576896074bcce0c3' for i in issues):
+                if server.count or not any(i['fingerprint']=='576896074bcce0c3' and i['category']=='provider-content-mismatch' for i in issues):
                     raise AssertionError('Historical failure fingerprint differs')
                 print('PASS reproduced owner fingerprint 576896074bcce0c3 before STS, calls:',server.count)
                 server.shutdown()
