@@ -22,3 +22,49 @@ class Pilot(unittest.TestCase):
         self.assertEqual(estimate(31,310,jobs,1)[1],usd)
         self.assertEqual(estimate(28,0,['review'])[0],2)
         with self.assertRaises(ValueError):estimate(30,0,['tick','tick'])
+
+    def test_read_only_registry_sequence(self):
+        from first_plan import preview,operator,ACCOUNT
+        from registry_review import expected
+        from pathlib import Path
+        sha='a'*40
+        status=json.dumps(dict(stack='CREATE_COMPLETE',resources={k:'CREATE_COMPLETE' for k in json.loads(TEMPLATE.read_bytes())['Resources']})).encode()
+        calls=[]
+        bad=set()
+        def run(args,env,cwd):
+            calls.append(args[:2])
+            api=' '.join(args[:2])
+            if api=='git rev-parse':return sha.encode()
+            if api=='git status':return b''
+            if api=='git ls-files':return b'foundation.tf\n'
+            if api=='git show':return b''
+            if api=='terraform version':return b'{"terraform_version":"1.12.2"}'
+            if api=='aws sts' and args[2]=='get-caller-identity':
+                role=operator.split('/')[-1] if '--profile' in args else 'mk-aws-stg-deploy'
+                if 'identity' in bad:role='wrong'
+                return json.dumps(dict(Account=ACCOUNT,Arn=f'arn:aws:sts::{ACCOUNT}:assumed-role/{role}/tester'))
+            if api=='aws sts' and args[2]=='assume-role':
+                return json.dumps(dict(Credentials=dict(AccessKeyId='fake',SecretAccessKey='fake',SessionToken='never-emit')))
+            if api=='aws s3api':
+                self.assertEqual(args[2],'list-objects-v2')
+                return json.dumps(dict(KeyCount=int('state' in bad),IsTruncated=False))
+            if api=='terraform init':return b''
+            if api=='terraform plan':
+                self.assertIn('-target=aws_ecr_repository.component',args)
+                (Path(cwd)/'registry.tfplan').write_bytes(b'unit test')
+                return b''
+            if api=='terraform show':
+                rows=[dict(address=k,mode='managed',provider_name='registry.terraform.io/hashicorp/aws',
+                    change=dict(actions=['create'],after=dict(name=v,region='eu-west-2',image_tag_mutability='IMMUTABLE',
+                    image_scanning_configuration=[dict(scan_on_push=True)],tags_all=dict(Project='MatrixKeep',ManagedBy='Terraform',Environment='aws-staging',CostCentre='MK-AWS-STG')))) for k,v in expected.items()]
+                return json.dumps(dict(applyable=True,terraform_version='1.12.2',resource_changes=rows))
+            self.fail(api)
+        result=preview(status,sha,run)
+        self.assertEqual(len(result['repositories']),10)
+        self.assertNotIn('never-emit',json.dumps(result))
+        for fail in ['identity','state']:
+            bad.clear()
+            bad.add(fail)
+            calls.clear()
+            with self.assertRaises(ValueError):preview(status,sha,run)
+            self.assertNotIn(['terraform','init'],calls)

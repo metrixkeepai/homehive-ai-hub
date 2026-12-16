@@ -20,8 +20,4 @@ for label,hours,db,scale in [('pilot',176,.018,0.2),('recommended',730,.036,1),(
     cloud=sum(v for k,v in costs.items() if k not in ('Luna incl translation','speech','Sera audio','other AI reserve'))
     print('AWS USD',round(cloud,2),'OpenAI USD',round(sum(costs.values())-cloud,2))
 
-# Sensitivity using the approved pilot rates, not new price quotes.
-for label,launches in [('dormant workers',0),('all five schedules',31*(24*28+1)+2)]:
-    hours=31*310/60
-    delta=(hours-176)*(task(1,2)+task(.25,1)+.01)+(launches/60-176*28/60)*(task(.25,1)+.005)
-    print(label,'31-day service window, 60s per launch, baseline fixed charges, AWS USD',round(69.35+delta,2))
+# See pilot_cost.py for calendar-specific hours and worker count sensitivity.

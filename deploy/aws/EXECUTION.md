@@ -35,20 +35,18 @@ After terminal status remove ONLY the temporary MatrixKeepBootstrapExecutor assi
 
 ## Later registry review
 
-Use Terraform 1.12.2 and the verified mk-aws-stg-deploy session with no concurrent writers, only after successful bootstrap. The first registry-only preview does not require an ACM ARN or fake image digests. The deployment boundary is read-only, with no state lock writes. Use lock-free planning only on the confirmed empty backend. If state exists, stop. Run from this directory on a clean reviewed commit. Keep the plan in a new private directory outside Git. Supply no ambient TF_VAR or TF_CLI_ARGS overrides.
+The 14-resource approval applies only to the unchanged bootstrap at commit 320ead2da48cb87c956cc8d62e4cbc03083bfb4e. Keep that checkout for the executor. No Terraform apply, ECR push, production or application rollout is included.
+
+Once the owner status has been received and reconciled, use the independently reviewed follow-up commit in a clean worktree with Terraform 1.12.2, AWS CLI v2 and Python 3.9+. Never upload state, credentials or a binary plan. Only the first, empty-state preview may run lock-free. Exclude concurrent work on the backend. The script checks for existing keys before and after planning, which cannot prevent a race. Replan with locking and separately approved write permissions before any apply.
+
+From deploy/aws in that reviewed checkout, run only after bootstrap verification and with an active mk-preview session.
 
 ```bash
-set -eu
-umask 077
-export AWS_REGION=eu-west-2 AWS_DEFAULT_REGION=eu-west-2
-bash verify-target.sh deploy
-terraform init -input=false -lockfile=readonly
-existing=$(aws s3api list-objects-v2 --bucket mk-aws-stg-state-093466102726-eu-west-2 --prefix matrixkeep/aws-staging/ --region eu-west-2 --query 'length(Contents || `[]`)' --output text)
-test "$existing" = 0 || exit 1
-bash verify-target.sh deploy
-private=$(mktemp -d)
-terraform plan -input=false -lock=false -target=aws_ecr_repository.component -var=alarm_topic=arn:aws:sns:eu-west-2:093466102726:mk-aws-stg-alerts -out="$private/registry.tfplan"
-python3 -B registry_review.py "$private/registry.tfplan"
+python3 -B first_plan.py ~/mk-bootstrap-status.json REVIEWED_FOLLOW_UP_SHA
 ```
 
-This read-only preview is for review only. Replan under the final authorised access with state locking before a separate apply decision. No paid service activation is included. Full infrastructure planning requires issued ACM, actual reviewed ECR digests and separate plan approval.
+The command checks exactly 14 completed logical resources in the supplied status. That file does not attest to a live AWS identity. The script separately checks the specific federated operator via STS, requests a temporary session for the read-only deploy role, checks its account and ARN, and uses the locked provider version. It requests only the registry target. It rejects non-empty state, unexpected changes and missing image scanning. It discards the local review plan after printing a sanitised checksum and repository list. If role assumption or backend reads are denied, stop and review the specific failure. Never modify the discovery policy or bypass the boundary to make this work.
+
+## Pilot costs
+
+Use python3 pilot_cost.py for calendar-specific scenarios. Earlier 730-hour calculations are for comparison only. The Terraform precondition uses 744 standing hours, the 320-minute service window through the secondary stop and a minimum of one billed minute per individual worker invocation. The estimate is a lower bound for task duration. It cannot cap runtime or actual expenditure. It does not include tax or external AI costs. Do not enable API-dependent workers while the signed internal callback path and overnight service availability remain unresolved. All five schedules and both application services start disabled.

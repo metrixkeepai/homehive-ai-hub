@@ -1,0 +1,61 @@
+"""Owner-side, post-bootstrap ECR preview only. Does not run apply or publish."""
+import hashlib,json,os,re,subprocess,sys,tempfile
+from pathlib import Path
+from preview import role
+from executor_policy import operator,bucket
+from identity import verify,ACCOUNT,REGION
+from pilot_checks import validate_status
+from registry_review import review
+
+BASE=Path(__file__).resolve().parent
+def command(args,env,cwd):
+    p=subprocess.run(args,env=env,cwd=cwd,stdout=subprocess.PIPE,stderr=subprocess.PIPE)
+    if p.returncode:
+        # Do not print subprocess output or temporary credentials.
+        code=re.search(rb'\b(AccessDenied(?:Exception)?|ExpiredToken|NoSuchBucket|InvalidClientTokenId|UnauthorizedOperation)\b',p.stderr)
+        raise SystemExit('Stopped at '+' '.join(args[:2])+' / '+(code[1].decode() if code else 'check session, permissions and local tools'))
+    return p.stdout
+def preview(status,commit,run=command):
+    proof=validate_status(status)
+    if not re.fullmatch('[0-9a-f]{40}',commit):raise ValueError('Reviewed Git SHA required')
+    env={k:v for k,v in os.environ.items() if k in ('PATH','HOME','TMPDIR','LANG','LC_ALL')}
+    env.update(AWS_REGION=REGION,AWS_DEFAULT_REGION=REGION,AWS_IGNORE_CONFIGURED_ENDPOINT_URLS='true',
+               AWS_EC2_METADATA_DISABLED='true',CHECKPOINT_DISABLE='1',TF_IN_AUTOMATION='true')
+    def git(*args):return run(['git',*args],env,BASE)
+    if git('rev-parse','HEAD').decode().strip()!=commit or git('status','--porcelain','--','.').strip():
+        raise ValueError('Dirty or unreviewed deployment source')
+    def aws(*args,profile=False):
+        opts=['--profile','mk-preview'] if profile else []
+        return json.loads(run(['aws',*args,*opts,'--region',REGION,'--output','json','--no-cli-pager'],env,BASE))
+    with tempfile.TemporaryDirectory(prefix='mk-registry-') as work:
+        # Only tracked module files enter the isolated first-plan directory.
+        for f in git('ls-files','--','*.tf','.terraform.lock.hcl').decode().splitlines():
+            if '/' in f:raise ValueError('Unexpected nested module')
+            (Path(work)/f).write_bytes(git('show',commit+':deploy/aws/'+f))
+        def tf(*args):return run(['terraform',*args],env,work)
+        if json.loads(tf('version','-json'))['terraform_version']!='1.12.2':raise ValueError('Require Terraform 1.12.2')
+        if role(aws('sts','get-caller-identity',profile=True))!=operator:raise ValueError('Wrong operator')
+        cred=aws('sts','assume-role','--role-arn',f'arn:aws:iam::{ACCOUNT}:role/mk-aws-stg-deploy',
+                 '--role-session-name','registry-review-'+commit[:12],'--duration-seconds','900',profile=True)['Credentials']
+        env.update(AWS_ACCESS_KEY_ID=cred['AccessKeyId'],AWS_SECRET_ACCESS_KEY=cred['SecretAccessKey'],AWS_SESSION_TOKEN=cred['SessionToken'])
+        def guard():
+            verify(aws('sts','get-caller-identity'),'deploy',REGION)
+            res=aws('s3api','list-objects-v2','--bucket',bucket.split(':::')[1],'--expected-bucket-owner',ACCOUNT,
+                    '--prefix','matrixkeep/aws-staging/','--max-keys','1','--no-paginate')
+            if res.get('KeyCount')!=0 or res.get('Contents') or res.get('IsTruncated') is not False:
+                raise ValueError('Backend is not empty. Require locked planning.')
+        guard()
+        tf('init','-input=false','-lockfile=readonly','-no-color')
+        guard()
+        tf('plan','-input=false','-lock=false','-target=aws_ecr_repository.component',
+           '-var=alarm_topic=arn:aws:sns:eu-west-2:093466102726:mk-aws-stg-alerts','-out=registry.tfplan','-no-color')
+        path=Path(work)/'registry.tfplan'
+        sha=hashlib.sha256(path.read_bytes()).hexdigest()
+        creates=review(json.loads(tf('show','-json','registry.tfplan')))
+        if hashlib.sha256(path.read_bytes()).hexdigest()!=sha:raise ValueError('Plan changed')
+        guard()
+        return dict(proof,source=commit,account=ACCOUNT,region=REGION,role='mk-aws-stg-deploy',
+                    planSHA256=sha,repositories=creates,applied=False)
+if __name__=='__main__':
+    if len(sys.argv)!=3:raise SystemExit('Usage: python3 -B first_plan.py STATUS_FILE REVIEWED_COMMIT')
+    print(json.dumps(preview(Path(sys.argv[1]).read_bytes(),sys.argv[2]),indent=2))
