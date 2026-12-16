@@ -30,11 +30,16 @@ docker tag mk-local/runtime:check mk-local/web:check
 docker tag mk-local/migrator:check mk-local/migrate:check
 docker tag mk-local/connector-worker:check mk-local/connector:check
 components=(auth connector files gateway mail migrate rest storage tick web)
+failed=0
 for c in "${components[@]}"; do
   # Apply upstream distribution fixes in candidate layers, preserving the original runtime user.
   src="mk-local/$c:check"
   case "$c" in
-    rest) ;;
+    rest)
+      # A static binary can produce no package inventory. Preserve version evidence,
+      # but never count version output as a complete vulnerability scan.
+      docker run --rm --network none "$src" --version
+      ;;
     *)
       user=$(docker image inspect --format '{{.Config.User}}' "$src")
       [[ "${user:-0}" =~ ^[A-Za-z0-9_.:-]+$ ]]
@@ -42,13 +47,21 @@ for c in "${components[@]}"; do
         echo "FROM $src"
         echo "USER 0"
         case "$c" in
-          auth|storage|files|gateway) echo 'RUN apk upgrade --no-cache' ;;
+          files|gateway)
+            echo "RUN apk upgrade --no-cache && (apk add --no-cache --upgrade 'nginx>=1.30.7-r0' || echo 'Required nginx update unavailable, retaining candidate for findings only' >&2)" ;;
+          auth|storage) echo 'RUN apk upgrade --no-cache' ;;
           *) echo 'RUN apt-get update && DEBIAN_FRONTEND=noninteractive apt-get -y --no-install-recommends upgrade && rm -rf /var/lib/apt/lists/*' ;;
         esac
         echo "USER ${user:-0}"
       } | docker build --network=default -t "mk-local/$c:patched" -f - "$scratch"
       docker tag "mk-local/$c:patched" "$src"
-      if [[ $c == gateway || $c == files ]]; then docker run --rm --network none --entrypoint nginx "$src" -t; fi
+      if [[ $c == gateway || $c == files ]]; then
+        docker run --rm --network none --entrypoint nginx "$src" -t
+        if ! docker run --rm --network none --entrypoint sh "$src" -c 'v=$(apk info -v nginx | sed -n "s/^nginx-\\([0-9].*\\)$/\\1/p" | head -1); test -n "$v" && test "$(apk version -t "$v" 1.30.7-r0)" != "<"'; then
+          echo "Blocked $c, required nginx package version unavailable"
+          failed=1
+        fi
+      fi
       ;;
   esac
   id=$(docker image inspect --format '{{.Os}}/{{.Architecture}} {{.Id}}' "mk-local/$c:check")
@@ -58,18 +71,19 @@ done
 scanner=$(pull aquasec/trivy@sha256:bcc376de8d77cfe086a917230e818dc9f8528e3c852f7b1aff648949b6258d1c)
 echo "scanner $scanner"
 mkdir "$scratch/cache"
-docker run --rm -v "$scratch/cache:/cache" "$scanner" image --cache-dir /cache --download-db-only --no-progress
-failed=0
+scan_user=(--user "$(id -u):$(id -g)" -e HOME=/cache)
+docker run --rm "${scan_user[@]}" -v "$scratch/cache:/cache" "$scanner" image --cache-dir /cache --download-db-only --no-progress
 for c in "${components[@]}"; do
   docker save "mk-local/$c:check" -o "$scratch/image.tar"
-  if docker run --rm --network none -v "$scratch/cache:/cache" -v "$scratch/image.tar:/image.tar:ro" "$scanner" image --cache-dir /cache --input /image.tar --skip-db-update --skip-java-db-update --offline-scan --scanners vuln --severity HIGH,CRITICAL --format json > "$scratch/report.json"; then
+  if docker run --rm "${scan_user[@]}" --network none -v "$scratch/cache:/cache" -v "$scratch/image.tar:/image.tar:ro" "$scanner" image --cache-dir /cache --input /image.tar --skip-db-update --skip-java-db-update --offline-scan --scanners vuln --severity HIGH,CRITICAL --format json > "$scratch/report.json"; then
     python3 - "$c" "$scratch/report.json" <<'PY' || failed=1
 import json,sys
 report=json.load(open(sys.argv[2]))
-assert report.get('SchemaVersion') and report.get('Results'), 'Missing results'
+if not report.get('SchemaVersion') or not report.get('Results'):
+    sys.exit('Incomplete vulnerability inventory for '+sys.argv[1])
 issues=[v for item in report['Results'] for v in item.get('Vulnerabilities',[])]
 print('scan',sys.argv[1],{k:sum(v['Severity']==k for v in issues) for k in ('HIGH','CRITICAL')})
-for v in sorted(issues,key=lambda x:x['Severity']!='CRITICAL')[:50]:
+for v in sorted(issues,key=lambda x:x['Severity']!='CRITICAL'):
     print('finding',sys.argv[1],v['Severity'],v['VulnerabilityID'],v['PkgName'],v['InstalledVersion'],v.get('FixedVersion','no fix'))
 sys.exit(int(bool(issues)))
 PY
