@@ -6,16 +6,22 @@ from executor_policy import operator,bucket
 from identity import verify,ACCOUNT,REGION
 from pilot_checks import validate_status
 from registry_review import review,expected
+from safe_diagnostics import Stop,report
 
 BASE=Path(__file__).resolve().parent
 def command(args,env,cwd):
-    p=subprocess.run(args,env=env,cwd=cwd,stdout=subprocess.PIPE,stderr=subprocess.PIPE)
+    stage=' '.join(args[:3] if args[0]=='aws' else args[:2])
+    if args[0]=='git':stage='git '+args[1]
+    try:
+        p=subprocess.run(args,env=env,cwd=cwd,stdout=subprocess.PIPE,stderr=subprocess.PIPE,timeout=300)
+    except subprocess.TimeoutExpired:
+        raise Stop(report(stage,124,stderr=b'deadline exceeded')) from None
+    except OSError as err:
+        raise Stop(report(stage,126,stderr=str(err).encode())) from None
     if p.returncode:
         if args[:3]==['aws','ecr','describe-repositories'] and b'(RepositoryNotFoundException)' in p.stderr:
             return b'{"verifiedAbsent":true}'
-        # Do not print subprocess output or temporary credentials.
-        code=re.search(rb'\b(AccessDenied(?:Exception)?|ExpiredToken|NoSuchBucket|InvalidClientTokenId|UnauthorizedOperation)\b',p.stderr)
-        raise SystemExit('Stopped at '+' '.join(args[:3] if args[0]=='aws' else args[:2])+' / '+(code[1].decode() if code else 'check session, permissions and local tools'))
+        raise Stop(report(stage,p.returncode,p.stdout,p.stderr))
     return p.stdout
 def stack_check(aws):
     desc=aws('cloudformation','describe-stacks','--stack-name',STACK,profile=True)['Stacks']
@@ -34,6 +40,11 @@ def local_preview(module):
     if hashlib.sha256(block).hexdigest()!='fdf0b036307e11cde3845ef6dbe291d14255203087d7e0ab6e0bb6f87e444e2f':
         raise ValueError('Unreviewed backend')
     return before+after
+def plan_args():
+    return ['plan','-input=false','-lock=false','-target=aws_ecr_repository.component',
+            '-var=alarm_topic=arn:aws:sns:eu-west-2:093466102726:mk-aws-stg-alerts',
+            '-out=registry.tfplan','-no-color','-json']
+
 def preview(status,commit,run=command):
     proof=validate_status(status)
     if not re.fullmatch('[0-9a-f]{40}',commit):raise ValueError('Reviewed Git SHA required')
@@ -46,13 +57,18 @@ def preview(status,commit,run=command):
     def aws(*args,profile=False):
         opts=['--profile','mk-preview'] if profile else []
         return json.loads(run(['aws',*args,*opts,'--region',REGION,'--output','json','--no-cli-pager'],env,BASE))
-    with tempfile.TemporaryDirectory(prefix='mk-registry-') as work:
+    with tempfile.TemporaryDirectory(prefix='mkr-',dir='/tmp') as work:
         # Only tracked module files enter the isolated first-plan directory.
         for f in git('ls-files','--','*.tf','.terraform.lock.hcl').decode().splitlines():
             if '/' in f:raise ValueError('Unexpected nested module')
             module=git('show',commit+':deploy/aws/'+f)
             (Path(work)/f).write_bytes(local_preview(module) if f=='foundation.tf' else module)
-        def tf(*args):return run(['terraform',*args],env,work)
+        def tf(*args):
+            # Only the CLI needs the owner's profile. Terraform gets the scoped
+            # session via environment, a private HOME and short plugin socket path.
+            return run(['terraform',*args],dict(env,HOME=work,TMPDIR=work,
+                       AWS_CONFIG_FILE=os.devnull,AWS_SHARED_CREDENTIALS_FILE=os.devnull,
+                       AWS_STS_REGIONAL_ENDPOINTS='regional'),work)
         if json.loads(tf('version','-json'))['terraform_version']!='1.12.2':raise ValueError('Require Terraform 1.12.2')
         if role(aws('sts','get-caller-identity',profile=True))!=operator:raise ValueError('Wrong operator')
         stack_check(aws)
@@ -71,8 +87,7 @@ def preview(status,commit,run=command):
             if res!={'verifiedAbsent':True}:raise ValueError('Repository already exists: '+name)
         tf('init','-input=false','-lockfile=readonly','-no-color')
         guard()
-        tf('plan','-input=false','-lock=false','-target=aws_ecr_repository.component',
-           '-var=alarm_topic=arn:aws:sns:eu-west-2:093466102726:mk-aws-stg-alerts','-out=registry.tfplan','-no-color')
+        tf(*plan_args())
         path=Path(work)/'registry.tfplan'
         sha=hashlib.sha256(path.read_bytes()).hexdigest()
         creates=review(json.loads(tf('show','-json','registry.tfplan')))
@@ -83,4 +98,12 @@ def preview(status,commit,run=command):
                     confirmedAbsent=10,planSHA256=sha,repositories=creates,applied=False)
 if __name__=='__main__':
     if len(sys.argv)!=3:raise SystemExit('Usage: python3 -B first_plan.py STATUS_FILE REVIEWED_COMMIT')
-    print(json.dumps(preview(Path(sys.argv[1]).read_bytes(),sys.argv[2]),indent=2))
+    try:
+        out=preview(Path(sys.argv[1]).read_bytes(),sys.argv[2])
+    except Stop as exc:
+        print(json.dumps(exc.payload,indent=2))
+        sys.exit(1)
+    except (OSError,ValueError,KeyError,TypeError,IndexError) as exc:
+        print(json.dumps(report('input / integrity checks',1,stderr=str(exc).encode()),indent=2))
+        sys.exit(1)
+    print(json.dumps(out,indent=2))

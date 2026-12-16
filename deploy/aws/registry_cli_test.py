@@ -2,7 +2,8 @@
 import json,os,subprocess,tempfile,threading
 from http.server import BaseHTTPRequestHandler,HTTPServer
 from pathlib import Path
-from first_plan import local_preview
+from first_plan import local_preview,plan_args,command
+from safe_diagnostics import Stop
 from registry_review import review
 
 class Identity(BaseHTTPRequestHandler):
@@ -18,6 +19,8 @@ class Identity(BaseHTTPRequestHandler):
         <Arn>arn:aws:sts::093466102726:assumed-role/mk-aws-stg-deploy/registry-review-0123456789ab</Arn>
         </GetCallerIdentityResult><ResponseMetadata><RequestId>test</RequestId></ResponseMetadata>
         </GetCallerIdentityResponse>'''
+        if self.server.reject:
+            xml=xml.replace(b'mk-aws-stg-deploy',b'wrong-role')
         self.send_response(200)
         self.send_header('Content-Type','text/xml')
         self.send_header('Content-Length',str(len(xml)))
@@ -28,9 +31,10 @@ def main():
     base=Path(__file__).resolve().parent
     with tempfile.TemporaryDirectory() as tmp, HTTPServer(('127.0.0.1',0),Identity) as server:
         server.count=0
+        server.reject=False
         threading.Thread(target=server.serve_forever,daemon=True).start()
         d=Path(tmp)
-        env=dict(PATH=os.environ['PATH'],HOME=tmp,AWS_REGION='eu-west-2',AWS_DEFAULT_REGION='eu-west-2',
+        env=dict(PATH=os.environ['PATH'],HOME=tmp,TMPDIR=tmp,AWS_CONFIG_FILE=os.devnull,AWS_SHARED_CREDENTIALS_FILE=os.devnull,AWS_STS_REGIONAL_ENDPOINTS='regional',AWS_REGION='eu-west-2',AWS_DEFAULT_REGION='eu-west-2',
                  AWS_ACCESS_KEY_ID='offline',AWS_SECRET_ACCESS_KEY='offline',AWS_SESSION_TOKEN='offline',
                  AWS_EC2_METADATA_DISABLED='true',CHECKPOINT_DISABLE='1',TF_IN_AUTOMATION='true')
         for f in [*base.glob('*.tf'),base/'.terraform.lock.hcl']:
@@ -42,10 +46,21 @@ def main():
             return subprocess.check_output(['terraform',*args],cwd=d,env=env)
         tf('init','-input=false','-lockfile=readonly','-no-color','-plugin-dir='+str(base/'.terraform/providers'))
         env.update(HTTPS_PROXY='http://127.0.0.1:1',HTTP_PROXY='http://127.0.0.1:1',NO_PROXY='127.0.0.1')
-        tf('plan','-input=false','-lock=false','-target=aws_ecr_repository.component',
-           '-var=alarm_topic=arn:aws:sns:eu-west-2:093466102726:mk-aws-stg-alerts','-out=registry.tfplan','-no-color')
+        tf(*plan_args())
         plan=json.loads(tf('show','-json','registry.tfplan'))
         if not server.count or len(review(plan))!=10:raise ValueError('CLI plan did not pass review')
         print('PASS offline real provider / local STS / 10 create-only repositories')
+        server.reject=True
+        (d/'registry.tfplan').unlink()
+        try:
+            command(['terraform',*plan_args()],env,d)
+        except Stop as failure:
+            issues=failure.payload['diagnostics']
+            if not any(i['category']=='identity-rejected' and i.get('source','').startswith('tasks.tf:') for i in issues):
+                raise AssertionError(failure.payload)
+            if 'wrong-role' in json.dumps(failure.payload):raise AssertionError('Identity leaked')
+            print('PASS real Terraform plan rejection with sanitized precondition and source line')
+        else:
+            raise AssertionError('Wrong identity accepted')
         server.shutdown()
 if __name__=='__main__':main()
