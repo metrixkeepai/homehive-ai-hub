@@ -236,3 +236,31 @@ class ConsoleAudit(unittest.TestCase):
         self.assertEqual(a.event(row)['request'],'arn+stackName')
         self.assertNotIn('SECRET_MARKER',json.dumps(a.event(row)))
         with self.assertRaises(ValueError):a.event(dict(row,recipientAccountId='070786844541'))
+
+class MemberAudit(unittest.TestCase):
+    def test_separate_history_opt_in(self):
+        import registry_member_audit as a
+        rules=a.grant(START,False)['Statement']
+        self.assertEqual(len(rules),1)
+        self.assertEqual(rules[0]['Resource'],a.TARGET)
+        self.assertNotIn('*',a.TARGET)
+        self.assertTrue(all(k.startswith(('iam:Get','iam:List')) for k in rules[0]['Action']))
+        extra=a.grant(START,True)['Statement'][1]
+        self.assertEqual(extra['Action'],['cloudtrail:LookupEvents'])
+        self.assertEqual(extra['Condition']['StringEquals'],{'aws:RequestedRegion':REGION,'aws:PrincipalAccount':ACCOUNT})
+        self.assertEqual(extra['Condition']['DateLessThan']['aws:CurrentTime'],START)
+    def test_member_identity_and_zero_writes(self):
+        import registry_member_audit as a
+        from unittest.mock import Mock
+        who=dict(Account=ACCOUNT,Arn=f'arn:aws:sts::{ACCOUNT}:assumed-role/AWSReservedSSO_{a.AUDIT}_0123456789abcdef/matrixkeep-operator')
+        read=Mock(return_value=dict(who,Account='070786844541'))
+        with self.assertRaises(ValueError):a.collect(read,True)
+        self.assertEqual(read.call_count,1)
+        for trail in (True,False):
+            read=Mock(side_effect=[who,dict(Role=dict(Arn=a.TARGET)),dict(PolicyNames=['inline']),
+                dict(AttachedPolicies=[]),dict(PolicyDocument=__import__('registry_recovery').access(True,'2026-12-16T18:25:21Z')),dict(Events=[])])
+            result=a.collect(read,trail)
+            self.assertTrue(result['iam']['matchesInstalledRecovery'])
+            self.assertEqual('cloudtrail' in result,trail)
+            self.assertEqual(read.call_count,5+int(trail))
+            self.assertNotIn('PolicyDocument',json.dumps(result))
