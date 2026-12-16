@@ -1,13 +1,13 @@
-"""Execute only a previously reviewed permissions change by full ARN, with a separate temporary SSO assignment."""
+"""Execute only a previously reviewed permissions change pinned by full ARN, with a separate temporary SSO assignment."""
 import json,os,sys,tempfile,re,configparser
 from datetime import datetime,timezone,timedelta
 from pathlib import Path
 from registry_changes import (validate,ACCOUNT,REGION,STACK,BASE,operator,command,Stop,unique,template,
-    original,utc,private_plan)
+    original,utc,private_plan,named_request)
 from locked_registry import state_config
 from registry_gate import require
 
-def activate(arn):
+def activate(arn, before_write):
     pattern=f'arn:aws:cloudformation:{REGION}:{ACCOUNT}:changeSet/(open|close)-registry-[0-9a-f]{{12}}-([0-9]{{14}})/[0-9a-f-]{{36}}'
     match=re.fullmatch(pattern,arn)
     require(match,'Invalid change ARN')
@@ -22,7 +22,7 @@ def activate(arn):
         content.read(cfg)
         content['profile mk-state']['sso_role_name']='MatrixKeepRegistryWindow'
         with cfg.open('w') as f:content.write(f)
-        env=dict(PATH=os.environ['PATH'],HOME=str(home),AWS_CONFIG_FILE=str(cfg),AWS_SHARED_CREDENTIALS_FILE=os.devnull,
+        env=dict(PATH=os.environ['PATH'],HOME=str(home),AWS_CONFIG_FILE=str(cfg),AWS_MAX_ATTEMPTS="1",AWS_SHARED_CREDENTIALS_FILE=os.devnull,
                  AWS_IGNORE_CONFIGURED_ENDPOINT_URLS='true',AWS_EC2_METADATA_DISABLED='true')
         def aws(*args):
             return json.loads(command(['aws',*args,'--profile','mk-state','--region',REGION,'--output','json','--no-cli-pager'],env,BASE) or '{}')
@@ -45,12 +45,16 @@ def activate(arn):
         require(input('Type '+phrase+' to execute '+arn+' : ')==phrase,'Cancelled')
         identity()
         if not restore:require(when<=datetime.now(timezone.utc)<when+timedelta(minutes=30),'Window expired')
-        cf('execute-change-set',*args,'--client-request-token','mk-'+arn.split('/')[-1])
+        # Reconcile again after human review. The owner must keep a single writer.
+        before_write()
+        require(body()==old and validate(cf('describe-change-set',*args),body(*args),s['StackId'],start,restore)==arn,
+                'Changed during review')
+        named=named_request(aws,arn,s['StackId'])
+        if not restore:require(when<=datetime.now(timezone.utc)<when+timedelta(minutes=30),'Window expired')
+        aws('cloudformation','execute-change-set',*named,'--client-request-token','mk-'+arn.split('/')[-1])
         cf('wait','stack-update-complete')
         final=cf('describe-stacks')['Stacks'][0]
         require(final['StackId']==s['StackId'] and final['StackStatus']=='UPDATE_COMPLETE' and body()==new,'Verify stack')
         print(json.dumps(dict(stack=STACK,restore=restore,templateVerified=True,change=arn)))
 if __name__=='__main__':
-    os.umask(0o077)
-    try:activate(sys.argv[1])
-    except Exception:sys.exit('Stop. Verify stack and change status before retrying. No Terraform operation attempted.')
+    sys.exit('Use the guarded owner recovery launcher.')

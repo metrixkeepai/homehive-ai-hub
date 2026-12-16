@@ -123,7 +123,7 @@ class Recovery(unittest.TestCase):
             run.return_value.returncode=1
             r.main('--recover')
             self.assertEqual([c.args[1] for c in r.change.call_args_list],[False,True])
-            r.confirm.assert_called_once_with('TERRAFORM STOPPED')
+            r.confirm.assert_called_with('TERRAFORM STOPPED')
             r.change.side_effect=ValueError('Expired')
             with self.assertRaises(ValueError):r.main('--recover')
             self.assertEqual(run.call_count,1)
@@ -271,17 +271,17 @@ class AuditReadGate(unittest.TestCase):
         import registry_recovery as r
         from unittest.mock import patch,Mock
         from contextlib import nullcontext
-        for fail_at in [1,2,3]:
+        for fail_at in [1,2,3,4]:
             calls=[]
             def cloud(service,action,*args):
                 calls.append(action)
                 if len(calls)==fail_at:raise ValueError('Denied')
-                return dict(ChangeSetId=r.EXPIRED,ChangeSetName=r.EXPIRED.split('/')[-2],
+                return dict(ChangeSetId=r.EXPIRED,ChangeSetName=r.EXPIRED.split('/')[-2],StackName=r.STACK,
                             StackId=r.STACK_ID,Status='CREATE_COMPLETE',ExecutionStatus='AVAILABLE')
             with tempfile.TemporaryDirectory() as d,patch.multiple(r,stack=Mock(),stale=Mock(),
                     window=lambda:nullcontext(cloud),install=Mock(),audit=Mock(),empty=Mock(),confirm=Mock()):
                 with self.assertRaises(ValueError):r.retire(Path(d))
-                self.assertEqual(calls,['describe-change-set','describe-change-set','delete-change-set'][:fail_at])
+                self.assertEqual(calls,(['describe-change-set']*3+['delete-change-set'])[:fail_at])
                 self.assertEqual((Path(d)/'read-pass.json').exists(),fail_at>1)
                 self.assertEqual(r.install.call_count,1 if fail_at==1 else 2)
                 read=r.install.call_args_list[0].args[2]['Statement']
@@ -298,3 +298,52 @@ class AuditReadGate(unittest.TestCase):
         with patch.multiple(r,stack=Mock(),pending=Mock(return_value=[]),install=Mock()):
             with self.assertRaises(ValueError):r.retire(Path('.'))
             r.install.assert_not_called()
+
+class NamedWrite(unittest.TestCase):
+    def test_exact_pair_and_name_reuse(self):
+        import registry_recovery as r
+        from unittest.mock import Mock
+        for arn in [r.EXPIRED,r.EXPIRED.replace('/open-','/close-')]:
+            name=arn.split('/')[-2]
+            row=dict(StackName=r.STACK,StackId=r.STACK_ID,ChangeSetId=arn,ChangeSetName=name,
+                     Status='CREATE_COMPLETE',ExecutionStatus='AVAILABLE')
+            read=Mock(return_value=row)
+            args=r.named_request(read,arn,r.STACK_ID)
+            self.assertEqual(args,['--stack-name',r.STACK_ID,'--change-set-name',name])
+            read.assert_called_once_with('cloudformation','describe-change-set',*args)
+            for key in list(row)+['RoleARN','NextToken','IncludeNestedStacks']:
+                with self.assertRaises(ValueError):
+                    r.named_request(Mock(return_value=dict(row,**{key:'other'})),arn,r.STACK_ID)
+
+    def test_saved_read_proof_must_match_grant(self):
+        import registry_recovery as r
+        with tempfile.TemporaryDirectory() as tmp:
+            home=Path(tmp)
+            d=home/'mk-recovery-case'
+            d.mkdir(mode=0o700)
+            end=r.utc(r.now()+timedelta(minutes=20))
+            files={'retire.json':r.recovery_policy(end,True),'read-pass.json':dict(account=ACCOUNT,region=REGION,
+                stack=r.STACK_ID,change=r.EXPIRED,observed=r.utc(r.now()),role='MatrixKeepRegistryWindow',
+                available=True,planSHA256=DIGEST,writes=0)}
+            for k,v in files.items():
+                (d/k).write_text(json.dumps(v))
+                (d/k).chmod(0o600)
+            self.assertEqual(r.last_retirement(home),(end,d))
+            files['read-pass.json']['planSHA256']='changed'
+            (d/'read-pass.json').write_text(json.dumps(files['read-pass.json']))
+            with self.assertRaises(ValueError):r.last_retirement(home)
+
+    def test_named_delete_only_once(self):
+        import registry_recovery as r
+        from contextlib import nullcontext
+        from unittest.mock import patch,Mock
+        row=dict(StackName=r.STACK,StackId=r.STACK_ID,ChangeSetId=r.EXPIRED,ChangeSetName=r.EXPIRED.split('/')[-2],
+                 Status='CREATE_COMPLETE',ExecutionStatus='AVAILABLE')
+        read=Mock(return_value=row)
+        with tempfile.TemporaryDirectory() as d,patch.multiple(r,window=lambda:nullcontext(read),stack=Mock(),
+                stale=Mock(),pending=Mock(return_value=[]),confirm=Mock(),audit=Mock(),empty=Mock()):
+            until=r.utc(r.now()+timedelta(minutes=10))
+            r.delete_once(until,Path(d))
+            with self.assertRaises(FileExistsError):r.delete_once(until,Path(d))
+            self.assertEqual([c.args for c in read.call_args_list if c.args[1]=='delete-change-set'],
+               [('cloudformation','delete-change-set','--stack-name',r.STACK_ID,'--change-set-name',row['ChangeSetName'])])

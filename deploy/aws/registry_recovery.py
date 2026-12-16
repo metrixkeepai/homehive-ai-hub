@@ -6,8 +6,8 @@ from first_plan import BASE, STACK, Stop, command, operator, role, verify
 from locked_registry import state_config
 from registry_gate import check_state, require
 from registry_window import (ACCOUNT, REGION, ROLE, DIGEST, NAMES, BUCKET, original,
-                             private_plan, unique, utc)
-from registry_changes import validate, preview, change_authority, change_scope
+                             private_plan, unique, utc, template)
+from registry_changes import validate, preview, change_authority, change_scope, named_request
 from registry_authorize import activate
 from registry_receipt import main as receipt
 from traceback import extract_tb
@@ -181,40 +181,113 @@ def retire(folder):
     require(utc(now()) < until,'Read expired')
     stale()
     install(folder,'retire',recovery_policy(until,True))
+    delete_once(until,folder)
+
+def read_private(path):
+    require(not path.is_symlink() and path.stat().st_uid==os.getuid() and
+            not path.stat().st_mode & 0o077, 'Unsafe evidence file')
+    return json.loads(path.read_text(),object_pairs_hook=unique)
+
+def last_retirement(home):
+    matches=[]
+    for path in home.glob('mk-recovery-*/retire.json'):
+        d=path.parent
+        if d.is_symlink() or not (d/'read-pass.json').is_file():continue
+        require(d.stat().st_uid==os.getuid() and not d.stat().st_mode & 0o077,'Evidence folder permissions')
+        doc=read_private(path)
+        expiry=doc['Statement'][0]['Condition']['DateLessThan']['aws:CurrentTime']
+        cutoff=datetime.strptime(expiry,'%Y-%m-%dT%H:%M:%SZ').replace(tzinfo=timezone.utc)
+        if cutoff<=now()+timedelta(minutes=2):continue
+        proof=read_private(d/'read-pass.json')
+        require(now()<cutoff<=now()+timedelta(hours=1) and doc==recovery_policy(expiry,True)
+                and proof==dict(account=ACCOUNT,region=REGION,stack=STACK_ID,change=EXPIRED,
+                    observed=proof['observed'],role='MatrixKeepRegistryWindow',available=True,
+                    planSHA256=DIGEST,writes=0)
+                and utc(cutoff-timedelta(hours=1))<=proof['observed']<=utc(now()),'Evidence mismatch')
+        matches.append((expiry,d))
+    require(len(matches)<=1,'Multiple active retirement artifacts')
+    return matches[0] if matches else None
+
+def resume(folder):
+    require(not any(HOME.glob('mk-recovery-*/named-delete-attempt.json')), 'Named deletion already attempted')
+    prior=last_retirement(HOME)
+    if not prior:
+        print('No matching unexpired local grant with two minutes remaining. No write attempted.')
+        confirm('RENEW READ ONLY')
+        return retire(folder)
+    expiry,d=prior
+    require(not (d/'named-delete-attempt.json').exists(),'Prior name write attempted')
+    stale()
+    print('Local retirement policy matches. Expected cutoff',expiry)
+    with window() as call:
+        probe(call,EXPIRED)
+        audit(call)
+    empty()
+    delete_once(expiry,d)
+
+def delete_once(until,folder):
     with window() as call:
         probe(call,EXPIRED)
         print('Delete stale preview only', EXPIRED)
         confirm('RETIRE OLD PREVIEW')
         stale()
         require(utc(now()) < until,'Retirement expired')
-        call('cloudformation','delete-change-set','--stack-name',STACK,'--change-set-name',EXPIRED)
+        args=named_request(call,EXPIRED,STACK_ID)
+        require(utc(now())<until,'Retirement expired')
+        with (folder/'named-delete-attempt.json').open('x') as f:
+            json.dump(dict(utc=utc(now()),stack=STACK_ID,change=EXPIRED,args=args),f)
+        try:
+            call('cloudformation','delete-change-set',*args)
+        except Stop:
+            print('No retry. Checking stack and pending change after the failed request.')
+            try:
+                stale()
+                print('Original stack and exact old preview still present and available.')
+            except Exception:
+                print('Outcome uncertain. Stop for reconciliation.')
+            raise
         for _ in range(12):
             if pending() == []:
                 break
             time.sleep(3)
     require(pending() == [], 'Deletion not confirmed')
-    print('No pending changes. Keep IAM editor ready. No other deploys.')
+    stack(original(),'CREATE_COMPLETE')
+    print('Deletion verified. No pending changes. Keep IAM editor ready. No other deploys.')
     confirm('READY FOR PREVIEW')
     stack(original(), 'CREATE_COMPLETE')
     with window() as call:
         audit(call)
     empty()
 
-def change(folder, restore):
-    require(pending() == [], 'Other changes pending')
+def change(folder, restore, resume_close=False):
+    active = pending()
+    require(not active or (resume_close and restore and len(active)==1),'Other changes pending')
     if restore:
         info, = cf('describe-stacks')['Stacks']
         require(info['StackId'] == STACK_ID and info['StackStatus'] == 'UPDATE_COMPLETE', 'Restore target')
-    buf = io.StringIO()
-    with contextlib.redirect_stdout(buf):
-        preview(restore)
-    print(buf.getvalue())
-    path = Path(buf.getvalue().splitlines()[0])
-    data = json.loads((path/'change.json').read_text(),object_pairs_hook=unique)
-    arn = data['change']
-    policy = change_authority(STACK_ID,arn,data['expires'])
-    require(data['restore'] is restore and data['planSHA256'] == DIGEST and
-            policy == json.loads((path/'authority.json').read_text(),object_pairs_hook=unique), 'Authority mismatch')
+    if active:
+        arn, = active
+        change_scope(arn)
+        require('/close-registry-' in arn,'Not a restoration preview')
+        start=utc(datetime.strptime(arn.split('/')[-2][-14:],'%Y%m%d%H%M%S').replace(tzinfo=timezone.utc))
+        args=['--change-set-name',arn]
+        require(body()==template(start) and validate(cf('describe-change-set',*args),body(*args),
+                STACK_ID,start,True)==arn, 'Unexpected restoration preview')
+        print('Already pending restoration',arn)
+        confirm('REVIEWED EXISTING RESTORE')
+        data=dict(expires=utc(now()+timedelta(hours=1)))
+        policy=change_authority(STACK_ID,arn,data['expires'])
+    else:
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            preview(restore)
+        print(buf.getvalue())
+        path = Path(buf.getvalue().splitlines()[0])
+        data = json.loads((path/'change.json').read_text(),object_pairs_hook=unique)
+        arn = data['change']
+        policy = change_authority(STACK_ID,arn,data['expires'])
+        require(data['restore'] is restore and data['planSHA256'] == DIGEST and
+                policy == json.loads((path/'authority.json').read_text(),object_pairs_hook=unique), 'Authority mismatch')
     if not restore:
         start = datetime.strptime(arn.split('/')[-2][-14:],'%Y%m%d%H%M%S').replace(tzinfo=timezone.utc)
         print('Activate before',utc(start+timedelta(minutes=30)),'apply before',utc(start+timedelta(minutes=40)))
@@ -224,7 +297,24 @@ def change(folder, restore):
         require(start <= now() < start+timedelta(minutes=30), 'Window expired')
     with window() as call:
         probe(call, arn)
-    activate(arn)
+    def before_write():
+        require(utc(now())<data['expires'] and pending()==[arn], 'Unexpected changes or expired grant')
+        live,=cf('describe-stacks')['Stacks']
+        require(live['StackId']==STACK_ID and not live.get('RoleARN') and
+                live['StackStatus']==('UPDATE_COMPLETE' if restore else 'CREATE_COMPLETE'), 'Stack changed')
+    try:
+        activate(arn,before_write)
+    except Stop:
+        print('No automatic retry. Read-only status after failed operation:')
+        try:
+            live,=cf('describe-stacks')['Stacks']
+            require(live['StackId']==STACK_ID,'Stack mismatch')
+            change_status=cf('describe-change-set','--change-set-name',arn)
+            print(json.dumps(dict(stack=live['StackStatus'],change=change_status['Status'],
+                execution=change_status['ExecutionStatus'],originalTemplate=body()==original())))
+        except Exception:
+            print('Outcome uncertain. Reconcile before taking any further action.')
+        raise
 
 def finish(folder):
     stack(original(),'UPDATE_COMPLETE')
@@ -243,7 +333,7 @@ def main(mode):
     if mode == '--offline':
         import registry_authorize, registry_changes, safe_diagnostics
         root = Path(__file__).resolve().parent
-        require(all(Path(m.__file__).resolve().parent == root for m in (registry_changes,safe_diagnostics))
+        require(all(Path(m.__file__).resolve().parent == root for m in (registry_changes,registry_authorize,safe_diagnostics))
                 and registry_authorize.validate is validate, 'Wrong policy modules')
         for a in (EXPIRED, EXPIRED.replace('/open-', '/close-')):
             cond = change_authority(STACK_ID, a, OLD)['Statement'][1]['Condition']['StringEquals']
@@ -253,15 +343,16 @@ def main(mode):
                 'Invalid retirement condition')
         print('Offline recovery policy checks passed. No window started.')
         return
-    require(mode in ('--recover','--restore-only','--audit-restored'), 'Mode')
+    require(mode in ('--recover','--resume','--restore-only','--audit-restored'), 'Mode')
     require(command(['git','rev-parse','HEAD'],ENV,BASE).decode().strip() == EXECUTOR
             and not command(['git','status','--porcelain','--','.'],ENV,BASE).strip(), 'Checkout')
     folder = Path(tempfile.mkdtemp(prefix='mk-recovery-',dir=HOME))
     print('Recovery directory',folder)
-    if mode == '--recover':
+    if mode in ('--recover','--resume'):
+        confirm('SINGLE WRITER')
         require(not any(HOME.glob('.mk-ecr-*/attempt.json')), 'Unresolved apply attempt')
         private_plan(HOME)
-        retire(folder)
+        (resume if mode=='--resume' else retire)(folder)
         change(folder,False)
         print('Opening verified. Restore even if apply fails. Never retry a partial apply.')
         try:
@@ -276,7 +367,7 @@ def main(mode):
         require(role(aws('sts','get-caller-identity')) == operator, 'Operator')
         if mode == '--restore-only':
             confirm('TERRAFORM STOPPED')
-        change(folder,True)
+        change(folder,True,resume_close=(mode=='--restore-only'))
     finish(folder)
 
 if __name__ == '__main__':

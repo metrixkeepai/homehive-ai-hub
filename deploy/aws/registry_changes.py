@@ -8,12 +8,25 @@ from first_plan import command,BASE,STACK,operator,role,Stop
 from executor_policy import iam
 
 def change_scope(change_id):
-    # IAM filters on ChangeSetName. Never wildcard a name or send a short name for mutation.
+    # IAM filters on ChangeSetName. Only a validated, version-bound name can be used for a write.
     prefix=f'arn:aws:cloudformation:{REGION}:{ACCOUNT}:changeSet/'
     pattern=re.escape(prefix)+r'((?:open|close)-registry-'+DIGEST[:12]+r'-[0-9]{14})/[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}'
     match=re.fullmatch(pattern,change_id)
     require(match,'Change ARN scope')
     return {'aws:RequestedRegion':REGION,'cloudformation:ChangeSetName':[match[1],change_id]}
+
+def named_request(call, arn, stack_id):
+    # Names can be reused. Refuse any resolution other than the previously validated ID.
+    require(re.fullmatch(re.escape(f'arn:aws:cloudformation:{REGION}:{ACCOUNT}:stack/{STACK}/')+
+                         r'[a-f0-9-]{36}',stack_id),'Wrong stack ARN')
+    name = change_scope(arn)['cloudformation:ChangeSetName'][0]
+    args = ['--stack-name',stack_id,'--change-set-name',name]
+    cs = call('cloudformation','describe-change-set',*args)
+    require(cs['ChangeSetId']==arn and cs['ChangeSetName']==name and cs['StackId']==stack_id
+            and cs['StackName']==STACK and cs['Status']=='CREATE_COMPLETE'
+            and cs['ExecutionStatus']=='AVAILABLE' and not cs.get('RoleARN')
+            and not cs.get('IncludeNestedStacks') and not cs.get('NextToken'),'Name binding failed')
+    return args
 
 def change_authority(stack_id,change_id,until):
     # Render a separate temporary Identity Center grant only after validating the live preview.
