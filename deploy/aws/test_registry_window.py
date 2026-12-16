@@ -347,3 +347,32 @@ class NamedWrite(unittest.TestCase):
             with self.assertRaises(FileExistsError):r.delete_once(until,Path(d))
             self.assertEqual([c.args for c in read.call_args_list if c.args[1]=='delete-change-set'],
                [('cloudformation','delete-change-set','--stack-name',r.STACK_ID,'--change-set-name',row['ChangeSetName'])])
+
+
+class RenewalIncident(unittest.TestCase):
+    def test_detect_stale_or_write_policy(self):
+        import registry_incident as i
+        for end,write,expected in [(i.END,False,True),(i.END,True,False),(i.START,False,False)]:
+            self.assertEqual(i.compare(i.r.recovery_policy(end,write))['matchesRenewal'],expected)
+    def test_event_at_expiry_and_no_raw_data(self):
+        import registry_incident as i
+        row=dict(recipientAccountId=i.r.ACCOUNT,awsRegion=i.r.REGION,eventSource='cloudformation.amazonaws.com',
+                 eventName='DescribeChangeSet',eventTime=i.END,userIdentity=dict(
+                 arn=f'arn:aws:sts::{i.r.ACCOUNT}:assumed-role/example/matrixkeep-operator'),
+                 requestParameters=dict(changeSetName=i.r.EXPIRED,stackName=i.r.STACK),errorMessage='hidden')
+        e=i.event(row,'example')
+        self.assertEqual((e['stack'],e['change'],e['insideGeneratedInterval']),('short','full',False))
+        self.assertNotIn('hidden',json.dumps(e))
+        self.assertIsNone(i.event(row,'other'))
+        self.assertIsNone(i.event(dict(row,awsRegion='us-east-1'),'example'))
+        self.assertEqual(i.event(dict(row,requestParameters=None),'example')['change'],'omitted/unknown')
+    def test_member_iam_scope(self):
+        import registry_incident as i
+        calls=[]
+        def read(service,op,*args):
+            calls.append((service,op))
+            return {'Role':{'Arn':i.r.IAM+'role/aws-reserved/sso.amazonaws.com/eu-west-2/example'},
+                    'PolicyNames':['inline'],'AttachedPolicies':[],'PolicyDocument':i.r.recovery_policy(i.END)}
+        self.assertTrue(i.audit_role(read,'example')['inline'][0]['matchesRenewal'])
+        self.assertEqual(calls,[('iam',x) for x in ('get-role','list-role-policies','list-attached-role-policies','get-role-policy')])
+        with self.assertRaises(ValueError):i.audit_role(read,'wrong')
