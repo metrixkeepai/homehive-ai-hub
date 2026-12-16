@@ -1,5 +1,5 @@
 locals {
-  timers = { mail = "cron(0/5 * * * ? *)", connector = "rate(5 minutes)", tick = "rate(15 minutes)" }
+  timers = { mail = "cron(0/5 * * * ? *)", connector = "cron(0/5 * * * ? *)", tick = "cron(0/15 * * * ? *)" }
 }
 resource "aws_scheduler_schedule_group" "stg" { name = local.name }
 resource "aws_iam_role" "timer" {
@@ -17,18 +17,19 @@ resource "aws_iam_role_policy" "timer" {
   ] })
 }
 resource "aws_scheduler_schedule" "job" {
-  for_each                     = local.timers
+  for_each                     = merge(local.timers, { retention = "cron(17 2 * * ? *)", review = "cron(0 9 1,15 * ? *)" })
   name                         = "${local.name}-${each.key}"
   group_name                   = aws_scheduler_schedule_group.stg.name
   schedule_expression          = each.value
   schedule_expression_timezone = "UTC"
-  state                        = "DISABLED"
+  state                        = contains(var.accepted_jobs, each.key) ? "ENABLED" : "DISABLED"
   flexible_time_window { mode = "OFF" }
   target {
     arn      = aws_ecs_cluster.app.arn
-    role_arn = aws_iam_role.timer[each.key].arn
+    role_arn = aws_iam_role.timer[lookup(local.reuse, each.key, each.key)].arn
+    input    = lookup(local.overrides, each.key, null)
     ecs_parameters {
-      task_definition_arn = aws_ecs_task_definition.task[each.key].arn
+      task_definition_arn = aws_ecs_task_definition.task[lookup(local.reuse, each.key, each.key)].arn
       launch_type         = "FARGATE"
       network_configuration {
         assign_public_ip = true
@@ -52,4 +53,57 @@ resource "aws_cloudwatch_metric_alarm" "errors" {
   treat_missing_data  = "notBreaching"
   dimensions          = { LoadBalancer = aws_lb.app.arn_suffix }
   alarm_actions       = [var.alarm_topic]
+}
+variable "pilot_clock" {
+  type    = bool
+  default = false
+}
+variable "accepted_jobs" {
+  type    = set(string)
+  default = []
+  validation {
+    condition     = length(setsubtract(var.accepted_jobs, ["retention", "review", "tick", "mail", "connector"])) == 0
+    error_message = "Unknown producer."
+  }
+}
+locals {
+  reuse = { retention = "tick", review = "connector" }
+  overrides = {
+    retention = jsonencode({ containerOverrides = [{ name = "tick", command = ["node", "scripts/tick.mjs", "retention"] }] })
+    review    = jsonencode({ containerOverrides = [{ name = "connector", command = ["node", "connector-worker.mjs", "--review"] }] })
+  }
+  windows = {
+    start    = { cron = "cron(50 7 * * ? *)", count = 1 }
+    stop     = { cron = "cron(0 13 * * ? *)", count = 0 }
+    backstop = { cron = "cron(10 13 * * ? *)", count = 0 }
+  }
+  clocks = { for pair in setproduct(["web", "storage"], keys(local.windows)) : join("-", pair) => { service = pair[0], window = local.windows[pair[1]] } }
+}
+resource "aws_iam_role" "clock" {
+  name                 = "${local.name}-timer-clock"
+  permissions_boundary = "arn:aws:iam::093466102726:policy/mk-aws-stg-timer-boundary"
+  assume_role_policy   = aws_iam_role.timer["tick"].assume_role_policy
+}
+resource "aws_iam_role_policy" "clock" {
+  role   = aws_iam_role.clock.id
+  policy = jsonencode({ Version = "2012-10-17", Statement = [{ Effect = "Allow", Action = "ecs:UpdateService", Resource = [for s in aws_ecs_service.app : s.id] }] })
+}
+resource "aws_scheduler_schedule" "clock" {
+  for_each                     = local.clocks
+  name                         = "${local.name}-${each.key}"
+  group_name                   = aws_scheduler_schedule_group.stg.name
+  schedule_expression          = each.value.window.cron
+  schedule_expression_timezone = "UTC"
+  state                        = var.pilot_clock ? "ENABLED" : "DISABLED"
+  flexible_time_window { mode = "OFF" }
+  target {
+    arn      = "arn:aws:scheduler:::aws-sdk:ecs:updateService"
+    role_arn = aws_iam_role.clock.arn
+    input    = jsonencode({ Cluster = aws_ecs_cluster.app.name, Service = aws_ecs_service.app[each.value.service].name, DesiredCount = each.value.window.count })
+    retry_policy {
+      maximum_event_age_in_seconds = 300
+      maximum_retry_attempts       = 2
+    }
+  }
+  depends_on = [aws_iam_role_policy.clock]
 }

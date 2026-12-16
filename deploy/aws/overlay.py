@@ -12,6 +12,8 @@ def adapt(out):
         i=s.index(start)
         j=s.index(end,i+len(start)) if end else i+len(start)
         path.write_text(s[:i]+replacement+s[j:])
+    swap('scripts/connector-worker.ts','db.rpc("claim_connector_check")',None,
+         'db.rpc(process.argv.includes("--review") ? "claim_connector_check" : "claim_manual_connector_check")')
     guard=f'''if (env.APP_ENV !== "staging" || env.APP_ORIGIN !== "{origin}" ||
           env.SUPABASE_URL !== env.APP_ORIGIN || env.VITE_SUPABASE_URL !== env.APP_ORIGIN ||
           env.EXPECTED_SUPABASE_REF || env.APP_ADDITIONAL_RETURN_ORIGINS ||

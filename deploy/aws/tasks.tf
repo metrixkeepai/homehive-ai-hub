@@ -149,6 +149,9 @@ resource "aws_lb_listener_rule" "route" {
     host_header { values = [local.host] }
   }
   condition {
+    source_ip { values = [var.tester_ipv4] }
+  }
+  condition {
     path_pattern { values = [each.key == "web" ? "/*" : "/storage/v1/*"] }
   }
 }
@@ -174,4 +177,14 @@ resource "aws_ecs_service" "app" {
     container_port   = 8081
   }
   depends_on = [aws_lb_listener_rule.route, aws_iam_role_policy.execution]
+}
+
+variable "tester_ipv4" {
+  description = "Single approved tester /32. TEST-NET-1 blocks normal Internet clients by default."
+  type        = string
+  default     = "192.0.2.1/32"
+  validation {
+    condition     = can(cidrnetmask(var.tester_ipv4)) && endswith(var.tester_ipv4, "/32")
+    error_message = "An individual IPv4 address is required."
+  }
 }

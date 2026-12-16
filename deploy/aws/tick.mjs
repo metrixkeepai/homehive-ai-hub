@@ -8,6 +8,8 @@ async function run() {
       uri.search || uri.hash) throw Error();
   const db=postgres(uri.href,{max:1,connect_timeout:8,ssl:{rejectUnauthorized:true,servername:uri.hostname}});
   try {
+    if (process.argv[2] === "retention") { await db`select mk_worker.retain_once()`; return; }
+    if (process.argv.length !== 2) throw Error();
     const [{token}]=await db`select mk_worker.next_finops_tick() as token`;
     if(!token)return;
     const r=await fetch("https://aws-staging.matrixkeep.com/api/internal/spend-events",{

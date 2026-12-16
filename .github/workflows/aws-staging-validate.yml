@@ -65,6 +65,9 @@ jobs:
             docker build --target "$target" -t "mk-local/$target:check" .
           done
           docker build -f server/email/Dockerfile -t mk-local/mail:check .
+          for target in runtime migrator tick connector-worker mail; do
+            docker image inspect --format "{{.Id}} {{.RepoTags}}" "mk-local/$target:check"
+          done
   auth:
     if: github.repository == 'metrixkeepai/homehive-ai-hub' && github.ref == 'refs/heads/feature/aws-staging-native'
     runs-on: ubuntu-24.04

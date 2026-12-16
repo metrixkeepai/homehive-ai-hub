@@ -22,3 +22,16 @@ END $$;
 REVOKE ALL ON FUNCTION mk_worker.next_finops_tick() FROM PUBLIC, anon, authenticated, service_role;
 GRANT USAGE ON SCHEMA mk_worker TO mk_tick;
 GRANT EXECUTE ON FUNCTION mk_worker.next_finops_tick() TO mk_tick;
+
+CREATE TABLE mk_worker.daily_retention(day date PRIMARY KEY);
+REVOKE ALL ON mk_worker.daily_retention FROM PUBLIC,anon,authenticated,service_role,mk_tick;
+CREATE FUNCTION mk_worker.retain_once() RETURNS boolean
+LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $$
+BEGIN
+ INSERT INTO mk_worker.daily_retention VALUES (current_date) ON CONFLICT DO NOTHING;
+ IF NOT FOUND THEN RETURN false; END IF;
+ PERFORM public.purge_expired_connector_data();
+ RETURN true;
+END $$;
+REVOKE ALL ON FUNCTION mk_worker.retain_once() FROM PUBLIC,anon,authenticated,service_role;
+GRANT EXECUTE ON FUNCTION mk_worker.retain_once() TO mk_tick;

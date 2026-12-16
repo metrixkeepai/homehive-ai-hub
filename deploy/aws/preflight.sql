@@ -3,6 +3,7 @@ BEGIN READ ONLY;
 DO $$
 BEGIN
   IF current_database() <> 'matrixkeep' OR current_user <> 'mk_migrate'
+     OR EXISTS (SELECT FROM pg_extension WHERE extname IN ('pg_cron','pg_net','supabase_vault'))
      OR NOT EXISTS (SELECT FROM pg_stat_ssl WHERE pid=pg_backend_pid() AND ssl)
      OR to_regclass('auth.users') IS NULL OR to_regclass('storage.objects') IS NULL
      OR to_regprocedure('auth.uid()') IS NULL OR to_regprocedure('auth.role()') IS NULL

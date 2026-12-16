@@ -38,7 +38,6 @@ variable "approved" {
   type    = bool
   default = false
 }
-variable "small" { default = true }
 locals {
   name   = "mk-aws-stg"
   host   = "aws-staging.matrixkeep.com"
@@ -132,6 +131,10 @@ resource "aws_db_parameter_group" "db" {
   name   = "${local.name}-tls"
   family = "postgres17"
   parameter {
+    name  = "timezone"
+    value = "UTC"
+  }
+  parameter {
     name  = "rds.force_ssl"
     value = "1"
   }
@@ -141,7 +144,7 @@ resource "aws_db_instance" "db" {
   engine                      = "postgres"
   engine_version              = "17"
   parameter_group_name        = aws_db_parameter_group.db.name
-  instance_class              = var.small ? "db.t4g.micro" : "db.t4g.small"
+  instance_class              = "db.t4g.micro"
   allocated_storage           = 20
   storage_type                = "gp3"
   storage_encrypted           = true

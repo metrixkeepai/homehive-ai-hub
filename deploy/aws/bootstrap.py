@@ -36,7 +36,7 @@ bound('execution',[stmt('ecr:GetAuthorizationToken','*',Condition={'StringEquals
                    stmt('ecr:BatchCheckLayerAvailability ecr:BatchGetImage ecr:GetDownloadUrlForLayer',f'arn:aws:ecr:{r}repository/{root}/*'),
                    stmt('secretsmanager:GetSecretValue',f'arn:aws:secretsmanager:{r}secret:/{root}/*'),
                    stmt('logs:CreateLogStream logs:PutLogEvents',f'arn:aws:logs:{r}log-group:/ecs/{root}/*')])
-bound('timer',[stmt('ecs:RunTask',[f'arn:aws:ecs:{r}task-definition/{root}-{x}:*' for x in ['mail','connector','tick']],
+bound('timer',[stmt('ecs:UpdateService',[f'arn:aws:ecs:{r}service/{root}/{root}-{x}' for x in ['web','storage']]),stmt('ecs:RunTask',[f'arn:aws:ecs:{r}task-definition/{root}-{x}:*' for x in ['mail','connector','tick']],
                     Condition={'ArnEquals':{'ecs:cluster':f'arn:aws:ecs:{r}cluster/{root}'}}),
                stmt('iam:PassRole',[f'arn:aws:iam::{ACCOUNT}:role/{root}-{k}-{x}' for k in ['task','exec'] for x in ['mail','connector','tick']],
                     Condition={'StringEquals':{'iam:PassedToService':'ecs-tasks.amazonaws.com'}})])

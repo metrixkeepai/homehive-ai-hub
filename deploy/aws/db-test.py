@@ -20,6 +20,17 @@ with TemporaryDirectory(dir=tests) as tmp:
   await db.exec(await readFile(new URL('./aws.sql',import.meta.url),'utf8'));
 """
     suite.write_text((base[:insert]+extra+base[insert:]).replace('../../scripts/','../../../scripts/').replace('../../drizzle/','../../../drizzle/')+"""
+test('retention is atomic and manual poll cannot claim periodic work',async()=>{
+ await db.transaction(async tx=>{
+   await tx.exec('set local role mk_tick');
+   for(const expected of [true,false]) assert.equal((await tx.query('select mk_worker.retain_once() as ran')).rows[0].ran,expected);
+ });
+ const [p]=(await db.query(`select has_function_privilege('authenticated','mk_worker.retain_once()','execute') client,
+ has_function_privilege('authenticated','public.claim_manual_connector_check()','execute') manual,
+ pg_get_functiondef('public.claim_manual_connector_check()'::regprocedure) body`)).rows;
+ assert.equal(p.client,false); assert.equal(p.manual,false);
+ assert.ok(p.body.includes('AND k.requested ORDER BY') && p.body.includes('SKIP LOCKED'));
+});
 test('PostgREST JSON claims scope a tenant and expire on commit',async()=>{
  await db.transaction(async tx=>{
    await tx.query("select set_config('request.jwt.claims',$1,true)",[JSON.stringify({sub:a,role:'authenticated'})]);

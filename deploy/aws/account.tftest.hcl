@@ -46,3 +46,18 @@ run "deny_foreign_sts_account" {
   }
   expect_failures = [aws_vpc.this]
 }
+run "pilot_defaults" {
+  command = plan
+  assert {
+    condition     = length(aws_scheduler_schedule.clock) == 6 && alltrue([for c in aws_scheduler_schedule.clock : c.state == "DISABLED"]) && length(aws_scheduler_schedule.job) == 5 && aws_scheduler_schedule.job["review"].schedule_expression == "cron(0 9 1,15 * ? *)" && aws_scheduler_schedule.job["retention"].schedule_expression == "cron(17 2 * * ? *)" && aws_db_instance.db.instance_class == "db.t4g.micro"
+    error_message = "Pilot clock or UTC schedules drifted."
+  }
+}
+run "pilot_only" {
+  command = plan
+  variables { pilot_clock = true }
+  assert {
+    condition     = alltrue([for c in aws_scheduler_schedule.clock : c.state == "ENABLED"]) && alltrue([for j in aws_scheduler_schedule.job : j.state == "DISABLED"])
+    error_message = "Activation enabled a producer."
+  }
+}

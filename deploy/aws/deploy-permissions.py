@@ -16,7 +16,7 @@ create={'StringEquals':{'aws:RequestedRegion':REGION,'aws:RequestTag/Project':'M
 managed={'StringEquals':{'aws:RequestedRegion':REGION,'aws:ResourceTag/Project':'MatrixKeep','aws:ResourceTag/Environment':'aws-staging'}}
 bucket=f'arn:aws:s3:::{p}-objects-{account}-{REGION}'
 taskroles=[arn('iam',f'role/{p}-{t}-{k}') for t in ('task','exec') for k in ('web','storage','connector','mail','migrate','tick')]
-timers=[arn('iam',f'role/{p}-timer-{k}') for k in ('connector','mail','tick')]
+timers=[arn('iam',f'role/{p}-timer-{k}') for k in ('connector','mail','tick','clock')]
 def passed(roles,service):return grant('iam:PassRole',roles,{'StringEquals':{'iam:PassedToService':service}})
 out={
  'runtimeRoles':doc(
@@ -38,7 +38,7 @@ out={
  grant('ecr:CreateRepository ecr:DescribeRepositories ecr:ListTagsForResource ecr:TagResource ecr:PutImageScanningConfiguration',arn('ecr',f'repository/{p}/*'),region),
  grant('ecs:CreateCluster ecs:CreateService ecs:RegisterTaskDefinition','*',create),
  grant('ecs:DescribeClusters ecs:DescribeServices ecs:DescribeTaskDefinition ecs:ListTagsForResource ecs:TagResource',[arn('ecs',f'{x}/{p}*') for x in ['cluster','service','task-definition']],region),
- grant('scheduler:CreateScheduleGroup scheduler:CreateSchedule scheduler:GetScheduleGroup scheduler:GetSchedule scheduler:TagResource scheduler:ListTagsForResource',[arn('scheduler',f'{k}/{p}*') for k in ('schedule','schedule-group')],region),
+ grant('scheduler:CreateScheduleGroup scheduler:CreateSchedule scheduler:UpdateSchedule scheduler:GetScheduleGroup scheduler:GetSchedule scheduler:TagResource scheduler:ListTagsForResource',[arn('scheduler',f'{k}/{p}*') for k in ('schedule','schedule-group')],region),
  grant('logs:CreateLogGroup logs:PutRetentionPolicy logs:TagResource logs:ListTagsForResource',arn('logs',f'log-group:/ecs/{p}/*'),region),
  grant('cloudwatch:PutMetricAlarm cloudwatch:TagResource cloudwatch:ListTagsForResource',arn('cloudwatch',f'alarm:{p}-*'),region),
  grant('cloudwatch:DescribeAlarms logs:DescribeLogGroups','*',region)),

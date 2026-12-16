@@ -1,0 +1,12 @@
+{
+  "0028_evidence_upload_storage_fix.sql": "6621c4f356fa993e7b137570602b48bbdddb1aed",
+  "0030_restore_runtime_guards.sql": "77470dd778791cb8bd198f38d3a82301e33781a6",
+  "0035_passport_share_access.sql": "5af8020c4f04f9dd1814fdd943c36948c971cb5c",
+  "0036_ai_cost_controls.sql": "45f42962fa65426d87c8d0ea0e3f662a6bb041f6",
+  "0037_ai_settlement.sql": "25abee0cbaa057a4162d2f21818359c9a7fff9a5",
+  "0039_sera_connector_review.sql": "6c82d1a7a8de440bae4b0a0739721e13cab5b9e0",
+  "0040_connector_operations.sql": "4ceff1961af2e19965490f3aa11e79dd8ea74fbb",
+  "0041_connector_evidence_retrieval.sql": "8754429e266db12db1796b64a0313f32afc8c16b",
+  "0042_connector_disconnect.sql": "0ac7203b1eaff3c14edf12285115cebf7d73f572",
+  "0044_disabled_billing_environment.sql": "ce0109779a9d1274cb9187d40c20ef277aacaf3b"
+}
