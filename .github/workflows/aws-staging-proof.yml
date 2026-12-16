@@ -1,0 +1,44 @@
+name: MatrixKeep AWS identity and source proof
+on:
+  push:
+    branches: [feature/aws-staging-native]
+    paths: ['.github/workflows/aws-staging-proof.yml','deploy/aws/reconcile.py']
+permissions: {}
+jobs:
+  attest:
+    if: github.repository_id == '1414320559' && github.repository_owner_id == '340979120' && github.ref == 'refs/heads/feature/aws-staging-native'
+    strategy:
+      matrix:
+        target: [matrixkeep-aws-staging, matrixkeep-aws-migrate, matrixkeep-aws-release]
+    runs-on: ubuntu-24.04
+    environment: ${{ matrix.target }}
+    permissions:
+      id-token: write
+    steps:
+      - name: Inspect allowlisted GitHub claims without assuming an AWS role
+        env:
+          EXPECT: ${{ matrix.target }}
+        run: |
+          python3 - <<'PY'
+          import os,json,base64,urllib.request
+          url=os.environ['ACTIONS_ID_TOKEN_REQUEST_URL']+'&audience=sts.amazonaws.com'
+          token=json.load(urllib.request.urlopen(urllib.request.Request(url,headers={'Authorization':'Bearer '+os.environ['ACTIONS_ID_TOKEN_REQUEST_TOKEN']})))['value']
+          claims=json.loads(base64.urlsafe_b64decode(token.split('.')[1]+'=='))
+          for k,v in {'repository':'metrixkeepai/homehive-ai-hub','repository_id':'1414320559','repository_owner_id':'340979120','ref':'refs/heads/feature/aws-staging-native','environment':os.environ['EXPECT'],'aud':'sts.amazonaws.com','iss':'https://token.actions.githubusercontent.com','sha':os.environ['GITHUB_SHA']}.items():
+              if str(claims.get(k))!=v:raise SystemExit('Unexpected '+k)
+          print('SUBJECT',claims['sub'])
+          PY
+  history:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - run: |
+          python3 deploy/aws/reconcile.py --history > "$RUNNER_TEMP/review.csv"
+          cmp "$RUNNER_TEMP/review.csv" deploy/aws/evidence/ledger-review.csv
+          git grep -nE 'vault[.]|pg_net|net[.]http_|cron[.]schedule|[.]channel[(]|[.]functions[.]invoke' -- src server scripts drizzle/migrations deploy/finops\*.sql | cut -d: -f1 | sort -u || true
+          git ls-files supabase/functions

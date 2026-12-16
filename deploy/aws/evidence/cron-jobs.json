@@ -1,0 +1,17 @@
+[
+  {
+    "jobname": "matrixkeep-connector-retention",
+    "schedule": "17 2 * * *",
+    "active": "true"
+  },
+  {
+    "jobname": "matrixkeep-connector-review",
+    "schedule": "0 9 1,15 * *",
+    "active": "true"
+  },
+  {
+    "jobname": "matrixkeep-staging-finops",
+    "schedule": "*/15 * * * *",
+    "active": "true"
+  }
+]
