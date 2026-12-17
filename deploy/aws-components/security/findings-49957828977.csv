@@ -1,0 +1,38 @@
+Image,Severity,Advisory,Package,Installed,Fix reported,Reference
+auth,MEDIUM,CVE-2026-114437,github.com/go-chi/chi/v5,v5.3.2,5.4.0,https://avd.aquasec.com/nvd/cve-2026-114437
+auth,HIGH,CVE-2026-32286,github.com/jackc/pgproto3/v2,v2.3.3,,https://avd.aquasec.com/nvd/cve-2026-32286
+auth,LOW,CVE-2026-41889,github.com/jackc/pgx/v4,v4.18.2,,https://avd.aquasec.com/nvd/cve-2026-41889
+rest,MEDIUM,CVE-2026-121757,libc6,2.39-0ubuntu8.13,,https://avd.aquasec.com/nvd/cve-2026-121757
+rest,MEDIUM,CVE-2026-145112,libc6,2.39-0ubuntu8.13,,https://avd.aquasec.com/nvd/cve-2026-145112
+rest,MEDIUM,CVE-2026-127039,libgnutls30t64,3.8.3-1.1ubuntu3.6,,https://avd.aquasec.com/nvd/cve-2026-127039
+rest,MEDIUM,CVE-2026-127040,libgnutls30t64,3.8.3-1.1ubuntu3.6,,https://avd.aquasec.com/nvd/cve-2026-127040
+rest,MEDIUM,CVE-2026-67693,libgnutls30t64,3.8.3-1.1ubuntu3.6,,https://avd.aquasec.com/nvd/cve-2026-67693
+rest,MEDIUM,CVE-2026-88647,libgnutls30t64,3.8.3-1.1ubuntu3.6,,https://avd.aquasec.com/nvd/cve-2026-88647
+rest,MEDIUM,CVE-2026-88648,libgnutls30t64,3.8.3-1.1ubuntu3.6,,https://avd.aquasec.com/nvd/cve-2026-88648
+rest,MEDIUM,CVE-2026-95184,libgnutls30t64,3.8.3-1.1ubuntu3.6,,https://avd.aquasec.com/nvd/cve-2026-95184
+rest,MEDIUM,CVE-2026-95210,libgnutls30t64,3.8.3-1.1ubuntu3.6,,https://avd.aquasec.com/nvd/cve-2026-95210
+rest,MEDIUM,CVE-2026-107161,libsasl2-2,2.1.28+dfsg1-5ubuntu3.1,2.1.28+dfsg1-5ubuntu3.2,https://avd.aquasec.com/nvd/cve-2026-107161
+rest,MEDIUM,CVE-2026-107493,libssl3t64,3.0.13-0ubuntu3.16,3.0.13-0ubuntu3.18,https://avd.aquasec.com/nvd/cve-2026-107493
+rest,MEDIUM,CVE-2026-107496,libssl3t64,3.0.13-0ubuntu3.16,3.0.13-0ubuntu3.18,https://avd.aquasec.com/nvd/cve-2026-107496
+rest,MEDIUM,CVE-2026-120666,libssl3t64,3.0.13-0ubuntu3.16,,https://avd.aquasec.com/nvd/cve-2026-120666
+rest,MEDIUM,CVE-2026-121481,libssl3t64,3.0.13-0ubuntu3.16,,https://avd.aquasec.com/nvd/cve-2026-121481
+rest,MEDIUM,CVE-2026-121482,libssl3t64,3.0.13-0ubuntu3.16,3.0.13-0ubuntu3.18,https://avd.aquasec.com/nvd/cve-2026-121482
+rest,MEDIUM,CVE-2026-84786,libssl3t64,3.0.13-0ubuntu3.16,3.0.13-0ubuntu3.18,https://avd.aquasec.com/nvd/cve-2026-84786
+rest,MEDIUM,CVE-2026-95690,libssl3t64,3.0.13-0ubuntu3.16,,https://avd.aquasec.com/nvd/cve-2026-95690
+storage,MEDIUM,GHSA-jggr-w7fw-pc2j,fast-copy,4.0.2,"4.1.0, 3.1.0, 2.2.0",https://github.com/advisories/GHSA-jggr-w7fw-pc2j
+storage,MEDIUM,CVE-2026-110180,fast-uri,4.2.1,"2.4.8, 3.1.9, 4.2.3",https://avd.aquasec.com/nvd/cve-2026-110180
+storage,MEDIUM,CVE-2026-110306,fast-uri,4.2.1,"2.4.8, 3.1.9, 4.2.3",https://avd.aquasec.com/nvd/cve-2026-110306
+storage,LOW,CVE-2026-110095,fast-uri,4.2.1,"2.4.8, 3.1.9, 4.2.3",https://avd.aquasec.com/nvd/cve-2026-110095
+storage,LOW,CVE-2026-110725,fast-uri,4.2.1,"2.4.8, 3.1.9, 4.2.3",https://avd.aquasec.com/nvd/cve-2026-110725
+storage,MEDIUM,CVE-2026-118773,glob,10.5.0,"14.0.2, 13.0.7",https://avd.aquasec.com/nvd/cve-2026-118773
+storage,MEDIUM,CVE-2026-144291,glob,10.5.0,14.0.6,https://avd.aquasec.com/nvd/cve-2026-144291
+storage,MEDIUM,CVE-2026-118773,glob,13.0.6,"14.0.2, 13.0.7",https://avd.aquasec.com/nvd/cve-2026-118773
+storage,MEDIUM,CVE-2026-137196,glob,13.0.6,14.0.6,https://avd.aquasec.com/nvd/cve-2026-137196
+storage,MEDIUM,CVE-2026-144291,glob,13.0.6,14.0.6,https://avd.aquasec.com/nvd/cve-2026-144291
+storage,MEDIUM,CVE-2026-118764,minimatch,10.2.6,11.0.1,https://avd.aquasec.com/nvd/cve-2026-118764
+storage,MEDIUM,CVE-2026-140006,minimatch,10.2.6,11.0.8,https://avd.aquasec.com/nvd/cve-2026-140006
+storage,MEDIUM,CVE-2026-118764,minimatch,9.0.9,11.0.1,https://avd.aquasec.com/nvd/cve-2026-118764
+storage,MEDIUM,CVE-2026-140006,minimatch,9.0.9,11.0.8,https://avd.aquasec.com/nvd/cve-2026-140006
+storage,MEDIUM,CVE-2026-137201,semver,7.7.4,"5.7.3, 6.3.2, 7.8.6",https://avd.aquasec.com/nvd/cve-2026-137201
+rest,OSV review,HSEC-2026-0006,Cabal,3.14.2.0,3.18.1.0,https://osv.dev/vulnerability/HSEC-2026-0006
+rest,OSV review,HSEC-2023-0007,base,4.18.3.0,,https://osv.dev/vulnerability/HSEC-2023-0007

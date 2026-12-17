@@ -6,7 +6,7 @@
   "verdict": "NO-GO",
   "verifiedURLs": [],
   "aws": {
-    "lastOwnerEvidence": "Mac SSO screenshot 2026-12-17 01:58:24 UTC, revision 1cee1f4a69ccdea1df5a6b8e29a53180c9f6c6b3. UPDATE_COMPLETE. State serial 1. Lock absent at observation. Ten verified immutable scan-on-push AES256 repositories. No scan results, plan or authority inferred.",
+    "lastOwnerEvidence": "Mac SSO 2026-12-17 02:07:29 UTC, 1cee1f4a69ccdea1df5a6b8e29a53180c9f6c6b3. UPDATE_COMPLETE, serial 1. Same state and version fingerprints as 01:58. No lock observed at sampling. 10 immutable AES256 scan-on-push repositories, no scan receipts, plan or authority.",
     "newOperations": [],
     "publishedDigestsVerified": 0,
     "plan": null,
@@ -16,7 +16,7 @@
       "queueRelated": 10,
       "dispatcherAlias": null,
       "acm": "Requires pre-existing issued London certificate and separate DNS validation. No verified certificate or DNS record.",
-      "activation": "Disabled schedules and zero desired counts. FIFO dispatcher not bound. No operational acceptance.",
+      "activation": "Counts zero. Producer and dispatch handler tested offline. No live trigger, schedule, cross-task routing, private egress or telemetry.",
       "dispatcherOptional": "8 additional dormant resources in module, not configured in root. No live producer or overnight verification."
     },
     "budget": {
@@ -24,7 +24,16 @@
       "estimateBeforeMailConnectorAndQueues": 71.32,
       "actual": null,
       "continuousBeforeMailConnectorAndQueues": 120.09,
-      "scenario": "31 days, 60 seconds per tick/review/retention task, 310 versus 1440 daily service minutes. Includes AI. Model only."
+      "scenario": "31 days, 60 seconds per tick/review/retention task, 310 versus 1440 daily service minutes. Includes AI. Model only.",
+      "continuous": {
+        "periodDays": 31,
+        "light": 117.13,
+        "pilot": 123.88,
+        "full": 158.65,
+        "reducedWebCpuTrialPilot": 106.56,
+        "smallestUntestedShapeLight": 83.55,
+        "increaseApproved": false
+      }
     }
   },
   "runs": {
@@ -43,7 +52,10 @@
     "49954253866": "12 Python and 8 Terraform worker tests passed",
     "49954477701": "Independent REST binary and build review passed",
     "49954539095": "Auth and validate passed. Integrated image tests passed. Security job failed with one Trivy High and two Hackage findings. Artifact 17070799985.",
-    "49955380889": "Evidence validation passed"
+    "49955380889": "Evidence validation passed",
+    "49957626514": "18 worker and 8 Terraform checks passed",
+    "49958532469": "63 Python, 2 isolated Node and 5 Terraform sizing tests passed",
+    "49957828977": "Auth and validation passed. Ten image inventories, OCI layouts verified on runner. Encrypted artifact retained. Security gate failed, 1 Trivy High plus 2 Haskell findings."
   },
   "gcp": "Read-only historical baseline in parity/baseline.md. Current traffic not independently confirmed.",
   "acceptance": {
@@ -53,13 +65,13 @@
     "matrixSHA256": "52bfb457bbd0a4c2cee7c76ce719a9e835b3edf5ecaeff798ccbb24ece722c1b"
   },
   "approvals": {
-    "A": "Blocked on complete build, reproducibility, vulnerability review, immutable candidates and least-privilege window",
+    "A": "Pending owner archive verification, final review, attestation, release compatibility and explicit publishing approval.",
     "B": "Blocked on verified published release, certificate, native state lock access, worker integration and live private plan with complete costs",
     "C": "Blocked on deployment, HTTPS, staging integrations, credentials and owner acceptance"
   },
-  "implementation": "d2b6f70d9547782b66a1675e8c7fda7d29784a78",
+  "implementation": "84a59bb90558ffc2b0fb144323ac6d8e22946b1f",
   "security": {
-    "auth": "under_investigation",
+    "auth": "Technical backport verified for the candidate binary. Independent signed review and owner approval outstanding.",
     "stockRest": "Unusable inventory plus six Haskell advisory matches. Never publish.",
     "replacementRest": {
       "source": "f38b7cc1542d7e826f3265e70ff79273e7775955",
@@ -231,12 +243,12 @@
         {
           "id": "HSEC-2026-0006",
           "component": "Cabal 3.14.2.0",
-          "status": "Pending independent review. See security-review-20261217.md and review-49954539095/pending.vex.json."
+          "status": "Technical proposal for review only, no scanner exemption. See security/proposal-49957828977.json."
         },
         {
           "id": "HSEC-2023-0007",
           "component": "base 4.18.3.0",
-          "status": "Pending independent review. See security-review-20261217.md and review-49954539095/pending.vex.json."
+          "status": "Technical proposal for review only, no scanner exemption. See security/proposal-49957828977.json."
         }
       ]
     },
@@ -251,13 +263,23 @@
       "web"
     ],
     "releaseAuthorised": false,
-    "authExecutableSHA256": "097296f00038c5c48e3e8b38f59cec3680c28fdf5f6dab359d8d96992938791e"
+    "authExecutableSHA256": "097296f00038c5c48e3e8b38f59cec3680c28fdf5f6dab359d8d96992938791e",
+    "currentArchive": {
+      "run": 49957828977,
+      "evidence": 17072519577,
+      "encrypted": 17072928399,
+      "sha256": "sha256:80cbcb2ccda11f45d74b16b540e5ca63695ea5a538ebbefbe96affca29ddd737",
+      "expires": "2026-12-22T02:22:15Z",
+      "privateVerification": "pending",
+      "dispositions": "unsigned review only",
+      "publicationApproved": false
+    }
   },
   "next": [
-    "Review three exact outstanding findings. No scanner exception approved.",
-    "Retain verified OCI bytes on protected build infrastructure and review fresh identities before approval A. The current evidence ZIP contains no deployable layers.",
-    "Require publication and scan receipts, approved staging inputs and locked plan before approval B. Reconcile queue activation and costs."
+    "Owner verify sealed bytes locally. Keep the private key private. Require final security decision and signed provenance.",
+    "Resolve tester-only ingress, callback protection, internal API connectivity, realtime, continuous workers, monitoring and Super Admin before promotion.",
+    "Approval A for exact publishable images only. Approval B requires actual locked live plan, operating cost review and increased budget. Approval C for staging DNS, integration credentials and live acceptance."
   ],
-  "buildRevision": "1f235dc00173182ac87baf76a61205d81384a423",
-  "asOf": "2026-12-17T02:03Z"
+  "buildRevision": "83bc7301e66e81f69c432e7eb3469c6651b46369",
+  "asOf": "2026-12-17T02:23Z"
 }
