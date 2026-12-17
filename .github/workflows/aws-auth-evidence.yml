@@ -31,9 +31,10 @@ jobs:
           from pathlib import Path
           s=Path('auth-rebuild.sh').read_text()
           line,=[l for l in s.splitlines() if l.startswith('go build ')]
-          reproducible=line.replace("-ldflags '","-ldflags '-buildid= -w ")
+          reproducible=line.replace('go build ', 'go build -gcflags=all=-c=1 ').replace("-ldflags '","-ldflags '-buildid= -w ")
           hook=r"""
-          export GOAMD64=v1 GOEXPERIMENT='' GOFLAGS='' GOMAXPROCS=2
+          export GOCACHE="$work/first-cache"
+          export GOAMD64=v1 GOEXPERIMENT='' GOFLAGS='' GOMAXPROCS=2 SOURCE_DATE_EPOCH=1704067200
           go env GOARCH GOAMD64 GOTOOLCHAIN GOEXPERIMENT
           cp "$PGROW" "$proof/backport.go"
           cp original-row.src "$proof/original.go"
@@ -66,22 +67,26 @@ jobs:
           cp "$proof/backport.go" "$PGROW"
           """
           repeat=r"""
-          mkdir -p "$work/independent/auth-$sha"
-          cp -a . "$work/independent/auth-$sha/"
-          cd "$work/independent/auth-$sha"
+          # Rebuild in the identical source path with a clean cache and the exact same inputs.
+          mkdir "$work/independent"
+          cmp "$PGROW" "$proof/backport.go"
+          mv "$work/auth" "$work/independent/auth"
           export GOCACHE="$work/clean-cache"
-          """+reproducible.replace('"$work/auth"','"$work/independent/auth"')+r"""
+          """+reproducible+r"""
           sha256sum "$work/auth" "$work/independent/auth"
           if cmp "$work/auth" "$work/independent/auth"; then
             touch "$proof/reproduced"
           else
             for f in "$work/auth" "$work/independent/auth"; do
+              for section in .text .rodata .gopclntab .go.buildinfo; do
+                objcopy --dump-section "$section=$work/section" "$f" "$work/copy"
+                sha256sum "$work/section"
+              done
               readelf -SW "$f" | grep -E 'text|rodata|buildinfo|debug'
               go version -m "$f" | grep 'build[[:space:]]'
-              go tool objdump -s 'pgproto3/v2.*DataRow.*Decode$' | sha256sum
+              go tool objdump -s 'pgproto3/v2.*DataRow.*Decode$' "$f" | sha256sum
             done
           fi
-          cd -
           """
           Path('auth-proof.sh').write_text(s.replace(line,hook+reproducible+after+repeat))
           PY
