@@ -207,8 +207,13 @@ jobs:
       - name: Compile from the verified frozen graph
         run: |
           set -euo pipefail
-          cabal build exe:postgrest --disable-tests --offline -j3
-          exe=$(cabal list-bin exe:postgrest)
+          # A dry-run records the pre-fetch package states. Replan in a separate
+          # directory after populating the verified cache and compare all unit IDs.
+          cabal build --builddir=verified-build exe:postgrest --disable-tests --offline --dry-run
+          jq -r '."install-plan"[] | [."pkg-name",."pkg-version",.id] | @tsv' verified-build/cache/plan.json | sort > verified.tsv
+          diff -u solved.json.tsv verified.tsv
+          cabal build --builddir=verified-build exe:postgrest --disable-tests --offline -j3
+          exe=$(cabal list-bin --builddir=verified-build exe:postgrest)
           "$exe" --version
           cp "$exe" postgrest-linux-amd64
           sha256sum postgrest-linux-amd64 | tee executable.sha256
