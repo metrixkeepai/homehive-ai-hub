@@ -1,0 +1,79 @@
+name: Refresh exact SBOM coverage for 49964001365
+on:
+  push:
+    branches: [feature/aws-staging-native]
+    paths: ['.github/workflows/aws-refresh-49964001365.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  receipt:
+    if: github.repository_id == '1414320559' && github.ref == 'refs/heads/feature/aws-staging-native'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 7
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Check pinned evidence and refresh public package advisories
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh api repos/$GITHUB_REPOSITORY/actions/artifacts/17076010721/zip > evidence.zip
+          echo '688192993f3c09e8e0acf184306a5b1959bc52ccf6d898cf3157a78ab5ecf42d  evidence.zip' | sha256sum -c -
+          mkdir sboms cache
+          python3 - <<'PY'
+          import zipfile,json,hashlib,pathlib
+          z=zipfile.ZipFile('evidence.zip')
+          def read(n): return z.read('_temp/mk-evidence/'+n)
+          m=json.load(open('deploy/aws-components/security/retained-49964001365.json'))
+          assert json.loads(read('build-record.json'))['images']==m['images'] and len(m['images'])==10
+          for name,row in m['images'].items():
+              b=read(name+'.cdx.json')
+              assert 'sha256:'+hashlib.sha256(b).hexdigest()==row['sbom']
+              pathlib.Path('sboms',name+'.json').write_bytes(b)
+          qs=[q for q,r in json.loads(read('rest-runtime/current-osv.json'))]
+          assert len(qs)==261 and all(q['package']['ecosystem']=='Hackage' for q in qs)
+          json.dump({'queries':qs},open('queries.json','w'))
+          PY
+      - name: Check signed PGDG distribution and actual client library
+        run: |
+          set -euo pipefail
+          curl -fsSL --retry 2 https://www.postgresql.org/media/keys/ACCC4CF8.asc | gpg --dearmor > pg.gpg
+          test "$(gpg --show-keys --with-colons pg.gpg | awk -F: '/^fpr/ {print $10;exit}')" = B97B0AFCAA1A47F044F244A07FCC7D46ACCC4CF8
+          base=https://apt.postgresql.org/pub/repos/apt
+          curl -fsSL --retry 2 "$base/dists/noble-pgdg/InRelease" > InRelease
+          gpgv --keyring "$PWD/pg.gpg" InRelease
+          curl -fsSL --retry 2 "$base/dists/noble-pgdg/main/binary-amd64/Packages.gz" > Packages.gz
+          awk 'length($1)==64 && $3=="main/binary-amd64/Packages.gz"{print $1," Packages.gz"}' InRelease | sha256sum -c -
+          gzip -dc Packages.gz | awk -v RS="" '$1=="Package:" && $2=="libpq5" && /Version: 19.0-2.pgdg24.04\+1\n/' > entry
+          test "$(grep -c ^Filename: entry)" = 1
+          curl -fsSL --retry 2 "$base/$(awk '/^Filename:/{print $2}' entry)" > lib.deb
+          awk '/^SHA256:/{print $2," lib.deb"}' entry | sha256sum -c -
+          dpkg-deb -x lib.deb pg
+          echo "f6074a55e19c2da65df03990c5ef1a26f031ac79074a438554918b794da6fa48  pg/usr/lib/x86_64-linux-gnu/libpq.so.5" | sha256sum -c -
+      - name: Current Hackage comparison
+        if: success() || failure()
+        run: |
+          set -euo pipefail
+          curl -fsS --retry 2 -H 'Content-Type: application/json' --data-binary @queries.json https://api.osv.dev/v1/querybatch > current.json
+          jq -e '.results|length==261' current.json
+          jq '[.results[].vulns[]?.id]|unique' current.json
+          jq -e '([.results[].vulns[]?.id]|sort)==["HSEC-2023-0007","HSEC-2026-0006"] and all(.results[]; .next_page_token==null)' current.json
+      - name: Refresh raw Trivy findings without exemptions
+        if: success() || failure()
+        run: |
+          set -euo pipefail
+          scanner=aquasec/trivy@sha256:bcc376de8d77cfe086a917230e818dc9f8528e3c852f7b1aff648949b6258d1c
+          docker run --rm -v "$PWD/cache:/cache" "$scanner" image --cache-dir /cache --download-db-only --no-progress
+          cat cache/db/metadata.json
+          hold=0
+          for n in auth connector files gateway mail migrate rest storage tick web; do
+            docker run --rm --network none -v "$PWD/cache:/cache" -v "$PWD/sboms:/sboms:ro" "$scanner" sbom --cache-dir /cache --skip-db-update --offline-scan --format json --list-all-pkgs /sboms/$n.json > "$n.raw"
+            echo "$n"
+            jq -e '[.Results[].Packages[]?]|length|select(.>0)' "$n.raw"
+            jq '[.Results[].Vulnerabilities[]? | select(.Severity=="HIGH" or .Severity=="CRITICAL")|[.VulnerabilityID,.PkgName,.InstalledVersion,.Severity]]' "$n.raw"
+            jq -e 'all(.Results[].Vulnerabilities[]?; .Severity!="HIGH" and .Severity!="CRITICAL")' "$n.raw" || hold=1
+          done
+          exit "$hold"
