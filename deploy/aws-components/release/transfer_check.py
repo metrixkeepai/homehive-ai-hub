@@ -39,7 +39,7 @@ def extract(source,dest,m):
     with dest.open('rb') as f:
         check(stream_hash(f)=='sha256:'+m['sealed'])
 
-def validate(sealed,key,m):
+def validate(sealed,key,m,verified_dir=None):
     # Only consume plaintext after authenticating the complete GCM envelope.
     with tempfile.TemporaryDirectory(dir=sealed.parent) as tmp,sealed.open('rb') as f:
         check(stream_hash(f)=='sha256:'+m['sealed'])
@@ -56,6 +56,10 @@ def validate(sealed,key,m):
         result=receipt(tar,m)
         check(result==dict(verifiedImages=10,verifiedBinaries=m['verifiedBinaries'],approval=False,
             published=False,run=m['run'],revision=m['revision'],tar=m['tar']))
+        if verified_dir is not None:
+            from retained import unpack
+            with tar.open("rb") as src:
+                unpack(src,verified_dir)
         return result
 
 def readexact(sock,length):

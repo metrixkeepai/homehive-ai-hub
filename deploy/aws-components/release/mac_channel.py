@@ -40,14 +40,14 @@ def api(path):
     return subprocess.check_output(['gh','api','--hostname','github.com','repos/'+REPO+'/'+path],
                                    stderr=subprocess.DEVNULL)
 
-def trusted_request(sha,base,cfg):
+def trusted_request(sha,base,cfg,path=REQUEST):
     # Only a single new data file may differ from the independently pinned commit.
     c=parse(api('commits/'+sha))
     parent,=c['parents']
     change,=c['files']
-    check(c['sha']==sha and parent['sha']==base and change['filename']==REQUEST and change['status']=='added')
+    check(c['sha']==sha and parent['sha']==base and change['filename']==path and change['status']=='added')
     import base64
-    item=parse(api('contents/'+REQUEST+'?ref='+sha))
+    item=parse(api('contents/'+path+'?ref='+sha))
     check(item['type']=='file' and item['sha']==change['sha'] and item['size']<512)
     check(parse(base64.b64decode(item['content']))==cfg)
 

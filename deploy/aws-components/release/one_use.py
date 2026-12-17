@@ -9,14 +9,16 @@ RECORD='7814772a24884fcfeff9bc696e15fbb4521354dead24f98f6e7eb6f67e9a2d92'
 ENV=30930926226
 REF='refs/heads/feature/aws-staging-native'
 FLOW='metrixkeepai/homehive-ai-hub/.github/workflows/aws-one-use-publisher.yml'
+PUBLISH_FLOW='metrixkeepai/homehive-ai-hub/.github/workflows/aws-exact-publication.yml'
 # Deliberately empty until a reviewed publishing workflow and explicit approval.
 APPROVED_PUBLISHERS={}  # (workflow SHA, run) to independent reviewer ID
 
-def binding(record,sha,run):
+def binding(record,sha,run,flow=FLOW):
+    check(flow in (FLOW,PUBLISH_FLOW))
     check(hashlib.sha256(record).hexdigest()==RECORD)
     check(re.fullmatch('[0-9a-f]{40}',sha) and re.fullmatch('[1-9][0-9]{7,15}',run))
     m=json.loads(record)
-    return dict(version=1,repository_id=1414320559,workflow=FLOW,ref=REF,source=sha,
+    return dict(version=1,repository_id=1414320559,workflow=flow,ref=REF,source=sha,
                 publisher_run=run,attempt=1,environment=ENV,release=m['run'],
                 record=RECORD,archive=m['zip'],sealed=m['sealed'],tar=m['tar'],
                 manifests={n:r['manifest'] for n,r in m['images'].items()})
@@ -38,9 +40,9 @@ def valid(c,expected):
 
 class Recipient:
     """Run in a single ephemeral process. No serialization or resume."""
-    def __init__(self,record,sha,run):
+    def __init__(self,record,sha,run,flow=FLOW):
         self._lock=Lock()
-        self._context=binding(record,sha,run)
+        self._context=binding(record,sha,run,flow)
         self._key=rsa.generate_private_key(public_exponent=65537,key_size=3072)
         now=int(time.time())
         self.challenge=dict(json.loads(json.dumps(self._context)),nonce=os.urandom(32).hex(),
@@ -58,13 +60,13 @@ class Recipient:
         check(len(key)==32)
         return key
 
-def wrap_after_authentication(record,sha,run,challenge,bundle,read_key,sealed):
+def wrap_after_authentication(record,sha,run,challenge,bundle,read_key,sealed,flow=FLOW):
     # No authorized SHA or executable sender in preparation phase.
     check((sha,run) in APPROVED_PUBLISHERS)
-    expected=binding(record,sha,run)
+    expected=binding(record,sha,run,flow)
     c=json.loads(json.dumps(challenge))
     pub=valid(c,expected)
-    check(recipient_proof(json.dumps(c,sort_keys=True).encode(),sha,run,bundle,APPROVED_PUBLISHERS[sha,run]) is True)
+    check(recipient_proof(json.dumps(c,sort_keys=True).encode(),sha,run,bundle,APPROVED_PUBLISHERS[sha,run],flow) is True)
     h=hashlib.sha256()
     with sealed.open('rb') as f:
         header=f.read(len(MAGIC)+32+384+12)
@@ -79,11 +81,12 @@ def wrap_after_authentication(record,sha,run,challenge,bundle,read_key,sealed):
     valid(c,expected)
     return pub.encrypt(secret,label(c))
 
-def recipient_proof(data,sha,run,bundle,reviewer_id):
+def recipient_proof(data,sha,run,bundle,reviewer_id,flow=FLOW):
     """Check public recipient data on the Mac before opening any owner material."""
     import subprocess,tempfile
     from pathlib import Path
-    repo=FLOW.split('/.github/')[0]
+    check(flow in (FLOW,PUBLISH_FLOW))
+    repo=flow.split('/.github/')[0]
     def gh(*args):
         return json.loads(subprocess.check_output(['gh',*args],stderr=subprocess.DEVNULL))
     def api(path):
@@ -92,7 +95,7 @@ def recipient_proof(data,sha,run,bundle,reviewer_id):
         f=Path(d)/'recipient.json'
         f.write_bytes(data)
         result,=gh('attestation','verify',str(f),'--repo',repo,'--bundle',str(bundle),
-            '--signer-workflow',FLOW,'--source-ref',REF,'--source-digest',sha,
+            '--signer-workflow',flow,'--source-ref',REF,'--source-digest',sha,
             '--signer-digest',sha,'--deny-self-hosted-runners','--format','json',
             '--predicate-type','https://slsa.dev/provenance/v1')
         s=result['verificationResult']['statement']
@@ -102,7 +105,7 @@ def recipient_proof(data,sha,run,bundle,reviewer_id):
     path='actions/runs/'+run
     r=api(path)
     check(r['id']==int(run) and r['run_attempt']==1 and r['status']=='in_progress')
-    check(r['event']=='push' and r['head_sha']==sha and r['path']==FLOW[len(repo)+1:])
+    check(r['event']=='push' and r['head_sha']==sha and r['path']==flow[len(repo)+1:])
     check('refs/heads/'+r['head_branch']==REF and r['repository']['id']==1414320559)
     check(r['head_repository']['id']==1414320559 and r['actor']['id']==96831922
           and r['triggering_actor']['id']==96831922 and reviewer_id==340979120)

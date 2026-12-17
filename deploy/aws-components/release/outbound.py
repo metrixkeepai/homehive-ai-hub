@@ -3,22 +3,26 @@ import warnings,base64,getpass,hashlib,io,json,os,re,signal,subprocess,sys,tempf
 from pathlib import Path
 sys.path.insert(0,str(Path(__file__).resolve().parent))
 from mac_channel import api,private,trusted_request,REPO
-from one_use import valid,binding,wrap_after_authentication,APPROVED_PUBLISHERS,ENV,FLOW,REF
+from one_use import valid,binding,wrap_after_authentication,APPROVED_PUBLISHERS,ENV,FLOW,REF,PUBLISH_FLOW,RECORD
 from transfer_check import record,parse,check,extract,provenance,verify
 NAME='matrixkeep-aws-staging'
 ROOT='environments/'+NAME
 OP=96831922
 OWNER=340979120
 REQUEST={'release':'49964001365','purpose':'verify-only'}
+PUBLICATION={'release':'49964001365','purpose':'publish-exact','record':RECORD,
+             'account':'093466102726','region':'eu-west-2','validated':'50096010164'}
+PUB_PATH='deploy/aws-components/release/publication-request.json'
 def names(run):
     check(re.fullmatch('[1-9][0-9]{7,15}',run))
     return 'MK_READ_'+run,'MK_RESPONSE_'+run
 
-def identity(r,run):
+def identity(r,run,flow=FLOW):
+    check(flow in (FLOW,PUBLISH_FLOW))
     check(r['id']==int(run) and r['run_attempt']==1 and r['event']=='push')
     check(r['actor']['id']==OP and r['triggering_actor']['id']==OP)
     check(r['repository']['id']==r['head_repository']['id']==1414320559)
-    check(r['path']==FLOW[len(REPO)+1:] and 'refs/heads/'+r['head_branch']==REF)
+    check(r['path']==flow[len(REPO)+1:] and 'refs/heads/'+r['head_branch']==REF)
     check(re.fullmatch('[0-9a-f]{40}',r['head_sha']))
     return r['head_sha']
 
@@ -61,12 +65,12 @@ def remove(kind,name):
         pass
     absent(kind,name)
 
-def public_artifact(run,tmp):
+def public_artifact(run,tmp,flow=FLOW,expected=None):
     deadline=time.time()+1100
     while time.time()<deadline:
         path='actions/runs/'+run
         r=parse(api(path))
-        identity(r,run)
+        check(identity(r,run,flow)==expected or expected is None)
         check(r['status']!='completed')
         rows=[a for a in parse(api(path+'/artifacts'))['artifacts'] if a['name']=='recipient-'+run]
         if not rows:
@@ -126,22 +130,34 @@ def reader_check(token):
             stage='reader environment response'
             check(type(obj['total_count']) is int and obj['variables']==[] and obj['total_count']==0)
 
-def waiting(run,sha):
+def waiting(run,sha,flow=FLOW):
     r=parse(api('actions/runs/'+run))
-    check(identity(r,run)==sha and r['status']=='waiting')
+    check(identity(r,run,flow)==sha and r['status']=='waiting')
     pending,=parse(api('actions/runs/'+run+'/pending_deployments'))
     check(pending['environment']['id']==ENV and pending['current_user_can_approve'] is True)
     check(parse(api(ROOT))['id']==ENV)
 
-def owner(base,run):
+def owner(base,run,mode="validate"):
+    check(mode in ("validate","publish"))
+    publishing=mode=="publish"
+    flow=PUBLISH_FLOW if publishing else FLOW
     global stage
     secret,var=names(run)
     runpath='actions/runs/'+run
     r=parse(api(runpath))
-    sha=identity(r,run)
+    sha=identity(r,run,flow)
     check(r['status']=='waiting')
-    trusted_request(sha,request_base(run,sha,base),REQUEST)
-    waiting(run,sha)
+    if publishing:
+        check(run!=RECOVERY_RUN and subprocess.check_output(
+            ['git','rev-parse','HEAD']).decode().strip()==base)
+        trusted_request(sha,base,PUBLICATION,PUB_PATH)
+        check(parse(api('git/ref/heads/feature/aws-staging-native'))['object']['sha']==sha)
+        from publication_review import EXPIRY
+        END=EXPIRY.timestamp()
+        check(time.time()+1500<END)
+    else:
+        trusted_request(sha,request_base(run,sha,base),REQUEST)
+    waiting(run,sha,flow)
     stage='initial mailbox check'
     absent('secrets',secret)
     absent('variables',var)
@@ -156,12 +172,16 @@ def owner(base,run):
         extract(Path.home()/'Downloads'/('sealed-oci-'+meta['revision']+'-1.zip'),sealed,meta)
         print('Validated request from MUHAMMEDYOOSUF:',sha,flush=True)
         check(sys.stdin.isatty())
+        if publishing:
+            stage='owner publication confirmation'
+            phrase='PUBLISH 49964001365 '+run
+            check(input('Only after reviewed IAM activation and explicit approval, type '+phrase+' > ')==phrase)
         warnings.simplefilter('error',getpass.GetPassWarning)
         stage='hidden token input'
         token=getpass.getpass('Temporary fine-grained Environments read token (hidden): ').strip()
         reader_check(token)
         stage='pre-write run and mailbox recheck'
-        waiting(run,sha)
+        waiting(run,sha,flow)
         absent('secrets',secret)
         absent('variables',var)
         verify()
@@ -173,34 +193,34 @@ def owner(base,run):
             github(['secret','set',secret,'--repo',REPO,'--env',NAME],token.encode())
             del token
             stage='confirm waiting job and protected secret'
-            waiting(run,sha)
+            waiting(run,sha,flow)
             check(parse(api(ROOT+'/secrets/'+secret))['name']==secret)
             stage='waiting for protected recipient'
-            print('Review validation only at https://github.com/'+REPO+'/actions/runs/'+run,flush=True)
-            c,bundle=public_artifact(run,tmp)
+            print(('Review ECR publication at ' if publishing else 'Review validation only at ')+'https://github.com/'+REPO+'/actions/runs/'+run,flush=True)
+            c,bundle=public_artifact(run,tmp,flow,sha)
             remove("secrets",secret)
             secret_removed=True
             stage="signed recipient and local wrap"
-            valid(c,binding(record(),sha,run))
+            valid(c,binding(record(),sha,run,flow))
             verify()
             check(not APPROVED_PUBLISHERS)
             APPROVED_PUBLISHERS[sha,run]=OWNER
-            packet=wrap_after_authentication(record(),sha,run,c,bundle,private,sealed)
+            packet=wrap_after_authentication(record(),sha,run,c,bundle,private,sealed,flow)
             stage="encrypted response write"
             posted=True
             github(['api','--method','POST','repos/'+REPO+'/'+ROOT+'/variables','--input','-'],
                    json.dumps(dict(name=var,value=base64.b64encode(packet).decode())).encode())
             print('One encrypted response posted. Waiting for verified receipt.',flush=True)
             stage='hosted validation receipt'
-            deadline=time.time()+600
+            deadline=time.time()+(1200 if publishing else 600)
             while time.time()<deadline:
                 status=parse(api(runpath))
-                check(identity(status,run)==sha)
+                check(identity(status,run,flow)==sha)
                 if status['status']=='completed':
                     jobs=parse(api(runpath+'/jobs'))['jobs']
                     check(status['conclusion']=='success' and
-                          [j['conclusion'] for j in jobs if j['name']=='validate']==['success'])
-                    print('Protected validation passed. No publication.')
+                          [j['conclusion'] for j in jobs if j['name']==mode]==['success'])
+                    print('Publication job passed. Confirm restoration and signed receipt.' if publishing else 'Protected validation passed. No publication.')
                     break
                 time.sleep(6)
             else: raise TimeoutError()
