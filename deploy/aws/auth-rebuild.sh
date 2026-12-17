@@ -2,7 +2,8 @@
 set -euo pipefail
 [[ ${RUNNER_ENVIRONMENT:-} == github-hosted && ${GITHUB_REPOSITORY:-} == metrixkeepai/homehive-ai-hub && ${GITHUB_REF:-} == refs/heads/feature/aws-staging-native ]]
 out=$(cd "$1" && pwd)
-work=$(mktemp -d "$RUNNER_TEMP/mk-auth.XXXXXXXX")
+work="$RUNNER_TEMP/mk-auth-0725a1d90cd9"
+mkdir -m700 "$work"
 trap 'rm -rf "$work"' EXIT
 cd "$work"
 sha=0725a1d90cd9fbbb2a26f3baf18afd400a436f66
@@ -84,6 +85,21 @@ export GOCACHE="$work/clean-cache"
 go build -gcflags=all=-c=1 -trimpath -mod=vendor -buildvcs=false -ldflags '-buildid= -w -X github.com/supabase/auth/internal/utilities.Version=v2.199.0-mk.1' -o "$work/auth" .
 sha256sum "$work/auth" "$work/independent/auth"
 cmp "$work/auth" "$work/independent/auth"
+# Identify remaining host-specific content without disclosing strings.
+python3 - "$work/auth" "$work" <<'PY'
+import pathlib,sys,hashlib
+data=pathlib.Path(sys.argv[1]).read_bytes()
+print("Build path occurrences",data.count(sys.argv[2].encode()))
+PY
+for section in .text .rodata .gopclntab .data .go.buildinfo .noptrdata; do
+  objcopy --dump-section "$section=$work/section" "$work/auth" "$work/unused"
+  printf '%s ' "$section"
+  sha256sum "$work/section" | cut -d' ' -f1
+  rm "$work/section"
+done
+# Confirm both the patched code and the unpatched control against the two-host review.
+echo "4f084f8b7f1d7975c38da13dc37895c1de08f114e8745664c8dd5f8ae8e88b4e  $out/decoder.asm" | sha256sum -c -
+echo "02dad745ff24060a1a49605b3fc375d5227765fcd0742c01a16d9e9388420fdb  $out/control.asm" | sha256sum -c -
 touch "$out/reproduced"
 
 go version -m "$work/auth" > "$out/auth-modules.txt"

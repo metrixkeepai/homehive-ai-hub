@@ -25,7 +25,7 @@ docker cp "$cid:/usr/local/bin/auth" "$tmp/auth"
 hash=$(sha256sum "$tmp/auth" | cut -d' ' -f1)
 printf '%s  /usr/local/bin/auth\n' "$hash" | tee "$out/auth-binary.sha256"
 [[ $hash == "$(cat "$out/expected")" ]]
-[[ $hash == ef1b0ec69cf297d28aa6123f082da18f17b4051e28c34381f3f0ac492bedd42a ]] || {
-  echo 'Auth executable changed since run 49946576206. Reassess backport evidence before release.' >&2
+[[ $hash == 097296f00038c5c48e3e8b38f59cec3680c28fdf5f6dab359d8d96992938791e ]] || {
+  echo 'Auth executable changed since run 49950632021. Reassess backport evidence before release.' >&2
   exit 1
 }
