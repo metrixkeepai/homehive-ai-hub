@@ -1,0 +1,69 @@
+name: AWS REST build and runtime reachability
+on:
+  push:
+    branches: [feature/aws-staging-native]
+    paths: [.github/workflows/aws-rest-disposition.yml]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+    - name: Recover exact frozen graph and reviewed executable
+      env:
+        GH_TOKEN: ${{ github.token }}
+      run: |
+        set -euo pipefail
+        gh api repos/metrixkeepai/homehive-ai-hub/actions/artifacts/17069938743/zip > reviewed.zip
+        echo '61e1175050de86f8008e4a80482fc40866490df51804556dcd9e8c7370358b3d  reviewed.zip' | sha256sum -c -
+        unzip -p reviewed.zip postgrest-linux-amd64 > postgrest-linux-amd64
+        echo '48ad171a84e1b63cd5e85534128e5bd26604be355808ff932f4d106c8f01fcf4  postgrest-linux-amd64' > executable.sha256
+        sha256sum -c executable.sha256
+        gh api repos/metrixkeepai/homehive-ai-hub/actions/artifacts/17069163059/zip > build.zip
+        echo '248bde5fbf0506375a06f94bf3f6a8b13c16ba8d1e9533199c3adebf2581049e  build.zip' | sha256sum -c -
+        unzip -p build.zip patched.sha256 > patched.sha256
+        unzip -p build.zip dist-newstyle/cache/plan.json > plan.json
+    - name: Reconstruct Cabal configure correction and identify symbol callers
+      run: |
+        set -euo pipefail
+        curl -fsSL https://hackage.haskell.org/package/Cabal-3.14.2.0/Cabal-3.14.2.0.tar.gz > Cabal.tar.gz
+        echo 'a58ca2b17c250472ed4dac0ec0aa2c65173701cbfdfecca104713f73b4429432  Cabal.tar.gz' | sha256sum -c -
+        tar xf Cabal.tar.gz
+        target=Cabal-3.14.2.0/src/Distribution/Simple/Configure.hs
+        python3 - "$target" <<'PY'
+        import pathlib,sys
+        p=pathlib.Path(sys.argv[1])
+        s=p.read_text()
+        old='            ++ "; removing "\n            ++ (baseDir </> hdr)\n        removeFile (baseDir </> hdr)'
+        assert s.count(old)==1 and s.count('removeFile')==2
+        s=s.replace(old,'            ++ ". Which one the C compiler will use is unspecified."').replace('  , removeFile\n','')
+        assert 'removeFile' not in s
+        p.write_text(s)
+        PY
+        grep 'Configure.hs$' patched.sha256 | sha256sum -c -
+        mkdir evidence
+        grep -B4 -F 'Which one the C compiler will use is unspecified.' "$target" | tee evidence/configure.txt
+        jq -r '."install-plan"[] | select(any(.depends[]?;startswith("Cabal-3.14.2.0-"))) | .id' plan.json | tee evidence/build-edges.txt
+        nm postgrest-linux-amd64 > symbols
+        if grep -E '(Numeric_.*readFloat|checkDuplicateHeaders|DistributionziSimpleziConfigure)' symbols; then exit 1; fi
+        grep -Ei '(readFloat|numberTo(Ranged)?Rational)' symbols | tee evidence/symbols.txt
+        objdump -d --no-show-raw-insn postgrest-linux-amd64 | awk '/^[a-f0-9]+ <.*>:$/ {fn=$0;next} /<.*numberTo(Ranged)?Rational.*>/{if (fn !~ /numberTo(Ranged)?Rational/ || $0 !~ /\+0x/) print fn,$0}' > evidence/edges.txt
+        head -30 evidence/edges.txt
+        grep -q 'ReadFloat.*numberToRangedRational' evidence/edges.txt
+        grep -q 'ReadDouble.*numberToRangedRational' evidence/edges.txt
+        python3 - <<'PY'
+        import re,struct,pathlib
+        blob=pathlib.Path('postgrest-linux-amd64').read_bytes()
+        for line in open('evidence/symbols.txt'):
+            addr,kind,name=line.split()
+            if 'numberToRational' in name:
+                print(name,'raw address references',blob.count(struct.pack('<Q',int(addr,16))))
+        PY
+    - if: always()
+      uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+      with:
+        name: reachability-evidence-only
+        path: evidence
+        retention-days: 7
