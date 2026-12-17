@@ -67,7 +67,26 @@ def adapt(out):
     with (out/'.dockerignore').open('a') as fp:fp.write('\n!scripts/aws-finops.sql\n!scripts/tick.mjs\n')
     swap('Dockerfile','COPY --from=build /app/scripts/configure-connector-cron.mjs ./scripts/configure-connector-cron.mjs',None,
          'COPY --from=build /app/scripts/aws-finops.sql ./scripts/aws-finops.sql\nCOPY --from=build /app/scripts/tick.mjs ./scripts/tick.mjs')
-    swap('Dockerfile','FROM build AS connector-worker',None,'FROM migrator AS tick\nCMD ["node","scripts/tick.mjs"]\n\nFROM build AS connector-worker')
+    # Ship connector runtime dependencies without the builder, source tree or compiler.
+    swap('Dockerfile','FROM build AS connector-worker','FROM build AS staging-qa','''FROM migrator AS tick
+CMD ["node","scripts/tick.mjs"]
+
+FROM build AS connector-compile
+RUN ./node_modules/.bin/esbuild scripts/connector-worker.ts --bundle --platform=node --format=esm --packages=external --outfile=/app/connector-worker.mjs
+RUN mkdir /production && cp package.json bun.lock bunfig.toml /production/ && cd /production && bun install --production --frozen-lockfile --ignore-scripts
+
+FROM node:24.22.3-bookworm-slim@sha256:dc26ae92c9fb15cf6b1d63e20f0944b2efe0f115b20e00be48fb23fceb061c54 AS connector-worker
+RUN apt-get update && apt-get install --no-install-recommends -y poppler-utils mupdf-tools && rm -rf /var/lib/apt/lists/*
+WORKDIR /app
+ENV NODE_ENV=production
+COPY --from=connector-compile /production/node_modules ./node_modules
+COPY --from=connector-compile /app/connector-worker.mjs ./connector-worker.mjs
+COPY --from=connector-compile /production/package.json ./package.json
+USER node
+RUN node --check connector-worker.mjs
+CMD ["node","connector-worker.mjs"]
+
+''')
     swap('scripts/migrate.mjs','  await db.dialect.migrate(migrations, db.session, config);',None,'''  await db.dialect.migrate(migrations, db.session, config);
       const {readFileSync} = await import("node:fs");
       const extra = readFileSync(new URL("./aws-finops.sql",import.meta.url),"utf8");

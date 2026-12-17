@@ -45,6 +45,11 @@ for c in "${components[@]}"; do
       [[ ${exe##*/} == postgrest ]]
       docker run --rm --network none --entrypoint "$exe" "$src" --version | tee "$evidence/rest-version.txt"
       grep -F '14.18' "$evidence/rest-version.txt" || failed=1
+      # Capture artifact-level evidence independently of the language scanner.
+      # No software composition clearance from a binary hash alone.
+      cid=$(docker create --network none "$src")
+      docker export "$cid" | python3 -B rest_inventory.py "$evidence" || failed=1
+      docker rm "$cid" >/dev/null
       ;;
     *)
       user=$(docker image inspect --format '{{.Config.User}}' "$src")

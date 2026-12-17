@@ -34,7 +34,7 @@ docker run -d --network "$net" --name mk-auth -e GOTRUE_API_HOST=0.0.0.0 -e GOTR
  -e GOTRUE_DB_DRIVER=postgres -e GOTRUE_DB_DATABASE_URL="postgres://supabase_auth_admin:$dbpass@mk-pg:5432/matrixkeep?sslmode=disable" \
  -e GOTRUE_EXTERNAL_EMAIL_ENABLED=true -e GOTRUE_MAILER_AUTOCONFIRM=false -e GOTRUE_MAILER_URLPATHS_CONFIRMATION=/verify -e GOTRUE_MAILER_URLPATHS_RECOVERY=/verify -e GOTRUE_SMTP_MAX_FREQUENCY=1s \
  -e GOTRUE_SMTP_HOST=mk-smtp -e GOTRUE_SMTP_PORT=1025 -e GOTRUE_SMTP_ADMIN_EMAIL=sender@example.test \
- -e GOTRUE_RATE_LIMIT_EMAIL_SENT=20 supabase/gotrue:v2.199.0
+ -e GOTRUE_RATE_LIMIT_EMAIL_SENT=20 supabase/gotrue@sha256:85c8323c05854ba911a8b2968c513e7e1b4cf7ebf75a30124ae923e7127cf01f
 for i in {1..45}; do
   if [[ "$(docker inspect -f '{{.State.Running}}' mk-auth)" != true ]]; then
     docker logs --tail 3 mk-auth 2>&1 | sed -E 's@postgres(ql)?://[^ ]+@REDACTED@g' | cut -c1-450
@@ -49,5 +49,5 @@ GRANT EXECUTE ON FUNCTION auth.uid(),auth.role() TO authenticated,anon,service_r
 SQL
 sql < ../../drizzle/migrations/0000*.sql
 docker run -d --network "$net" --name mk-rest -e PGRST_DB_URI="postgres://authenticator:$dbpass@mk-pg:5432/matrixkeep?sslmode=disable" \
- -e PGRST_JWT_SECRET="$jwt" -e PGRST_DB_ANON_ROLE=anon -e PGRST_DB_SCHEMAS=public postgrest/postgrest:v14.18
+ -e PGRST_JWT_SECRET="$jwt" -e PGRST_DB_ANON_ROLE=anon -e PGRST_DB_SCHEMAS=public postgrest/postgrest@sha256:c7cd7e265a85b05248abf53f4473fcec7e327c282d0bd0cf60f1551996d09fcf
 docker run --rm -i --network "$net" python:3.12-slim python - < auth-smoke.py
