@@ -9,21 +9,18 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
-      - name: Verify candidate package and version compatibility
+      - name: Resolve signed module checksums for GoTrue patch build
         run: |
-          set -eu
-          docker run --rm node@sha256:deb5d6677935319519001805859a80efb24b45a7e9e291f574809f3b938eba6f sh -ec '
-            node -v
-            apk add --no-cache python3 ca-certificates poppler-utils mupdf-tools gcompat
-            mutool -v
-            pdftotext -v
-            python3 -c "import smtplib, ssl"'
-      - name: Review upstream release identifiers
-        if: always()
-        run: |
-          for repo in supabase/auth supabase/storage; do
-            curl -fsSL "https://api.github.com/repos/$repo/releases/latest" | jq -r '.tag_name,.html_url'
-          done
-          for ref in supabase/gotrue supabase/storage-api; do
-            curl -fsSL "https://hub.docker.com/v2/repositories/$ref/tags?page_size=30" | jq -r '.results[] | select(.name|test("^v[0-9]+[.][0-9]+[.][0-9]+$"))|[.name,.digest]|@tsv' | head -5
-          done
+          set -euo pipefail
+          docker buildx imagetools inspect golang:1.27.5-alpine3.23 | sed -n '1,4p'
+          sha=0725a1d90cd9fbbb2a26f3baf18afd400a436f66
+          curl -fsSL "https://codeload.github.com/supabase/auth/tar.gz/$sha" > src.tar.gz
+          sha256sum src.tar.gz
+          tar xf src.tar.gz
+          cd "auth-$sha"
+          export GOTOOLCHAIN=go1.27.5
+          go version
+          go get github.com/go-jose/go-jose/v4@v4.1.6 golang.org/x/net@v0.64.0
+          go mod verify
+          sha256sum go.mod go.sum
+          go mod why -m github.com/jackc/pgproto3/v2
