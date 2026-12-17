@@ -36,7 +36,7 @@ def compare(load, extra='0'):
     for name, (regular, export) in cases.items():
         issue = regular  # ACM public exportable issuance free. Add excess API usage in extra.
         yield (load, name, format(regular, '.2f'), format(issue, '.2f'),
-               format(CAP - issue, '.2f'), format(issue * D('1.10'), '.2f'))
+               str(CAP - issue) if abs(CAP - issue) < D('.02') else format(CAP - issue, '.2f'), format(issue * D('1.10'), '.2f'))
 
 
 if __name__ == '__main__':

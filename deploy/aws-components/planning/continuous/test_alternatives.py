@@ -18,8 +18,9 @@ class Alternatives(unittest.TestCase):
         self.assertEqual(rows[3][4], '8.53')
         self.assertTrue(all(D(r[4]) < 0 for r in compare('pilot', '8.54')))
         self.assertTrue(all(D(r[4]) < 0 for r in compare('full')))
-        self.assertEqual(list(compare('pilot', '4.73'))[2][4], '0.00')
-        self.assertEqual(list(compare('pilot', '4.74'))[2][4], '-0.01')
+        self.assertGreater(D(list(compare('pilot','4.72'))[2][4]), 0)
+        self.assertLess(D(list(compare('pilot','4.73'))[2][4]), 0)
+        self.assertLess(D(list(compare('pilot','4.74'))[2][4]), D('-0.01'))
         for x in ['NaN', '-1', 'Infinity']:
             with self.assertRaises(ValueError):
                 list(compare('pilot', x))

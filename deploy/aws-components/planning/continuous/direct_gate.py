@@ -23,7 +23,7 @@ def comparison(extra='0'):
     for case in LOADS:
         row, = [r for r in compare(case, extra) if r[1] == CANDIDATE]
         ordinary = D(row[2])
-        costs[case] = dict(monthUSD=str(ordinary), headroomUSD=str(CAP - ordinary),
+        costs[case] = dict(monthUSD=str(ordinary), headroomUSD=row[4],
                            sensitivityPlus10USD=format(ordinary * D('1.10'), '.2f'))
     return costs
 
