@@ -28,8 +28,21 @@ jobs:
           cp postgrest-linux-amd64 runtime/bin/postgrest
           list=deploy/aws-components/rest/49949976353.sha256
           sha256sum -c "$list"
+      - name: Upgrade Ubuntu runtime on ephemeral runner before copying actual library bytes
+        run: |
+          set -euo pipefail
+          list=deploy/aws-components/rest/49949976353.sha256
+          sudo apt-get -o Acquire::Retries=2 update -qq
+          sudo env DEBIAN_FRONTEND=noninteractive NEEDRESTART_MODE=l apt-get install --only-upgrade --no-install-recommends -y libc6=2.39-0ubuntu8.13
+          test "$(dpkg-query -W -f='${Version}' libc6)" = 2.39-0ubuntu8.13
+          chmod 755 runtime/bin/postgrest
           while read -r hash path; do
             [[ "$path" =~ ^/lib(64)?/[a-zA-Z0-9./_+-]+$ && "$path" != *..* ]]
+            case "$(realpath "$path")" in
+              */ld-linux-x86-64.so.2|*/libc.so.6|*/libm.so.6|*/libresolv.so.2) ;;
+              *) echo "$hash  $path" | sha256sum -c - ;;
+            esac
+            sha256sum "$path" >> proof/updated.sha256
             cp -L --parents "$path" runtime
           done < "$list"
           python3 deploy/aws-components/rest/runtime_sbom.py > proof/linked.cdx.json
@@ -59,6 +72,13 @@ jobs:
           print('Verified Ubuntu packages',len(expected))
           if any(v['Severity'] not in ('LOW','MEDIUM') for r in results for v in r.get('Vulnerabilities',[])):raise SystemExit('Blocked linked dependency')
           PY
+      - name: Retest the upgraded closure against isolated PostgreSQL 17
+        run: |
+          set -euo pipefail
+          printf 'FROM scratch\nCOPY . /\nUSER 65532:65532\nENTRYPOINT ["/bin/postgrest"]\n' | docker build --network none -t mk-local/rest:review -f - runtime
+          docker run --rm --network none mk-local/rest:review --version
+          cd deploy/aws
+          REST_CANDIDATE=1 bash ../aws-components/contract/check.sh
       - if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
