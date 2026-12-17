@@ -29,10 +29,14 @@
     "49949606126": "Worker validation passed",
     "49949605989": "macOS passed",
     "49950165624": "Decoder guard observed. Two local builds and extracted binary 49ae8808f3988d3ac3a2eec88c68092e7dd16a89e97aa8b86084336b747257cb. Not earlier release pin. High remains.",
-    "49949976353": "Frozen source build in progress at checkpoint. HSEC-2026-0006 and HSEC-2023-0007 require disposition.",
+    "49949976353": "Compiled and tested 14.18 against PostgreSQL 17. CRUD, RPC, malformed input, JWT, profile RLS, SMTP and two users passed. Final advisory gate failed. HSEC-2026-0006 Cabal patched locally, HSEC-2023-0007 base 4.18.3.0 numberToRational symbol present, no safety determination.",
     "49950632021": "Reproduced fixed-path executable across two hosts. Both failed the prior path-dependent pin. One High. See auth/under-investigation.vex.json.",
-    "49951125379": "Shared builder with new path and reviewed pins. Terraform and Auth passed. Container gate pending.",
-    "49951574564": "Passed 27 evidence tests. No live AWS access."
+    "49951125379": "Terraform, Auth and reproducibility passed. Eight scans with no High or Critical. Auth High CVE-2026-32286 remains, stock REST inventory incomplete and six Haskell matches. No publication.",
+    "49951574564": "Passed 27 evidence tests. No live AWS access.",
+    "49952067259": "Evidence checks passed",
+    "49952067693": "All 26 linked files and binary matched build hashes. SBOM generated. Initial Trivy metadata lacked Ubuntu identification. Failed closed.",
+    "49952283742": "Linked package scan covered 21 unique Ubuntu host packages. libc6 2.39-0ubuntu8.12 flagged High CVE-2026-136270. Source executable cannot ship with that closure.",
+    "49952439925": "PASS targeted patched scratch runtime. 26 linked objects, 21 packages, 17 Medium, zero High/Critical in Trivy package scan. PostgreSQL 17 contract passed. Does not clear Haskell advisories or authorise release."
   },
   "gcp": "Read-only historical baseline in parity/baseline.md. Current traffic not independently confirmed.",
   "acceptance": {
@@ -46,7 +50,7 @@
     "B": "Blocked on verified published release, certificate, native state lock access, worker integration and live private plan with complete costs",
     "C": "Blocked on deployment, HTTPS, staging integrations, credentials and owner acceptance"
   },
-  "implementation": "9ed4be77c7c3e00ba2331b91a511c1c351a20dbb",
+  "implementation": "ce8e692bd19812afad77afc908ed28a920913a79",
   "security": {
     "auth": "under_investigation",
     "stockRest": "Unusable inventory plus six Haskell advisory matches. Never publish.",
@@ -56,19 +60,176 @@
       "freeze": "rest/cabal.project.freeze",
       "evidence": [
         {
-          "id": 17070010595,
           "name": "rest-hackage",
+          "id": 17070010595,
           "digest": "sha256:f5ffb912aa0102a1e7237a03613362681ac5c2cabe29dd9fb578bc0d07814e77"
         },
         {
-          "id": 17069163059,
+          "name": "rest-candidate-review-only",
+          "id": 17069938743,
+          "digest": "sha256:61e1175050de86f8008e4a80482fc40866490df51804556dcd9e8c7370358b3d"
+        },
+        {
           "name": "rest-graph",
+          "id": 17069163059,
           "digest": "sha256:248bde5fbf0506375a06f94bf3f6a8b13c16ba8d1e9533199c3adebf2581049e"
         },
         {
-          "id": 17068799038,
           "name": "rest-source-inventory",
+          "id": 17068799038,
           "digest": "sha256:92cd2cc3199443fc73bf4ea4e873f702a9e570909a89f8b5b0c8f9eb82303b68"
+        }
+      ],
+      "executableSHA256": "48ad171a84e1b63cd5e85534128e5bd26604be355808ff932f4d106c8f01fcf4",
+      "remainingRisk": "libpq5 is provided by PGDG. A distribution-only scan cannot certify a third-party package. System metadata and the Haskell graph must both be reconciled with the final image.",
+      "originalLinkedPackages": {
+        "libc6": "2.39-0ubuntu8.12",
+        "libcom-err2": "1.47.0-2.4~exp1ubuntu4.1",
+        "libffi8": "3.4.6-1build1",
+        "libgmp10": "2:6.3.0+dfsg-2ubuntu6.1",
+        "libgnutls30t64": "3.8.3-1.1ubuntu3.6",
+        "libgssapi-krb5-2": "1.20.1-6ubuntu2.12",
+        "libhogweed6t64": "3.9.1-2.2build1.1",
+        "libidn2-0": "2.3.7-2build1.1",
+        "libk5crypto3": "1.20.1-6ubuntu2.12",
+        "libkeyutils1": "1.6.3-3build1",
+        "libkrb5-3": "1.20.1-6ubuntu2.12",
+        "libkrb5support0": "1.20.1-6ubuntu2.12",
+        "libldap2": "2.6.10+dfsg-0ubuntu0.24.04.1",
+        "libnettle8t64": "3.9.1-2.2build1.1",
+        "libp11-kit0": "0.25.3-4ubuntu2.2",
+        "libpq5": "19.0-2.pgdg24.04+1",
+        "libsasl2-2": "2.1.28+dfsg1-5ubuntu3.1",
+        "libssl3t64": "3.0.13-0ubuntu3.16",
+        "libtasn1-6": "4.19.0-3ubuntu0.24.04.2",
+        "libunistring5": "1.1-2build1.1",
+        "zlib1g": "1:1.3.dfsg-3.1ubuntu2.3"
+      },
+      "runtimeUpgrade": {
+        "libc6": "2.39-0ubuntu8.13",
+        "reference": "https://ubuntu.com/security/CVE-2026-136270",
+        "findings": [
+          [
+            "MEDIUM",
+            "libc6",
+            "CVE-2026-121757",
+            ""
+          ],
+          [
+            "MEDIUM",
+            "libc6",
+            "CVE-2026-145112",
+            ""
+          ],
+          [
+            "MEDIUM",
+            "libgnutls30t64",
+            "CVE-2026-127039",
+            ""
+          ],
+          [
+            "MEDIUM",
+            "libgnutls30t64",
+            "CVE-2026-127040",
+            ""
+          ],
+          [
+            "MEDIUM",
+            "libgnutls30t64",
+            "CVE-2026-67693",
+            ""
+          ],
+          [
+            "MEDIUM",
+            "libgnutls30t64",
+            "CVE-2026-88647",
+            ""
+          ],
+          [
+            "MEDIUM",
+            "libgnutls30t64",
+            "CVE-2026-88648",
+            ""
+          ],
+          [
+            "MEDIUM",
+            "libgnutls30t64",
+            "CVE-2026-95184",
+            ""
+          ],
+          [
+            "MEDIUM",
+            "libgnutls30t64",
+            "CVE-2026-95210",
+            ""
+          ],
+          [
+            "MEDIUM",
+            "libsasl2-2",
+            "CVE-2026-107161",
+            "2.1.28+dfsg1-5ubuntu3.2"
+          ],
+          [
+            "MEDIUM",
+            "libssl3t64",
+            "CVE-2026-107493",
+            "3.0.13-0ubuntu3.18"
+          ],
+          [
+            "MEDIUM",
+            "libssl3t64",
+            "CVE-2026-107496",
+            "3.0.13-0ubuntu3.18"
+          ],
+          [
+            "MEDIUM",
+            "libssl3t64",
+            "CVE-2026-120666",
+            ""
+          ],
+          [
+            "MEDIUM",
+            "libssl3t64",
+            "CVE-2026-121481",
+            ""
+          ],
+          [
+            "MEDIUM",
+            "libssl3t64",
+            "CVE-2026-121482",
+            "3.0.13-0ubuntu3.18"
+          ],
+          [
+            "MEDIUM",
+            "libssl3t64",
+            "CVE-2026-84786",
+            "3.0.13-0ubuntu3.18"
+          ],
+          [
+            "MEDIUM",
+            "libssl3t64",
+            "CVE-2026-95690",
+            ""
+          ]
+        ],
+        "artifact": 17068764655,
+        "findingColumns": [
+          "severity",
+          "package",
+          "advisory",
+          "fixReported"
+        ]
+      },
+      "unresolved": [
+        {
+          "id": "HSEC-2026-0006",
+          "component": "Cabal 3.14.2.0",
+          "status": "Local configure patch, pending build-only reachability and security disposition."
+        },
+        {
+          "id": "HSEC-2023-0007",
+          "component": "base 4.18.3.0",
+          "status": "Reference search inconclusive. Compiled numeric conversion code present. No exception."
         }
       ]
     },
@@ -82,13 +243,14 @@
       "tick",
       "web"
     ],
-    "releaseAuthorised": false
+    "releaseAuthorised": false,
+    "authExecutableSHA256": "097296f00038c5c48e3e8b38f59cec3680c28fdf5f6dab359d8d96992938791e"
   },
   "next": [
-    "Inspect the existing job 153959130546. Do not restart an active compiler. If it produces a candidate inspect linked objects, test against Postgres 17 and validate the exact graph and ABI before substitution.",
+    "Resolve Haskell advisory evidence and runtime library findings, verify full dependency inventory and recheck the complete assembled image. Preserve graph freeze and artifacts from 49949976353. Do not repeat an unchanged compilation.",
     "Resolve the outstanding Haskell and Auth security evidence. No scanner suppressions.",
     "Review all ten OCI manifests, provenance and unsigned VEX disposition before requesting A. Never promote a stock REST image."
   ],
   "buildRevision": "1916b3328db22c080a862e46fabb098a82857678",
-  "asOf": "2026-12-17T01:35Z"
+  "asOf": "2026-12-17T01:40Z"
 }
