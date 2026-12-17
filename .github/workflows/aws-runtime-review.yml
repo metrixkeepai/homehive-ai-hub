@@ -158,10 +158,56 @@ jobs:
             cabal.cdx.json
             graph-osv.json
           retention-days: 7
+      - name: Verify HTTPS archives against the signed index plan
+        run: |
+          python3 - <<'PY'
+          from concurrent.futures import ThreadPoolExecutor
+          import hashlib,json,os,pathlib,re,subprocess,tarfile
+          P=pathlib.Path
+          units=json.load(open("dist-newstyle/cache/plan.json"))["install-plan"]
+          cache,=[p.parent for root in [P.home()/".cache/cabal",P.home()/".cabal/packages"] for p in root.rglob("01-index.tar") if p.parent.name=="hackage.haskell.org"]
+          items={}
+          for u in units:
+              if u.get("pkg-src",{}).get("type")!="repo-tar":continue
+              name,ver=u["pkg-name"],u["pkg-version"]
+              assert re.fullmatch("[A-Za-z0-9-]+",name) and re.fullmatch("[0-9.]+",ver)
+              sha=u.get("pkg-src-sha256")
+              assert sha and re.fullmatch("[a-f0-9]{64}",sha),name
+              items[name,ver]=sha
+          assert len(items)>150
+          def fetch(key):
+              name,ver=key
+              pkg=f"{name}-{ver}"
+              path=cache/name/ver/(pkg+".tar.gz")
+              path.parent.mkdir(parents=True,exist_ok=True)
+              for base in ("https://hackage-content.haskell.org/package","https://hackage.haskell.org/package","https://s3.amazonaws.com/hackage.fpcomplete.com/package"):
+                  url=f"{base}/{pkg}/{pkg}.tar.gz" if "amazonaws" not in base else f"{base}/{pkg}.tar.gz"
+                  if not subprocess.run(["curl","--proto","=https","-fsSL","--max-time","40","--retry","1",url,"-o",str(path)]).returncode:
+                      if hashlib.sha256(path.read_bytes()).hexdigest()!=items[key]:raise ValueError("checksum "+pkg)
+                      break
+              else:raise RuntimeError("Unavailable: "+pkg)
+              hits=[]
+              with tarfile.open(path) as archive:
+                  for m in archive:
+                      if m.isfile() and m.name.endswith((".hs",".lhs",".hsc")):
+                          if re.search(rb"\b(readFloat|numberToRational)\b",archive.extractfile(m).read()):hits.append(m.name)
+              return dict(package=pkg,sha256=items[key],references=hits)
+          with ThreadPoolExecutor(5) as pool:
+              rows=list(pool.map(fetch,sorted(items)))
+          P("verified-sources.json").write_text(json.dumps(rows,indent=2))
+          print("Verified archives",len(rows))
+          for r in rows:
+              if r['references']:print(r['package'],r['references'][:10])
+          PY
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: rest-source-inventory
+          path: verified-sources.json
+          retention-days: 7
       - name: Compile from the verified frozen graph
         run: |
           set -euo pipefail
-          cabal build exe:postgrest --disable-tests -j3
+          cabal build exe:postgrest --disable-tests --offline -j3
           exe=$(cabal list-bin exe:postgrest)
           "$exe" --version
           cp "$exe" postgrest-linux-amd64
