@@ -1,0 +1,87 @@
+name: Reviewed staging REST runtime
+description: Verify the archived executable, original library hashes, security updates and PostgreSQL contract on a disposable runner
+runs:
+  using: composite
+  steps:
+    - name: Check exact archived binary and original library set
+      env:
+        GH_TOKEN: ${{ github.token }}
+      shell: bash
+      run: |
+        set -euo pipefail
+        gh api repos/metrixkeepai/homehive-ai-hub/actions/artifacts/17069938743/zip > reviewed.zip
+        echo '61e1175050de86f8008e4a80482fc40866490df51804556dcd9e8c7370358b3d  reviewed.zip' | sha256sum -c -
+        unzip -p reviewed.zip postgrest-linux-amd64 > postgrest-linux-amd64
+        echo '48ad171a84e1b63cd5e85534128e5bd26604be355808ff932f4d106c8f01fcf4  postgrest-linux-amd64' > executable.sha256
+        sha256sum -c executable.sha256
+        mkdir -p runtime/bin proof
+        gh api repos/metrixkeepai/homehive-ai-hub/actions/artifacts/17070010595/zip > graph.zip
+        echo 'f5ffb912aa0102a1e7237a03613362681ac5c2cabe29dd9fb578bc0d07814e77  graph.zip' | sha256sum -c -
+        unzip -p graph.zip cabal.cdx.json > proof/cabal.cdx.json
+        unzip -p graph.zip graph-osv.json > proof/graph-osv.json
+        jq -e '.components | length == 261' proof/cabal.cdx.json
+        jq -e 'length == 261' proof/graph-osv.json
+        nm postgrest-linux-amd64 > proof/symbols.txt
+        grep -Ei '(readFloat|numberTo(Ranged)?Rational|checkDuplicateHeaders|DistributionziSimpleziConfigure)' proof/symbols.txt > proof/reachability.txt || true
+        head -40 proof/reachability.txt
+        objdump -d --no-show-raw-insn postgrest-linux-amd64 | awk '/^[a-f0-9]+ <.*>:$/ {fn=$0;next} /<(.*numberTo(Ranged)?Rational|.*readFloat|.*checkDuplicateHeaders)/ {print fn,$0}' > proof/references.txt
+        head -20 proof/references.txt
+        cp postgrest-linux-amd64 runtime/bin/postgrest
+        list=deploy/aws-components/rest/49949976353.sha256
+        sha256sum -c "$list"
+    - name: Upgrade Ubuntu runtime on ephemeral runner before copying actual library bytes
+      shell: bash
+      run: |
+        set -euo pipefail
+        list=deploy/aws-components/rest/49949976353.sha256
+        sudo apt-get -o Acquire::Retries=2 update -qq
+        sudo env DEBIAN_FRONTEND=noninteractive NEEDRESTART_MODE=l apt-get install --only-upgrade --no-install-recommends -y libc6=2.39-0ubuntu8.13
+        test "$(dpkg-query -W -f='${Version}' libc6)" = 2.39-0ubuntu8.13
+        chmod 755 runtime/bin/postgrest
+        while read -r hash path; do
+          [[ "$path" =~ ^/lib(64)?/[a-zA-Z0-9./_+-]+$ && "$path" != *..* ]]
+          case "$(realpath "$path")" in
+            */ld-linux-x86-64.so.2|*/libc.so.6|*/libm.so.6|*/libresolv.so.2) ;;
+            *) echo "$hash  $path" | sha256sum -c - ;;
+          esac
+          sha256sum "$path" >> proof/updated.sha256
+          cp -L --parents "$path" runtime
+        done < "$list"
+        python3 deploy/aws-components/rest/runtime_sbom.py > proof/linked.cdx.json
+        jq -r '.components[] | [.name,.version] | @tsv' proof/linked.cdx.json
+        test "$(jq '[.components[].components[]]|length' proof/linked.cdx.json)" = 26
+    - name: Check Ubuntu package metadata corresponding to verified files
+      shell: bash
+      run: |
+        set -euo pipefail
+        mkdir -p inventory/{etc,var/lib/dpkg}
+        cp -L /etc/os-release /etc/lsb-release inventory/etc/
+        grep -Fx 'DISTRIB_RELEASE=24.04' inventory/etc/lsb-release
+        while read -r pkg; do dpkg-query -s "$pkg"; echo; done < <(jq -r '.components[].name' proof/linked.cdx.json) > inventory/var/lib/dpkg/status
+        scanner=aquasec/trivy@sha256:bcc376de8d77cfe086a917230e818dc9f8528e3c852f7b1aff648949b6258d1c
+        docker run --rm -v "$PWD/inventory:/inventory:ro" "$scanner" rootfs --scanners vuln --no-progress --list-all-pkgs --format json /inventory > proof/linked.json
+        jq -r '.Results[] | .Vulnerabilities[]? | [.Severity,.PkgName,.VulnerabilityID,.FixedVersion] | @tsv' proof/linked.json
+        python3 - <<'PY'
+        import json
+        components=json.load(open('proof/linked.cdx.json'))['components']
+        report=json.load(open('proof/linked.json'))
+        if report['Metadata']['OS']['Family']!='ubuntu' or report['Metadata']['OS']['Name']!='24.04':raise SystemExit('Unsupported OS')
+        results=report['Results']
+        expected={(c['name'],c['version']) for c in components}
+        def version(p):
+            return (str(p['Epoch'])+':' if p.get('Epoch') else '')+p['Version']+('-'+p['Release'] if p.get('Release') else '')
+        observed={(p['Name'],version(p)) for r in results for p in r.get('Packages',[])}
+        if not expected or expected!=observed:raise SystemExit('Incomplete linked package coverage '+str(expected^observed))
+        print('Verified Ubuntu packages',len(expected))
+        if any(v['Severity'] not in ('LOW','MEDIUM') for r in results for v in r.get('Vulnerabilities',[])):raise SystemExit('Blocked linked dependency')
+        PY
+    - name: Retest the upgraded closure against isolated PostgreSQL 17
+      shell: bash
+      run: |
+        set -euo pipefail
+        cp -r inventory/etc inventory/var runtime/
+        printf 'FROM scratch\nCOPY . /\nUSER 65532:65532\nENTRYPOINT ["/bin/postgrest"]\n' | docker build --network none -t mk-local/rest:review -f - runtime
+        docker run --rm --network none mk-local/rest:review --version
+        docker image inspect --format '{{.Id}}' mk-local/rest:review | tee proof/rest-id.txt
+        cd deploy/aws
+        REST_CANDIDATE=1 bash ../aws-components/contract/check.sh

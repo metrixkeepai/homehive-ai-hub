@@ -51,6 +51,21 @@ for n in range(2):
     denied(lambda:call(rest,token=token[:-5]+'xxxxx'))
     # Two authenticated sessions exercise the same disposable API resource.
     base='http://mk-rest:3000'
+    # Exercise typed JSON RPC and query-string conversion on the internal fixture.
+    decimal=base+'/rpc/mk_decimal'
+    for amount in (0, -0.125, 1.5e3, 0.000001, 1234567.5):
+        assert call(decimal,{'amount':amount},token)==amount
+    assert call(decimal+'?amount=1.25e2',token=token)==125
+    for raw in (b'{"amount":1e}', b'{"amount":1.2.3}', b'{"amount":"invalid"}',
+                b'{"amount":1e150000}', b'{"amount":1e-150000}'):
+        req=Request(decimal,raw,headers={'Authorization':'Bearer '+token,'Content-Type':'application/json'})
+        try:
+            with urlopen(req,timeout=5) as res:
+                raise AssertionError('Invalid decimal accepted')
+        except HTTPError as err:
+            assert 400<=err.code<500,err.code
+        assert call(decimal,{'amount':-5.25},token)==-5.25
+    print('PASS bounded decimal RPC and malformed input with post-request liveness')
     table=base+'/mk_contract'
     rpc=base+'/rpc/mk_contract_count'
     assert call(rpc,{},token)==0

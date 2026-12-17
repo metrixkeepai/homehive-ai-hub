@@ -19,3 +19,9 @@ CREATE FUNCTION public.mk_contract_count() RETURNS integer
   AS $$ SELECT count(*)::integer FROM public.mk_contract $$;
 REVOKE ALL ON FUNCTION public.mk_contract_count() FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION public.mk_contract_count() TO authenticated;
+
+CREATE FUNCTION public.mk_decimal(amount numeric) RETURNS numeric
+LANGUAGE sql IMMUTABLE STRICT SECURITY INVOKER SET search_path=''
+AS $$ SELECT amount $$;
+REVOKE ALL ON FUNCTION public.mk_decimal(numeric) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION public.mk_decimal(numeric) TO authenticated;
