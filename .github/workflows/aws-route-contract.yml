@@ -1,0 +1,19 @@
+name: AWS PostgREST API contract
+on:
+  push:
+    branches: [feature/aws-staging-native]
+    paths: ['deploy/aws-components/contract/**', '.github/workflows/aws-route-contract.yml']
+permissions:
+  contents: read
+jobs:
+  baseline:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - working-directory: deploy/aws
+        run: |
+          set -euo pipefail
+          bash ../aws-components/contract/check.sh
