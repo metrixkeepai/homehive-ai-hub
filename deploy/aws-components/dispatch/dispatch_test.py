@@ -154,5 +154,38 @@ class Producer(TestCase):
         self.aws.send_message.assert_called_once()
         self.db.close.assert_called_once()
 
+
+from continuous_review import review, PREFIX, SCOPE, ALIAS
+
+class ContinuousReview(TestCase):
+    def setUp(self):
+        self.rows=[]
+        self.plan={"planned_values":{"root_module":{"child_modules":[{"resources":self.rows}]}}}
+
+    def add(self,kind,**values):
+        self.rows.append(dict(mode="managed",type="aws_"+kind,values=values))
+
+    def test_clock_collision_and_continuous_budget(self):
+        self.add("scheduler_schedule",name=PREFIX+"web-stop",state="ENABLED")
+        self.add("scheduler_schedule",name=PREFIX+"mail",state="ENABLED")
+        self.add("ecs_task_definition",family=PREFIX+"web",cpu="1024",memory="2048")
+        self.add("ecs_task_definition",family=PREFIX+"storage",cpu="256",memory="1024")
+        result=review(self.plan)
+        self.assertFalse(result["approvalGranted"])
+        self.assertEqual(result["modeled31DayCombinedUSD"]["pilot"],"123.88")
+        for flag in ["unexpected-clock","legacy-mail","budget-pilot","schedule-sweep","function-dispatch"]:
+            self.assertIn(flag,result["blockers"])
+
+    def test_duplicate_or_partial_mapping(self):
+        for name in ("mail","connector"):
+            self.add("lambda_event_source_mapping",event_source_arn="arn:aws:sqs:"+SCOPE+PREFIX+name+".fifo",
+                enabled=True,batch_size=10,function_name=ALIAS+"dispatch:live",
+                function_response_types=["ReportBatchItemFailures"])
+        self.assertNotIn("fifo-bindings",review(self.plan)["blockers"])
+        self.rows[1]["values"]["enabled"]=False
+        self.assertIn("fifo-bindings",review(self.plan)["blockers"])
+        self.rows[1]=self.rows[0]
+        self.assertIn("fifo-bindings",review(self.plan)["blockers"])
+
 if __name__=='__main__':
     main()
