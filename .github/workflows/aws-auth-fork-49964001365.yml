@@ -1,0 +1,55 @@
+name: Supplement local Auth fork evidence for 49964001365
+on:
+  push:
+    branches: [feature/aws-staging-native]
+    paths: ['.github/workflows/aws-auth-fork-49964001365.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  receipt:
+    if: github.repository_id == '1414320559' && github.ref == 'refs/heads/feature/aws-staging-native'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 7
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Check pinned evidence and refresh public package advisories
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh api repos/$GITHUB_REPOSITORY/actions/artifacts/17076010721/zip > evidence.zip
+          echo '688192993f3c09e8e0acf184306a5b1959bc52ccf6d898cf3157a78ab5ecf42d  evidence.zip' | sha256sum -c -
+          mkdir sboms cache
+          python3 - <<'PY'
+          import zipfile,json,hashlib,pathlib
+          z=zipfile.ZipFile('evidence.zip')
+          def read(n): return z.read('_temp/mk-evidence/'+n)
+          m=json.load(open('deploy/aws-components/security/retained-49964001365.json'))
+          assert json.loads(read('build-record.json'))['images']==m['images'] and len(m['images'])==10
+          for name,row in m['images'].items():
+              b=read(name+'.cdx.json')
+              assert 'sha256:'+hashlib.sha256(b).hexdigest()==row['sbom']
+              pathlib.Path('sboms',name+'.json').write_bytes(b)
+          modules=read('auth-modules.txt').decode().splitlines()
+          assert any(line.split()==['dep','github.com/joho/godotenv','v1.5.1'] and modules[i+1].split()==['=>','./internal/forks/godotenv','(devel)'] for i,line in enumerate(modules))
+          PY
+      - name: Pin local fork sources and check upstream advisories without executing source
+        run: |
+          set -euo pipefail
+          sha=0725a1d90cd9fbbb2a26f3baf18afd400a436f66
+          curl -fsSL --retry 2 "https://codeload.github.com/supabase/auth/tar.gz/$sha" > src.tar.gz
+          echo '6a43d6ab4a5b2ee42f27aa0c86f23719b0f4c2d1a0a9e95327eb8dc0d617b442  src.tar.gz' | sha256sum -c -
+          python3 - <<'PY'
+          import tarfile,hashlib
+          with tarfile.open('src.tar.gz') as tar:
+              hashes={m.name:hashlib.sha256(tar.extractfile(m).read()).hexdigest() for m in tar if m.isfile() and '/internal/forks/godotenv/' in m.name}
+              assert any(n.endswith('.go') and not n.endswith('_test.go') for n in hashes)
+              for name in sorted(hashes): print(hashes[name],name)
+          PY
+          curl -fsSL --retry 2 -H 'Content-Type: application/json' --data-binary '{"queries":[{"package":{"name":"github.com/joho/godotenv","ecosystem":"Go"}},{"package":{"name":"github.com/supabase/auth","ecosystem":"Go"},"version":"2.199.0"},{"commit":"0725a1d90cd9fbbb2a26f3baf18afd400a436f66"}]}' https://api.osv.dev/v1/querybatch > result
+          jq -e '.results|length==3' result
+          jq '[.results[].vulns[]?.id]' result
+          jq -e 'all(.results[]; .next_page_token==null and (.vulns|length)==0)' result
