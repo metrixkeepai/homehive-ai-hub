@@ -1,0 +1,94 @@
+{
+  "branch": "feature/aws-staging-native",
+  "account": "093466102726",
+  "region": "eu-west-2",
+  "date": "2026-12-17",
+  "verdict": "NO-GO",
+  "verifiedURLs": [],
+  "aws": {
+    "lastOwnerEvidence": "Bootstrap and ten repositories present. Registry permissions restored. No new live state read.",
+    "newOperations": [],
+    "publishedDigestsVerified": 0,
+    "plan": null,
+    "sourceOnly": {
+      "managed": 125,
+      "ecrExpectedNoOp": 10,
+      "queueRelated": 10,
+      "dispatcherAlias": null,
+      "acm": "Requires pre-existing issued London certificate and separate DNS validation. No verified certificate or DNS record.",
+      "activation": "Disabled schedules and zero desired counts. FIFO dispatcher not bound. No operational acceptance."
+    },
+    "budget": {
+      "combinedLimit": 72.57,
+      "estimateBeforeMailConnectorAndQueues": 71.32,
+      "actual": null
+    }
+  },
+  "runs": {
+    "49949606152": "Terraform and Auth regression passed. Eight scans 0 High/Critical. Stock REST inventory incomplete. Auth CVE-2026-32286 High, executable identity differs across hosts.",
+    "49949606126": "Worker validation passed",
+    "49949605989": "macOS passed",
+    "49950165624": "Decoder guard observed. Two local builds and extracted binary 49ae8808f3988d3ac3a2eec88c68092e7dd16a89e97aa8b86084336b747257cb. Not earlier release pin. High remains.",
+    "49949976353": "Frozen source build in progress at checkpoint. HSEC-2026-0006 and HSEC-2023-0007 require disposition.",
+    "49950632021": "Reproduced fixed-path executable across two hosts. Both failed the prior path-dependent pin. One High. See auth/under-investigation.vex.json.",
+    "49951125379": "Shared builder with new path and reviewed pins. Terraform and Auth passed. Container gate pending.",
+    "49951574564": "Passed 27 evidence tests. No live AWS access."
+  },
+  "gcp": "Read-only historical baseline in parity/baseline.md. Current traffic not independently confirmed.",
+  "acceptance": {
+    "passed": 0,
+    "blocked": 763,
+    "audio": "unverified",
+    "matrixSHA256": "52bfb457bbd0a4c2cee7c76ce719a9e835b3edf5ecaeff798ccbb24ece722c1b"
+  },
+  "approvals": {
+    "A": "Blocked on complete build, reproducibility, vulnerability review, immutable candidates and least-privilege window",
+    "B": "Blocked on verified published release, certificate, native state lock access, worker integration and live private plan with complete costs",
+    "C": "Blocked on deployment, HTTPS, staging integrations, credentials and owner acceptance"
+  },
+  "implementation": "9ed4be77c7c3e00ba2331b91a511c1c351a20dbb",
+  "security": {
+    "auth": "under_investigation",
+    "stockRest": "Unusable inventory plus six Haskell advisory matches. Never publish.",
+    "replacementRest": {
+      "source": "f38b7cc1542d7e826f3265e70ff79273e7775955",
+      "graph": 261,
+      "freeze": "rest/cabal.project.freeze",
+      "evidence": [
+        {
+          "id": 17070010595,
+          "name": "rest-hackage",
+          "digest": "sha256:f5ffb912aa0102a1e7237a03613362681ac5c2cabe29dd9fb578bc0d07814e77"
+        },
+        {
+          "id": 17069163059,
+          "name": "rest-graph",
+          "digest": "sha256:248bde5fbf0506375a06f94bf3f6a8b13c16ba8d1e9533199c3adebf2581049e"
+        },
+        {
+          "id": 17068799038,
+          "name": "rest-source-inventory",
+          "digest": "sha256:92cd2cc3199443fc73bf4ea4e873f702a9e570909a89f8b5b0c8f9eb82303b68"
+        }
+      ]
+    },
+    "previouslyClear": [
+      "connector",
+      "files",
+      "gateway",
+      "mail",
+      "migrate",
+      "storage",
+      "tick",
+      "web"
+    ],
+    "releaseAuthorised": false
+  },
+  "next": [
+    "Inspect the existing job 153959130546. Do not restart an active compiler. If it produces a candidate inspect linked objects, test against Postgres 17 and validate the exact graph and ABI before substitution.",
+    "Resolve the outstanding Haskell and Auth security evidence. No scanner suppressions.",
+    "Review all ten OCI manifests, provenance and unsigned VEX disposition before requesting A. Never promote a stock REST image."
+  ],
+  "buildRevision": "1916b3328db22c080a862e46fabb098a82857678",
+  "asOf": "2026-12-17T01:35Z"
+}
