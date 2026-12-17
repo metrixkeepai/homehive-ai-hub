@@ -1,0 +1,23 @@
+name: Read protected recipient metadata
+on:
+  push:
+    branches: [feature/aws-staging-native]
+    paths: ['.github/workflows/aws-recipient-audit.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  receipt:
+    if: github.repository_id == '1414320559' && github.ref == 'refs/heads/feature/aws-staging-native'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 7
+    steps:
+      - name: Inspect protection without entering the environment
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          url="repos/$GITHUB_REPOSITORY/environments/matrixkeep-aws-staging"
+          gh api "$url" > env.json
+          jq '{id,name,allow_admin_bypass,deployment_branch_policy,rules:[.protection_rules[]|{type,prevent_self_review,count:(.reviewers|length)}]}' env.json
+          gh api "$url/deployment-branch-policies" --jq '{total_count, policies:[.branch_policies[]|{type,name}]}'
