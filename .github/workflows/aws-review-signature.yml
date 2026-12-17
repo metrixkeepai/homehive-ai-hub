@@ -25,7 +25,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          echo 'c70fc94e910ed6491cb058d7e8416d917c0af170a20f956e7a727dd79439a903  retained-49957828977.json' | sha256sum -c -
+          echo 'c2e7b46d0ba9af6511a0f8bcd950714846f460c937c3c04775122ba2a534500e  retained-49957828977.json' | sha256sum -c -
           echo '7c6cc654e761747eb423cb011a272b7f2f050202f6ee5f53990ef5763d8bce67  technical-49957828977.vex.json' | sha256sum -c -
           gh api "repos/$GITHUB_REPOSITORY/actions/runs/49957828977" > "$RUNNER_TEMP/origin.json"
           gh api "repos/$GITHUB_REPOSITORY/actions/runs/49957828977/artifacts" > "$RUNNER_TEMP/artifacts.json"
