@@ -35,7 +35,7 @@ jobs:
           tar xf jose.tar.gz --strip-components=1 -C jose
           grep -F 'crypton >= 0.32' jose/jose-jwt.cabal
           echo 'packages: jose/jose-jwt.cabal' >> cabal.project
-          echo 'constraints: crypton >=1.0.3, cryptonite <0, aeson >=2.2.5.1, http2 >=5.4.14, warp >=3.4.17, scientific >=0.3.9.0, unordered-containers >=0.2.21.1, time-manager >=0.5 && <0.6' >> cabal.project
+          echo 'constraints: Cabal >=3.18.1.0, process >=1.6.23.0, crypton ==1.0.4, cryptonite <0, aeson >=2.2.5.1, http2 >=5.4.14, warp >=3.4.17, scientific >=0.3.9.0, unordered-containers >=0.2.21.1, time-manager >=0.5 && <0.6' >> cabal.project
           cabal build exe:postgrest --dry-run --disable-tests
           cp dist-newstyle/cache/plan.json solved.json
           cabal freeze --disable-tests
@@ -107,7 +107,13 @@ jobs:
               if row.get('vulns') or row.get('next_page_token'):
                   print(query,[i['id'] for i in row.get('vulns',[])])
                   blocked=True
-          if blocked:sys.exit('Advisories or incomplete results require review')
+          if blocked:
+              # Permit isolated compiler analysis of the known base finding only.
+              # The release verdict below still fails for ANY finding.
+              if any(row.get('next_page_token') or any((q['package']['name'],v['id'])!=('base','HSEC-2023-0007') for v in row.get('vulns',[])) for q,row in results):
+                  sys.exit('Additional advisories or incomplete results require review')
+              print('BLOCKED: base advisory requires binary and source analysis')
+              sys.exit(0)
           print('No Hackage advisory matches in this snapshot')
           PY
       - if: always()
@@ -121,13 +127,15 @@ jobs:
       - name: Compile from the verified frozen graph
         run: |
           set -euo pipefail
-          cabal build exe:postgrest --disable-tests -j3
+          cabal build exe:postgrest --disable-tests -j3 --ghc-options='-O0'
           exe=$(cabal list-bin exe:postgrest)
           "$exe" --version
           cp "$exe" postgrest-linux-amd64
           sha256sum postgrest-linux-amd64 | tee executable.sha256
           ldd postgrest-linux-amd64 | tee linked.txt
-          ! grep -q 'not found' linked.txt
+          if grep -q 'not found' linked.txt; then exit 1; fi
+          nm postgrest-linux-amd64 > symbols.txt
+          grep -Ei 'readFloat|numberToRational|readSigned' symbols.txt || true
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: rest-candidate-review-only
@@ -135,4 +143,9 @@ jobs:
             postgrest-linux-amd64
             executable.sha256
             linked.txt
+            symbols.txt
           retention-days: 7
+      - name: Enforce all advisory blocks including compiler libraries
+        if: always()
+        run: |
+          jq -e 'length > 0 and all(.[]; (.[1].vulns // [] | length) == 0 and (.[1].next_page_token // "") == "")' graph-osv.json
