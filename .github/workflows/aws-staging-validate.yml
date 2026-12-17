@@ -80,6 +80,19 @@ jobs:
           done
       - name: Assemble all ten linux/amd64 candidates and scan before publication
         run: bash deploy/aws/scan-candidates.sh
+      - name: Verify and encrypt private review bytes without authorising release
+        id: seal
+        if: ${{ !cancelled() && hashFiles('deploy/aws-components/release/recipient.pem') != '' }}
+        run: bash deploy/aws-components/release/retain.sh 75a77bc42efe8839128b2602ecd56695bc07078d92952c8e96a56747162aa153
+      - name: Retain only the encrypted OCI archive
+        if: ${{ !cancelled() && steps.seal.outcome == 'success' }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: sealed-oci-${{ github.sha }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/matrixkeep.sealed
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 5
       - name: Retain candidate evidence even on a blocked release
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
