@@ -75,7 +75,43 @@ jobs:
           echo "$(cat "$proof/expected")  $RUNNER_TEMP/extracted" | sha256sum -c -
           sha256sum "$RUNNER_TEMP/extracted"
           MK_AUTH_CANDIDATE=1 bash auth-ci.sh
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+          test "$(cat "$proof/expected")" = 245025bbf42346cf8d8d92b4914fcfaf3c903d1d27220711d68e336f907e1782
+          docker run --rm --network none --entrypoint sh mk-local/auth:check -ec 'test "$(command -v auth)" = /usr/local/bin/auth'
+          scratch=$(mktemp -d)
+          evidence=$proof
+          failed=0
+          scanner=$(echo aquasec/trivy@sha256:bcc376de8d77cfe086a917230e818dc9f8528e3c852f7b1aff648949b6258d1c)
+          docker pull "$scanner"
+          mkdir "$scratch/cache"
+          scan_user=(--user "$(id -u):$(id -g)" -e HOME=/cache)
+          docker run --rm "${scan_user[@]}" -v "$scratch/cache:/cache" "$scanner" image --cache-dir /cache --download-db-only --no-progress
+          for c in auth; do
+            docker save "mk-local/$c:check" -o "$scratch/image.tar"
+            trivy=(docker run --rm "${scan_user[@]}" --network none -v "$scratch/cache:/cache" -v "$scratch/image.tar:/image.tar:ro" "$scanner" image --cache-dir /cache --input /image.tar --skip-db-update --skip-java-db-update --offline-scan --scanners vuln)
+            "${trivy[@]}" --format cyclonedx > "$evidence/$c.cdx.json" || failed=1
+            if "${trivy[@]}" --list-all-pkgs --format json > "$evidence/$c.json"; then
+              python3 - "$c" "$evidence/$c.json" <<'PY' || failed=1
+          import json,sys
+          report=json.load(open(sys.argv[2]))
+          if not report.get('SchemaVersion') or not any(r.get('Packages') for r in report.get('Results') or []):
+              sys.exit('Incomplete vulnerability inventory for '+sys.argv[1])
+          issues=[v for item in report['Results'] for v in item.get('Vulnerabilities',[]) if v['Severity'] in ('HIGH','CRITICAL')]
+          print('scan',sys.argv[1],{k:sum(v['Severity']==k for v in issues) for k in ('HIGH','CRITICAL')})
+          for v in sorted(issues,key=lambda x:x['Severity']!='CRITICAL'):
+              refs=[u for u in v.get('References',[]) if u.startswith(('https://github.com/advisories/','https://github.com/','https://pkg.go.dev/vuln/','https://security.alpinelinux.org/','https://www.openssl.org/'))]
+              print('advisory',json.dumps([sys.argv[1],v['VulnerabilityID'],v['PkgName'],v['InstalledVersion'],v.get('PkgPath',''),v.get('PrimaryURL',''),refs[:3]],separators=(',',':')))
+              print('finding',sys.argv[1],v['Severity'],v['VulnerabilityID'],v['PkgName'],v['InstalledVersion'],v.get('FixedVersion','no fix'))
+          sys.exit(int(bool(issues)))
+          PY
+            else
+              echo "incomplete scan $c"
+              failed=1
+            fi
+            rm -f "$scratch/image.tar"
+          done
+          exit "$failed"
+      - if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: auth-review-only
           path: ${{ runner.temp }}/proof
