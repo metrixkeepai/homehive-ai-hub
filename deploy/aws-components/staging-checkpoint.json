@@ -85,7 +85,11 @@
     "50059260995": "Pinned Auth source and local fork hashes verified. No OSV hits from three supplemental queries. Not a scanner exemption.",
     "50061932187": "Full raw refresh, signed PGDG source check and supplemental inventory inputs retained in 17121365451.",
     "50062338259": "AWS evidence regression passed.",
-    "50062338296": "Signed adjudication 82859600, builder and VEX verified. Eight policy checks passed. No publish authority."
+    "50062338296": "Signed adjudication 82859600, builder and VEX verified. Eight policy checks passed. No publish authority.",
+    "50068674201": "Existing environment reviewer is initiating actor, self-review blocked. Runner variable REST API denied. No environment change.",
+    "50068673898": "Offline evidence validation passed including direct continuity preparation.",
+    "50069501577": "Hosted synthetic rehearsal and provenance verified. Protected validation skipped.",
+    "50069501446": "Evidence suites passed."
   },
   "gcp": "Read-only historical baseline in parity/baseline.md. Current traffic not independently confirmed.",
   "acceptance": {
@@ -99,7 +103,7 @@
     "B": "Blocked on verified published release, certificate, native state lock access, worker integration and live private plan with complete costs",
     "C": "Blocked on deployment, HTTPS, staging integrations, credentials and owner acceptance"
   },
-  "implementation": "e96a8308715ea1363ace109176ac58556394add7",
+  "implementation": "4f43d02f8edf09bd016973bc1c1cc192389fe269",
   "security": {
     "auth": "Backport evidence and ELF hashes match. Replacement approval pending.",
     "stockRest": "Unusable inventory plus six Haskell advisory matches. Never publish.",
@@ -314,6 +318,13 @@
         "scope": "Three exact decisions, 35 raw Trivy findings and 2 Hackage matches. No drift.",
         "validBeforeUTC": "2026-12-18T07:10:57.883525Z",
         "publishAuthorized": false
+      },
+      "handoff": {
+        "rehearsal": 82878169,
+        "live": false,
+        "routeVerified": false,
+        "independentActorRequired": true,
+        "authority": "validation only"
       }
     },
     "previousArchive": {
@@ -328,7 +339,7 @@
     }
   },
   "next": [
-    "Signed technical assessment only. Require unexpired independent verification, protected recipient and separate publishing authorisation. Preserve raw checks.",
+    "Existing independent operator and approved authenticated forwarding path needed before owner-to-runner validation. Keep AWS closed.",
     "Resolve tester-only ingress, callback protection, internal API connectivity, realtime, continuous workers, monitoring and Super Admin before promotion.",
     "Native locked infrastructure plan and B approval after publication. Increased budget only if required and explicitly authorised. C for staging DNS, integrations and manual acceptance."
   ],
