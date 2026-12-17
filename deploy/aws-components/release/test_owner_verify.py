@@ -32,3 +32,57 @@ class Binary(unittest.TestCase):
                 layer('bin/tool',b'correct')
                 layer('bin/tool',b'new')
                 with self.assertRaises(ValueError):v.binary(root,'test')
+
+    def test_encrypted_bundle(self):
+        from test_oci_export import Archive
+        from test_seal import Protection
+        from oci_export import verify,add,raw,hashbytes
+        from retained import assemble
+        import seal,zipfile
+        Protection.setUpClass()
+        fx=Archive()
+        fx.setUp()
+        self.addCleanup(fx.doCleanups)
+        base=fx.e.parent
+        fx.e=fx.e.rename(base/'mk-evidence')
+        layer=io.BytesIO()
+        with tarfile.open(fileobj=layer,mode='w') as tar:
+            for n in v.EXPECTED:
+                entry=tarfile.TarInfo(v.EXPECTED[n][0])
+                entry.size=len(n)
+                entry.mode=0o755
+                tar.addfile(entry,io.BytesIO(n.encode()))
+        data=layer.getvalue()
+        diff=[hashbytes(data)]
+        fx.config=raw(dict(os='linux',architecture='amd64',rootfs=dict(type='layers',diff_ids=diff)))
+        ident=hashbytes(fx.config)
+        (fx.e/'images.txt').write_text(''.join(f'candidate {n} linux/amd64 {ident}\n' for n in v.NAMES))
+        for n in v.NAMES:
+            (fx.e/(n+'.json')).write_bytes(raw(dict(Metadata=dict(ImageID=ident,DiffIDs=diff))))
+            add(fx.e,fx.archive(data),n)
+        (fx.e/'docker.tar').unlink()
+        index=verify(fx.e,fx.revision)
+        (fx.e/'oci-index.json').write_bytes(raw(index))
+        rest=fx.e/'rest-runtime'
+        rest.mkdir()
+        for f in ['cabal.cdx.json','current-osv.json']:
+            (rest/f).write_text('{}')
+        assemble(fx.e,base/'mk-private-review',fx.revision,'99')
+        tar=base/'test.tar'
+        with tarfile.open(tar,'w') as out:
+            for path in base.glob('mk-*'):
+                out.add(path,arcname=path.name)
+        sealed=base/'matrixkeep.sealed'
+        seal.seal(tar,sealed,Protection.pub,Protection.fp)
+        archive=base/'test.zip'
+        with zipfile.ZipFile(archive,'w') as z:
+            z.write(sealed,sealed.name)
+        meta=dict(revision=fx.revision,images=index['images'],run='99',tar=hashbytes(tar.read_bytes()),
+                  sealed=hashlib.sha256(sealed.read_bytes()).hexdigest(),zip=hashbytes(archive.read_bytes()))
+        fake={k:(pair[0],hashlib.sha256(k.encode()).hexdigest()) for k,pair in v.EXPECTED.items()}
+        with patch.object(v,'PIN',Protection.fp),patch.dict(v.EXPECTED,fake):
+            result=v.inspect(archive,meta,Protection.pem)
+            self.assertEqual(result['verifiedImages'],10)
+            self.assertFalse(result['approval'])
+            with self.assertRaises(ValueError):
+                v.inspect(archive,dict(meta,tar='sha256:'+'0'*64),Protection.pem)
