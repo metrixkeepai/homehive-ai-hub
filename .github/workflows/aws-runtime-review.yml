@@ -9,22 +9,21 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
-      - name: Resolve upstream candidates without running floating tags
+      - name: Verify candidate package and version compatibility
         run: |
           set -eu
-          for ref in node:24-alpine node:24-trixie-slim node:24.22.3-alpine node:24.22.3-trixie-slim supabase/gotrue:latest supabase/storage-api:latest anchore/syft:latest; do
-            echo "Inspect $ref"
-            docker buildx imagetools inspect "$ref" | sed -n '1,4p' || echo unavailable
+          docker run --rm node@sha256:deb5d6677935319519001805859a80efb24b45a7e9e291f574809f3b938eba6f sh -ec '
+            node -v
+            apk add --no-cache python3 ca-certificates poppler-utils mupdf-tools gcompat
+            mutool -v
+            pdftotext -v
+            python3 -c "import smtplib, ssl"'
+      - name: Review upstream release identifiers
+        if: always()
+        run: |
+          for repo in supabase/auth supabase/storage; do
+            curl -fsSL "https://api.github.com/repos/$repo/releases/latest" | jq -r '.tag_name,.html_url'
           done
-      - name: Inspect pinned PostgREST without executing binaries
-        run: |
-          set -eu
-          ref=postgrest/postgrest@sha256:c7cd7e265a85b05248abf53f4473fcec7e327c282d0bd0cf60f1551996d09fcf
-          c=$(docker create --network none "$ref")
-          docker inspect --format '{{json .Config.Labels}}' "$c"
-          docker cp "$c:/bin/postgrest" ./pgrst
-          sha256sum pgrst
-          file pgrst
-          readelf -d pgrst
-          strings pgrst | grep -E '^(postgresql-libpq|aeson|base|warp|hasql|bytestring|crypton|jose|wai)-[0-9]' | cut -c1-65 | sort -u | head -40 || true
-          docker buildx imagetools inspect "$ref" | head -40
+          for ref in supabase/gotrue supabase/storage-api; do
+            curl -fsSL "https://hub.docker.com/v2/repositories/$ref/tags?page_size=30" | jq -r '.results[] | select(.name|test("^v[0-9]+[.][0-9]+[.][0-9]+$"))|[.name,.digest]|@tsv' | head -5
+          done
