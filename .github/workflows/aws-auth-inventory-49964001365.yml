@@ -1,0 +1,56 @@
+name: Reconcile Auth inventory difference for 49964001365
+on:
+  push:
+    branches: [feature/aws-staging-native]
+    paths: ['.github/workflows/aws-auth-inventory-49964001365.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  receipt:
+    if: github.repository_id == '1414320559' && github.ref == 'refs/heads/feature/aws-staging-native'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 7
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Check pinned evidence and refresh public package advisories
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh api repos/$GITHUB_REPOSITORY/actions/artifacts/17076010721/zip > evidence.zip
+          echo '688192993f3c09e8e0acf184306a5b1959bc52ccf6d898cf3157a78ab5ecf42d  evidence.zip' | sha256sum -c -
+          mkdir sboms cache
+          python3 - <<'PY'
+          import zipfile,json,hashlib,pathlib
+          z=zipfile.ZipFile('evidence.zip')
+          def read(n): return z.read('_temp/mk-evidence/'+n)
+          m=json.load(open('deploy/aws-components/security/retained-49964001365.json'))
+          assert json.loads(read('build-record.json'))['images']==m['images'] and len(m['images'])==10
+          for name,row in m['images'].items():
+              b=read(name+'.cdx.json')
+              assert 'sha256:'+hashlib.sha256(b).hexdigest()==row['sbom']
+              pathlib.Path('sboms',name+'.json').write_bytes(b)
+          pathlib.Path('builder.json').write_bytes(read('auth.json'))
+          PY
+      - name: Refresh raw Trivy findings without exemptions
+        run: |
+          set -euo pipefail
+          scanner=aquasec/trivy@sha256:bcc376de8d77cfe086a917230e818dc9f8528e3c852f7b1aff648949b6258d1c
+          docker run --rm -v "$PWD/cache:/cache" "$scanner" image --cache-dir /cache --download-db-only --no-progress
+          cat cache/db/metadata.json
+          docker run --rm --network none -v "$PWD/cache:/cache" -v "$PWD/sboms:/sboms:ro" "$scanner" sbom --cache-dir /cache --skip-db-update --offline-scan --format json --list-all-pkgs /sboms/auth.json > auth.raw
+          python3 - <<'PY'
+          import json,collections
+          def pkgs(path):
+              return collections.Counter((p['Name'],p.get('Version')) for r in json.load(open(path))['Results'] for p in r.get('Packages',[]))
+          a,b=pkgs('builder.json'),pkgs('auth.raw')
+          c=collections.Counter((p['name'],p.get('version')) for p in json.load(open('sboms/auth.json'))['components'])
+          assert not a-c
+          print('All builder entries present in original CycloneDX',a.total())
+          print('Missing in scanner re-import',list((a-b).elements())[:5])
+          print('Extra in scanner re-import',list((b-a).elements())[:5])
+          assert a==b
+          PY
