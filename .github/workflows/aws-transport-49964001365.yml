@@ -1,0 +1,25 @@
+name: Verify retained encrypted transport for 49964001365
+on:
+  push:
+    branches: [feature/aws-staging-native]
+    paths: ['.github/workflows/aws-transport-49964001365.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  receipt:
+    if: github.repository_id == '1414320559' && github.ref == 'refs/heads/feature/aws-staging-native'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 7
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Reconcile new SLSA subjects, raw security evidence and encrypted bytes in isolation
+        working-directory: deploy/aws-components/release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          python3 -B -m unittest test_protected_transfer
+          python3 -B protected_transfer.py 410165eb49d3cfde202f6b346ebb5c291d44e9a5 49964001365 1

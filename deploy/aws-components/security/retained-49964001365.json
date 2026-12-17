@@ -1,0 +1,136 @@
+{
+  "approved": false,
+  "attempt": "1",
+  "images": {
+    "auth": {
+      "blocking": [
+        [
+          "CVE-2026-32286",
+          "github.com/jackc/pgproto3/v2",
+          "v2.3.3",
+          null
+        ]
+      ],
+      "components": 176,
+      "config": "sha256:86c3eb86787b1d8e42cdce78d98dac16f56924e575b7ca75dceb6403eedeaf54",
+      "manifest": "sha256:a545a4ab4dd35080f874fff9cfe8efb40f03c0db6f35606ea938a74ad90da588",
+      "packages": 174,
+      "sbom": "sha256:9dad7322818b829e455aaef98616d7e859aac5cb0cbc79fedeb89524984f1756",
+      "scan": "sha256:602a40fd06c66c7fe4ae5ce1be020b0657c53212ef8b33d7d11b46109c692a73",
+      "severity": {
+        "HIGH": 1,
+        "LOW": 1,
+        "MEDIUM": 1
+      }
+    },
+    "connector": {
+      "blocking": [],
+      "components": 79,
+      "config": "sha256:b2ff147b8574cf361eacc010f31ff27ba984c1123a6734cbcb2bf388da68f090",
+      "manifest": "sha256:ecc8fd49cec2622059323aa572160ab067e7597f134fbeb903787632d9b9f2b6",
+      "packages": 78,
+      "sbom": "sha256:7f64feb5a9f724b431fd617b823ec7b873f77d0e65f9bc9ee215d442819a5de4",
+      "scan": "sha256:0608db98e1ec5cbe5890ea9cacfd5d0288d6110a21883942ff06bd14f9f232ef",
+      "severity": {}
+    },
+    "files": {
+      "blocking": [],
+      "components": 32,
+      "config": "sha256:f78e4bf19102db49ec36ce057afc5f960cffc9ba90f0fb6256dd4c1283f161fd",
+      "manifest": "sha256:5bf285bf147f033b36c5a77214e3ee80e3a7ae426e26dc633fd66422a76ae0bc",
+      "packages": 31,
+      "sbom": "sha256:97c72fbd97e135506e62688926662db845b4f5ecbb330d9bdb3b9ca335bfcefc",
+      "scan": "sha256:49374beaf949c98980f085e08422411b39c4158ecf625932f666d419d3b21a2b",
+      "severity": {}
+    },
+    "gateway": {
+      "blocking": [],
+      "components": 32,
+      "config": "sha256:c21336326063469db88d9b874c8dc5aca70d9977b0e78423be9a97379747c457",
+      "manifest": "sha256:a43fdb2df41712c48147682bf27888c2ec7276cd99cb8e6b9bd2d1f789bd7940",
+      "packages": 31,
+      "sbom": "sha256:8ca747c0f69a375d836a9b147fda40198edf5b1b369b813d6a637e89202c8a98",
+      "scan": "sha256:0851fc8fdf41efdfae1ed5b3748435fdb4824add2fc2496d914b51efeb097e3f",
+      "severity": {}
+    },
+    "mail": {
+      "blocking": [],
+      "components": 38,
+      "config": "sha256:3202fae4e625dc6baf6d35a35766eff8a326f20ad14b1c1ed7520df96785b22d",
+      "manifest": "sha256:ea968c051bf91633a51663b3304490b08b513c371ebcfdf73876133640e82346",
+      "packages": 37,
+      "sbom": "sha256:6877bdb342b105e718f2deb8ab5a5aa742aa63347e0952fc4b562613d8a4a320",
+      "scan": "sha256:0b3ff25760f740228584174dc5759a28db1e419516fcff22f5822c32161e0f74",
+      "severity": {}
+    },
+    "migrate": {
+      "blocking": [],
+      "components": 24,
+      "config": "sha256:ae025d3ce4e2fd2aa6e065b0a450f0215d65251ce72679a1352f4985a64decf2",
+      "manifest": "sha256:84ab8bea0bbcd6d98205330e3ccb27be56ac55ad698caa6445d521b41f24b87b",
+      "packages": 23,
+      "sbom": "sha256:ac47257ed863da154c2c0202c68547e2fc059a3a9220ba807df46642729abb7c",
+      "scan": "sha256:7a921747d7302f168be7f47eb933f593e61a87e0714921c60311e87e6ff8b802",
+      "severity": {}
+    },
+    "rest": {
+      "blocking": [],
+      "components": 22,
+      "config": "sha256:b9986b6072fbea4afaf46133d9f06697875a8c0f259f290662650e03c69aa792",
+      "manifest": "sha256:7c6307abbaeab4443092939f9ede8cf13606d2424d9c78401b86034dd37fc9f8",
+      "packages": 21,
+      "sbom": "sha256:81b837806c0d55736d29681df712213eb1f69de96935f36d1d872fbc336999b1",
+      "scan": "sha256:32761d9ad4156a4bcb6208712e822927258e39d5fef8322bb08edf4b95d6f52d",
+      "severity": {
+        "MEDIUM": 17
+      }
+    },
+    "storage": {
+      "blocking": [],
+      "components": 622,
+      "config": "sha256:f11c9881a4361ef825703bc917c566e53eccbc28e36963c2252e3f68150777a6",
+      "manifest": "sha256:713e26dfe27c72dbbb8de92f6115c0dde5853d07e76973caeb04b9d8ad398372",
+      "packages": 621,
+      "sbom": "sha256:1939a47e62423b9fdedf497ed23ebd691c010ca2949fdbdd1071ef46a9f28339",
+      "scan": "sha256:6c50cf9f75bed0aff0d625710443362ba5f2ee110cbdfe97f438a81e2e587485",
+      "severity": {
+        "LOW": 2,
+        "MEDIUM": 13
+      }
+    },
+    "tick": {
+      "blocking": [],
+      "components": 24,
+      "config": "sha256:08e1e604c7424225652f09cbbc998b54ceac6847f029dd9334482cc22c7bdd0d",
+      "manifest": "sha256:e591b543c76ed8aa4e3ad1be3ad50302c361a95bea1c258375391b37bcb61c58",
+      "packages": 23,
+      "sbom": "sha256:e4723b8d168af6ae2e780b8a2f4f4077bca69c594b10cab25acfd7e186ae5a6c",
+      "scan": "sha256:fbbeefed9651ac7e153cb235e0e7e6cc859176dd8ea2bf38d4cd2e067557e6c9",
+      "severity": {}
+    },
+    "web": {
+      "blocking": [],
+      "components": 80,
+      "config": "sha256:304867e6938c95053da3104e1908a471e9a018a3a6ceacb4ed7c9d0b51a1461e",
+      "manifest": "sha256:92db0120b206d69b7783c5b69665676bf7af8b4e49fd47b617511482a096b1fe",
+      "packages": 79,
+      "sbom": "sha256:8a0e53e3c6363a17077ab1ebd97cb5907085827cadfda11909898fcd7778a0e0",
+      "scan": "sha256:08b01501118b8ac81753aeb3892a11d0217546eb5b9ddd372b0a9b39c9d17cf6",
+      "severity": {}
+    }
+  },
+  "ownerPublicKeySHA256": "75a77bc42efe8839128b2602ecd56695bc07078d92952c8e96a56747162aa153",
+  "published": false,
+  "repository": "metrixkeepai/homehive-ai-hub",
+  "revision": "410165eb49d3cfde202f6b346ebb5c291d44e9a5",
+  "run": "49964001365",
+  "scanStep": "failure",
+  "sealed": "3d271a2381a6c6dd12fcdb5bf731e9fd31febcafa63d2edbc34264483b577a46",
+  "tar": "sha256:2c34a9506eb4b1168b1e2b99d602620e2819b8f71bdb5940d98bdd057d956598",
+  "verifiedBinaries": {
+    "auth": "097296f00038c5c48e3e8b38f59cec3680c28fdf5f6dab359d8d96992938791e",
+    "rest": "48ad171a84e1b63cd5e85534128e5bd26604be355808ff932f4d106c8f01fcf4"
+  },
+  "zip": "sha256:74b9f54c239e1579b4e3c307935c912172a6db5908ebc71c55ccb9b540955a12",
+  "artifact": 17076065654
+}
