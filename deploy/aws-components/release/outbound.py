@@ -50,7 +50,7 @@ def github(args,data=b''):
 
 def absent(kind,name):
     # Require positive list evidence; never treat an access error as absence.
-    results=subprocess.check_output(['gh','api','--paginate','--slurp','repos/'+REPO+'/'+ROOT+'/'+kind+'?per_page=100'],stderr=subprocess.DEVNULL)
+    results=subprocess.check_output(['gh','api','--paginate','--slurp','repos/'+REPO+'/'+ROOT+'/'+kind+'?per_page=30'],stderr=subprocess.DEVNULL)
     pages=parse(results)
     check(pages and all(x['name']!=name for p in pages for x in p[kind]))
 
@@ -86,19 +86,67 @@ def public_artifact(run,tmp):
             return c,bundle
     raise TimeoutError()
 
+RECOVERY_RUN='50096010164'
+REQUEST_SHA='b247dbb8a25f5865bb12ec227af2fa2530c39598'
+REQUEST_PARENT='de7f06ba63ca3b5dfdaa83ccc83ae3372ae1a618'
+stage='request validation'
+
+def request_base(run,sha,client):
+    if run!=RECOVERY_RUN: return client
+    # The repaired Mac client is newer than the immutable waiting job.
+    check(sha==REQUEST_SHA)
+    check(subprocess.check_output(['git','rev-parse','HEAD','HEAD^','HEAD^^'],
+          stderr=subprocess.DEVNULL).decode().splitlines()==[client,REQUEST_SHA,REQUEST_PARENT])
+    return REQUEST_PARENT
+
+def reader_check(token):
+    global stage
+    stage='reader format (paste just the new fine-grained token)'
+    check(re.fullmatch(r'github_pat_[A-Za-z0-9_]+',token))
+    # Native macOS TLS trust, no curlrc, no redirect, no token in argv or environment.
+    for label,path in [('identity','user'),('environment','repos/'+REPO+'/'+ROOT+'/variables?per_page=1')]:
+        stage='reader '+label+' transport'
+        proc=subprocess.run(['/usr/bin/curl','-q','--silent','--proto','=https',
+            '--connect-timeout','10','--max-time','25','--header','@-',
+            '--write-out',r'\n%{http_code}','https://api.github.com/'+path],
+            input=('Authorization: Bearer '+token+chr(10)).encode(),
+            stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,timeout=30,env={'PATH':'/usr/bin:/bin'})
+        if proc.returncode:
+            stage+=' curl '+str(proc.returncode)
+            raise ValueError()
+        body,_,code=proc.stdout.rpartition(b'\n')
+        check(re.fullmatch(rb'[0-9]{3}',code))
+        stage='reader '+label+' HTTP '+code.decode()
+        check(code==b'200')
+        obj=parse(body)
+        if label=='identity':
+            stage='reader account mismatch'
+            check(obj['id']==OWNER)
+        else:
+            stage='reader environment response'
+            check(type(obj['total_count']) is int and obj['variables']==[] and obj['total_count']==0)
+
+def waiting(run,sha):
+    r=parse(api('actions/runs/'+run))
+    check(identity(r,run)==sha and r['status']=='waiting')
+    pending,=parse(api('actions/runs/'+run+'/pending_deployments'))
+    check(pending['environment']['id']==ENV and pending['current_user_can_approve'] is True)
+    check(parse(api(ROOT))['id']==ENV)
+
 def owner(base,run):
+    global stage
     secret,var=names(run)
     runpath='actions/runs/'+run
     r=parse(api(runpath))
     sha=identity(r,run)
     check(r['status']=='waiting')
-    trusted_request(sha,base,REQUEST)
-    pending,=parse(api(runpath+'/pending_deployments'))
-    check(pending['environment']['id']==ENV and pending['current_user_can_approve'] is True)
-    check(parse(api(ROOT))['id']==ENV)
+    trusted_request(sha,request_base(run,sha,base),REQUEST)
+    waiting(run,sha)
+    stage='initial mailbox check'
     absent('secrets',secret)
     absent('variables',var)
     with tempfile.TemporaryDirectory(dir=Path.home()) as directory:
+        stage='signed evidence and sealed archive binding'
         tmp=Path(directory)
         proof=tmp/'proof.zip'
         proof.write_bytes(api('actions/artifacts/17074819595/zip'))
@@ -109,36 +157,41 @@ def owner(base,run):
         print('Validated request from MUHAMMEDYOOSUF:',sha,flush=True)
         check(sys.stdin.isatty())
         warnings.simplefilter('error',getpass.GetPassWarning)
-        token=getpass.getpass('Temporary single-repo Environments read token only (hidden): ')
-        check(re.fullmatch('github_pat_[A-Za-z0-9_]+',token))
-        # Check access to this environment before the reviewer starts the job.
-        # Never send the operator's normal gh credentials to the runner.
-        class NoRedirect(urllib.request.HTTPRedirectHandler):
-            def redirect_request(self,*args): return None
-        request=urllib.request.Request('https://api.github.com/repos/'+REPO+'/'+ROOT+'/variables?per_page=1',
-            headers={'Authorization':'Bearer '+token})
-        with urllib.request.build_opener(NoRedirect()).open(request,timeout=10) as reply:
-            check(reply.status==200)
-        del request
+        stage='hidden token input'
+        token=getpass.getpass('Temporary fine-grained Environments read token (hidden): ').strip()
+        reader_check(token)
+        stage='pre-write run and mailbox recheck'
+        waiting(run,sha)
+        absent('secrets',secret)
+        absent('variables',var)
+        verify()
         clean=True
         posted=False
         secret_removed=False
         try:
+            stage='protected reader secret installation'
             github(['secret','set',secret,'--repo',REPO,'--env',NAME],token.encode())
             del token
+            stage='confirm waiting job and protected secret'
+            waiting(run,sha)
+            check(parse(api(ROOT+'/secrets/'+secret))['name']==secret)
+            stage='waiting for protected recipient'
             print('Review validation only at https://github.com/'+REPO+'/actions/runs/'+run,flush=True)
             c,bundle=public_artifact(run,tmp)
             remove("secrets",secret)
             secret_removed=True
+            stage="signed recipient and local wrap"
             valid(c,binding(record(),sha,run))
             verify()
             check(not APPROVED_PUBLISHERS)
             APPROVED_PUBLISHERS[sha,run]=OWNER
             packet=wrap_after_authentication(record(),sha,run,c,bundle,private,sealed)
+            stage="encrypted response write"
             posted=True
             github(['api','--method','POST','repos/'+REPO+'/'+ROOT+'/variables','--input','-'],
                    json.dumps(dict(name=var,value=base64.b64encode(packet).decode())).encode())
             print('One encrypted response posted. Waiting for verified receipt.',flush=True)
+            stage='hosted validation receipt'
             deadline=time.time()+600
             while time.time()<deadline:
                 status=parse(api(runpath))
@@ -161,13 +214,15 @@ def owner(base,run):
                     clean=False
                     print('Check and remove in environment settings:',name,flush=True)
             print('Revoke the temporary token now at https://github.com/settings/personal-access-tokens',flush=True)
+            if not clean: stage="mailbox cleanup incomplete"
             check(clean)
             print('Temporary environment entries absent.')
 
 if __name__=='__main__':
+    os.environ.pop("GH_DEBUG",None)
     os.umask(0o077)
     signal.signal(signal.SIGTERM,lambda *_:sys.exit(1))
     signal.signal(signal.SIGHUP,lambda *_:sys.exit(1))
     try: owner(*sys.argv[1:])
     except (Exception,KeyboardInterrupt):
-        sys.exit('STOP. Check run and cleanup. Revoke the temporary token. Do not retry uncertain operations.')
+        sys.exit('STOP at '+stage+'. Check run and cleanup. Revoke the temporary token. Do not retry uncertain operations.')
