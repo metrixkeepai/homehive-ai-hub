@@ -82,7 +82,10 @@
     "50058954897": "Corrected fractional-cent sensitivity and isolated routing tests passed. Six edge and three private plans, offline only.",
     "50058939122": "Evidence validation passed.",
     "50059085567": "Auth import mismatch. All 174 CycloneDX packages present. Trivy re-import drops local godotenv.",
-    "50059260995": "Pinned Auth source and local fork hashes verified. No OSV hits from three supplemental queries. Not a scanner exemption."
+    "50059260995": "Pinned Auth source and local fork hashes verified. No OSV hits from three supplemental queries. Not a scanner exemption.",
+    "50061932187": "Full raw refresh, signed PGDG source check and supplemental inventory inputs retained in 17121365451.",
+    "50062338259": "AWS evidence regression passed.",
+    "50062338296": "Signed adjudication 82859600, builder and VEX verified. Eight policy checks passed. No publish authority."
   },
   "gcp": "Read-only historical baseline in parity/baseline.md. Current traffic not independently confirmed.",
   "acceptance": {
@@ -92,11 +95,11 @@
     "matrixSHA256": "52bfb457bbd0a4c2cee7c76ce719a9e835b3edf5ecaeff798ccbb24ece722c1b"
   },
   "approvals": {
-    "A": "Hold. Require compliant resolution of raw gate, actual recipient attestation and independent protected review, then separate publishing authority. Never transfer the Mac key.",
+    "A": "Signed technical assessment only. Require unexpired independent verification, protected recipient and separate publishing authorisation. Preserve raw checks.",
     "B": "Blocked on verified published release, certificate, native state lock access, worker integration and live private plan with complete costs",
     "C": "Blocked on deployment, HTTPS, staging integrations, credentials and owner acceptance"
   },
-  "implementation": "9e208b2aa341b933b5ce2ee943e165cb3e6b7d4c",
+  "implementation": "e96a8308715ea1363ace109176ac58556394add7",
   "security": {
     "auth": "Backport evidence and ELF hashes match. Replacement approval pending.",
     "stockRest": "Unusable inventory plus six Haskell advisory matches. Never publish.",
@@ -303,7 +306,15 @@
       "dispositions": "Owner accepted only the three documented scopes. Verified OpenVEX attestation 82849040. No scanner waiver or publishing authority.",
       "publicationApproved": false,
       "recipientAuthenticated": false,
-      "handedOff": false
+      "handedOff": false,
+      "adjudication": {
+        "attestation": 82859600,
+        "signer": "e96a8308715ea1363ace109176ac58556394add7",
+        "rawGate": "failure",
+        "scope": "Three exact decisions, 35 raw Trivy findings and 2 Hackage matches. No drift.",
+        "validBeforeUTC": "2026-12-18T07:10:57.883525Z",
+        "publishAuthorized": false
+      }
     },
     "previousArchive": {
       "run": 49957828977,
@@ -317,7 +328,7 @@
     }
   },
   "next": [
-    "Hold. Require compliant resolution of raw gate, actual recipient attestation and independent protected review, then separate publishing authority. Never transfer the Mac key.",
+    "Signed technical assessment only. Require unexpired independent verification, protected recipient and separate publishing authorisation. Preserve raw checks.",
     "Resolve tester-only ingress, callback protection, internal API connectivity, realtime, continuous workers, monitoring and Super Admin before promotion.",
     "Native locked infrastructure plan and B approval after publication. Increased budget only if required and explicitly authorised. C for staging DNS, integrations and manual acceptance."
   ],
