@@ -9,17 +9,11 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
-      - name: Resolve signed module checksums for GoTrue patch build
+      - name: Check storage dependency locations and candidate integrity
         run: |
           set -euo pipefail
-          sha=0725a1d90cd9fbbb2a26f3baf18afd400a436f66
-          curl -fsSL "https://codeload.github.com/supabase/auth/tar.gz/$sha" > src.tar.gz
-          sha256sum src.tar.gz
-          tar xf src.tar.gz
-          cd "auth-$sha"
-          export GOTOOLCHAIN=go1.27.5
-          go version || { curl -fsSL https://go.dev/dl/?mode=json | jq -r ".[].version"; exit 1; }
-          go get github.com/go-jose/go-jose/v4@v4.1.6 golang.org/x/net@v0.64.0
-          go mod verify
-          sha256sum go.mod go.sum
-          go mod why -m github.com/jackc/pgproto3/v2
+          ref=supabase/storage-api@sha256:a312c1b1b0b241fe9bdddcd53f006056d9660db1c9e2e2bcca2180db0e0a77e8
+          docker run --rm --network none --entrypoint sh "$ref" -ec 'node -v; find /app /usr/local/lib -name package.json | grep -E "/(tar|ws|systeminformation|undici)/package.json"; npm ls tar ws systeminformation undici --all || true'
+          for spec in systeminformation@5.33.16 undici@6.29.1 ws@8.23.0; do
+            npm view "$spec" dist.integrity dependencies --json
+          done
