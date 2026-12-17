@@ -3,7 +3,8 @@ on:
   push:
     branches: [feature/aws-staging-native]
     paths: [.github/workflows/aws-runtime-review.yml]
-permissions: {}
+permissions:
+  contents: read
 jobs:
   inventory:
     runs-on: ubuntu-24.04
@@ -36,6 +37,15 @@ jobs:
           mkdir jose
           tar xf jose.tar.gz --strip-components=1 -C jose
           grep -F 'crypton >= 0.32' jose/jose-jwt.cabal
+          # Apply only tekul/jose-jwt@f93bd9436d798eb81618fa0f699f677194efcf8c's
+          # ByteArray dependency migration, retaining the PostgREST 0.9.6 API.
+          python3 - <<'PY'
+          from pathlib import Path
+          p=Path('jose/jose-jwt.cabal')
+          s=p.read_text()
+          assert s.count('memory >= 0.10')==s.count('crypton >= 0.32')==1
+          p.write_text(s.replace('memory >= 0.10','ram >= 0.21').replace('crypton >= 0.32','crypton >= 1.1.0'))
+          PY
           echo 'packages: jose/jose-jwt.cabal' >> cabal.project
           # swagger2 requires Cabal <3.15 and entropy requires <3.17. Backport the warning-only behavior from
           # haskell/cabal#11733 without altering package identity or the OSV verdict.
@@ -53,9 +63,9 @@ jobs:
           assert 'removeFile' not in s
           p.write_text(s)
           PY
-          sha256sum "$target" | tee patched.sha256
+          sha256sum "$target" jose/jose-jwt.cabal | tee patched.sha256
           echo 'packages: Cabal-3.14.2.0/Cabal.cabal' >> cabal.project
-          echo 'constraints: any.Cabal ==3.14.2.0, any.process >=1.6.23.0, crypton ==1.0.5, cryptonite <0, aeson >=2.2.5.1, http2 >=5.4.14, warp >=3.4.17, scientific >=0.3.9.0, unordered-containers >=0.2.21.1, time-manager >=0.5 && <0.6' >> cabal.project
+          echo 'constraints: any.Cabal ==3.14.2.0, any.process >=1.6.23.0, crypton ==2.3.4, crypton-x509 ==1.11.1, cryptonite <0, aeson >=2.2.5.1, http2 >=5.4.14, warp >=3.4.17, scientific >=0.3.9.0, unordered-containers >=0.2.21.1, time-manager >=0.5 && <0.6' >> cabal.project
           if ! cabal build exe:postgrest --dry-run --disable-tests; then
             echo 'Blocked by setup or compiler dependencies. Retain the previous graph for review only.'
             exit 1
@@ -169,6 +179,27 @@ jobs:
             linked.txt
             symbols.txt
           retention-days: 7
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+          path: ci-app
+      - name: Test isolated Linux executable with PostgreSQL 17 on the disposable network
+        run: |
+          set -euo pipefail
+          sha256sum -c executable.sha256
+          mkdir -p runtime/bin
+          install -m755 postgrest-linux-amd64 runtime/bin/postgrest
+          # Smoke image only. Record the exact host library closure for review.
+          awk '/=> \// {print $3} $1 ~ /^\// {print $1}' linked.txt | sort -u > libraries
+          while read -r f; do
+            test -f "$f"
+            cp -L --parents "$f" runtime
+            sha256sum "$f"
+          done < libraries
+          printf 'FROM scratch\nCOPY . /\nUSER 65532:65532\nENTRYPOINT ["/bin/postgrest"]\n' | docker build --network none -t mk-local/rest:review -f - runtime
+          docker run --rm --network none mk-local/rest:review --version
+          cd ci-app/deploy/aws
+          REST_CANDIDATE=1 bash ../aws-components/contract/check.sh
       - name: Enforce all advisory blocks including compiler libraries
         if: always()
         run: |
