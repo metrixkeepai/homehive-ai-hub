@@ -63,6 +63,7 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
+      - uses: ./deploy/aws-components/rest
       - name: Build local images with no registry push
         run: |
           set -euo pipefail
@@ -77,7 +78,6 @@ jobs:
           for target in runtime migrator tick connector-worker mail; do
             docker image inspect --format "{{.Id}} {{.RepoTags}}" "mk-local/$target:check"
           done
-      - uses: ./deploy/aws-components/rest
       - name: Assemble all ten linux/amd64 candidates and scan before publication
         run: bash deploy/aws/scan-candidates.sh
       - name: Retain candidate evidence even on a blocked release
@@ -85,7 +85,9 @@ jobs:
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: candidate-evidence-${{ github.sha }}
-          path: ${{ runner.temp }}/mk-evidence/
+          path: |
+            ${{ runner.temp }}/mk-evidence/
+            proof/
           retention-days: 5
           if-no-files-found: error
   auth:

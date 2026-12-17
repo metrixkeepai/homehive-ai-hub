@@ -35,8 +35,11 @@ runs:
       run: |
         set -euo pipefail
         list=deploy/aws-components/rest/49949976353.sha256
-        sudo apt-get -o Acquire::Retries=2 update -qq
-        sudo env DEBIAN_FRONTEND=noninteractive NEEDRESTART_MODE=l apt-get install --only-upgrade --no-install-recommends -y libc6=2.39-0ubuntu8.13
+        # Isolate the runner upgrade from unrelated third-party software feeds.
+        test -s /etc/apt/sources.list.d/ubuntu.sources
+        opts=(-o Dir::Etc::sourcelist=/etc/apt/sources.list.d/ubuntu.sources -o Dir::Etc::sourceparts=- -o Acquire::Retries=2)
+        sudo apt-get "${opts[@]}" update -qq
+        sudo env DEBIAN_FRONTEND=noninteractive NEEDRESTART_MODE=l apt-get "${opts[@]}" install --only-upgrade --no-install-recommends -y libc6=2.39-0ubuntu8.13
         test "$(dpkg-query -W -f='${Version}' libc6)" = 2.39-0ubuntu8.13
         chmod 755 runtime/bin/postgrest
         while read -r hash path; do
