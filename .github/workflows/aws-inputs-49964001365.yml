@@ -1,0 +1,89 @@
+name: Collect immutable adjudication inputs for 49964001365
+on:
+  push:
+    branches: [feature/aws-staging-native]
+    paths: ['.github/workflows/aws-inputs-49964001365.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  receipt:
+    if: github.repository_id == '1414320559' && github.ref == 'refs/heads/feature/aws-staging-native'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 7
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Check pinned evidence and refresh public package advisories
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh api repos/$GITHUB_REPOSITORY/actions/artifacts/17076010721/zip > evidence.zip
+          echo '688192993f3c09e8e0acf184306a5b1959bc52ccf6d898cf3157a78ab5ecf42d  evidence.zip' | sha256sum -c -
+          mkdir sboms cache raw
+          python3 - <<'PY'
+          import zipfile,json,hashlib,pathlib
+          z=zipfile.ZipFile('evidence.zip')
+          def read(n): return z.read('_temp/mk-evidence/'+n)
+          m=json.load(open('deploy/aws-components/security/retained-49964001365.json'))
+          assert json.loads(read('build-record.json'))['images']==m['images'] and len(m['images'])==10
+          for name,row in m['images'].items():
+              b=read(name+'.cdx.json')
+              assert 'sha256:'+hashlib.sha256(b).hexdigest()==row['sbom']
+              pathlib.Path('sboms',name+'.json').write_bytes(b)
+          modules=read('auth-modules.txt').decode().splitlines()
+          assert any(line.split()==['dep','github.com/joho/godotenv','v1.5.1'] and modules[i+1].split()==['=>','./internal/forks/godotenv','(devel)'] for i,line in enumerate(modules))
+          qs=[q for q,r in json.loads(read('rest-runtime/current-osv.json'))]
+          assert len(qs)==261 and all(q['package']['ecosystem']=='Hackage' for q in qs)
+          json.dump({'queries':qs},open('raw/queries.json','w'))
+          PY
+      - name: Check signed PGDG distribution and actual client library
+        run: |
+          set -euo pipefail
+          curl -fsSL --retry 2 https://www.postgresql.org/media/keys/ACCC4CF8.asc | gpg --dearmor > pg.gpg
+          test "$(gpg --show-keys --with-colons pg.gpg | awk -F: '/^fpr/ {print $10;exit}')" = B97B0AFCAA1A47F044F244A07FCC7D46ACCC4CF8
+          base=https://apt.postgresql.org/pub/repos/apt
+          curl -fsSL --retry 2 "$base/dists/noble-pgdg/InRelease" > InRelease
+          gpgv --keyring "$PWD/pg.gpg" InRelease
+          curl -fsSL --retry 2 "$base/dists/noble-pgdg/main/binary-amd64/Packages.gz" > Packages.gz
+          awk 'length($1)==64 && $3=="main/binary-amd64/Packages.gz"{print $1," Packages.gz"}' InRelease | sha256sum -c -
+          gzip -dc Packages.gz | awk -v RS="" '$1=="Package:" && $2=="libpq5" && /Version: 19.0-2.pgdg24.04\+1\n/' > entry
+          test "$(grep -c ^Filename: entry)" = 1
+          curl -fsSL --retry 2 "$base/$(awk '/^Filename:/{print $2}' entry)" > lib.deb
+          awk '/^SHA256:/{print $2," lib.deb"}' entry | sha256sum -c -
+          dpkg-deb -x lib.deb pg
+          echo "f6074a55e19c2da65df03990c5ef1a26f031ac79074a438554918b794da6fa48  pg/usr/lib/x86_64-linux-gnu/libpq.so.5" | sha256sum -c -
+      - name: Pin local fork sources and check upstream advisories without executing source
+        run: |
+          set -euo pipefail
+          sha=0725a1d90cd9fbbb2a26f3baf18afd400a436f66
+          curl -fsSL --retry 2 "https://codeload.github.com/supabase/auth/tar.gz/$sha" > src.tar.gz
+          echo '6a43d6ab4a5b2ee42f27aa0c86f23719b0f4c2d1a0a9e95327eb8dc0d617b442  src.tar.gz' | sha256sum -c -
+          python3 - <<'PY'
+          import tarfile,hashlib
+          with tarfile.open('src.tar.gz') as tar:
+              hashes={m.name:hashlib.sha256(tar.extractfile(m).read()).hexdigest() for m in tar if m.isfile() and '/internal/forks/godotenv/' in m.name}
+              assert any(n.endswith('.go') and not n.endswith('_test.go') for n in hashes)
+              import json
+              json.dump(hashes,open('raw/fork.json','w'),sort_keys=True)
+          PY
+          curl -fsSL --retry 2 -H 'Content-Type: application/json' --data-binary '{"queries":[{"package":{"name":"github.com/joho/godotenv","ecosystem":"Go"}},{"package":{"name":"github.com/supabase/auth","ecosystem":"Go"},"version":"2.199.0"},{"commit":"0725a1d90cd9fbbb2a26f3baf18afd400a436f66"}]}' https://api.osv.dev/v1/querybatch > raw/supplement.json
+          curl -fsS --retry 2 -H 'Content-Type: application/json' --data-binary @raw/queries.json https://api.osv.dev/v1/querybatch > raw/current.json
+      - name: Retain all severity levels and package records
+        run: |
+          set -euo pipefail
+          scanner=aquasec/trivy@sha256:bcc376de8d77cfe086a917230e818dc9f8528e3c852f7b1aff648949b6258d1c
+          docker run --rm -v "$PWD/cache:/cache" "$scanner" image --cache-dir /cache --download-db-only --no-progress
+          cp cache/db/metadata.json raw/metadata.json
+          for n in auth connector files gateway mail migrate rest storage tick web; do
+            docker run --rm --network none -v "$PWD/cache:/cache" -v "$PWD/sboms:/sboms:ro" "$scanner" sbom --cache-dir /cache --skip-db-update --offline-scan --format json --list-all-pkgs /sboms/$n.json > "raw/$n.raw"
+          done
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: raw-adjudication-49964001365
+          path: raw/
+          if-no-files-found: error
+          retention-days: 5
