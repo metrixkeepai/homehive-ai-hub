@@ -39,18 +39,23 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p inventory/{etc,var/lib/dpkg}
-          cp -L /etc/os-release inventory/etc/
-          jq -r '.components[].name' proof/linked.cdx.json | xargs dpkg-query -s > inventory/var/lib/dpkg/status
+          cp -L /etc/os-release /etc/lsb-release inventory/etc/
+          grep -Fx 'DISTRIB_RELEASE=24.04' inventory/etc/lsb-release
+          while read -r pkg; do dpkg-query -s "$pkg"; echo; done < <(jq -r '.components[].name' proof/linked.cdx.json) > inventory/var/lib/dpkg/status
           scanner=aquasec/trivy@sha256:bcc376de8d77cfe086a917230e818dc9f8528e3c852f7b1aff648949b6258d1c
           docker run --rm -v "$PWD/inventory:/inventory:ro" "$scanner" rootfs --scanners vuln --no-progress --list-all-pkgs --format json /inventory > proof/linked.json
           jq -r '.Results[] | .Vulnerabilities[]? | [.Severity,.PkgName,.VulnerabilityID,.FixedVersion] | @tsv' proof/linked.json
           python3 - <<'PY'
           import json
           components=json.load(open('proof/linked.cdx.json'))['components']
-          results=json.load(open('proof/linked.json'))['Results']
+          report=json.load(open('proof/linked.json'))
+          if report['Metadata']['OS']['Family']!='ubuntu' or report['Metadata']['OS']['Name']!='24.04':raise SystemExit('Unsupported OS')
+          results=report['Results']
           expected={(c['name'],c['version']) for c in components}
-          observed={(p['Name'],p['Version']) for r in results for p in r.get('Packages',[])}
-          if not expected or expected!=observed:raise SystemExit('Incomplete linked package coverage')
+          def version(p):
+              return (str(p['Epoch'])+':' if p.get('Epoch') else '')+p['Version']+('-'+p['Release'] if p.get('Release') else '')
+          observed={(p['Name'],version(p)) for r in results for p in r.get('Packages',[])}
+          if not expected or expected!=observed:raise SystemExit('Incomplete linked package coverage '+str(expected^observed))
           print('Verified Ubuntu packages',len(expected))
           if any(v['Severity'] not in ('LOW','MEDIUM') for r in results for v in r.get('Vulnerabilities',[])):raise SystemExit('Blocked linked dependency')
           PY
