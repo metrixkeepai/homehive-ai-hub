@@ -61,7 +61,11 @@
     "49961571071": "Retained receipt and accepted source comparison passed",
     "49962209416": "Offline generated root validated, six edge and three internal routing plans passed",
     "49962209311": "Evidence validation passed",
-    "49962589947": "Signed and verified custom review 82619518 only. No original builder signature."
+    "49962589947": "Signed and verified custom review 82619518 only. No original builder signature.",
+    "49964001365": "Controlled rebuild with SLSA provenance. Auth and validate passed. Image gate failed on one High and two Haskell advisories. Signer succeeded.",
+    "49964001384": "Offline evidence passed",
+    "49965052905": "Verified all 15 subjects, signed evidence, encrypted ZIP and envelope. No private key or decryption.",
+    "49965052818": "Offline evidence passed"
   },
   "gcp": "Read-only historical baseline in parity/baseline.md. Current traffic not independently confirmed.",
   "acceptance": {
@@ -71,13 +75,13 @@
     "matrixSHA256": "52bfb457bbd0a4c2cee7c76ce719a9e835b3edf5ecaeff798ccbb24ece722c1b"
   },
   "approvals": {
-    "A": "Pending explicit digest decisions, original builder provenance, protected artifact transfer, strict security gate and publication approval.",
+    "A": "New owner verification and fresh digest-specific decisions required. No publishing. Raw gate and approved recipient handoff to publisher outstanding.",
     "B": "Blocked on verified published release, certificate, native state lock access, worker integration and live private plan with complete costs",
     "C": "Blocked on deployment, HTTPS, staging integrations, credentials and owner acceptance"
   },
-  "implementation": "bdfd5fcacd414b33ed973a66bb5ec1dbacd67aba",
+  "implementation": "ef3321c8fcd5736ca41d8edc4cdf0258bbf498bc",
   "security": {
-    "auth": "Technical backport verified for the candidate binary. Independent signed review and owner approval outstanding.",
+    "auth": "Backport evidence and ELF hashes match. Replacement approval pending.",
     "stockRest": "Unusable inventory plus six Haskell advisory matches. Never publish.",
     "replacementRest": {
       "source": "f38b7cc1542d7e826f3265e70ff79273e7775955",
@@ -249,12 +253,12 @@
         {
           "id": "HSEC-2026-0006",
           "component": "Cabal 3.14.2.0",
-          "status": "Technical proposal for review only, no scanner exemption. See security/proposal-49957828977.json."
+          "status": "New review and technical proposal for 49964001365. No exemption."
         },
         {
           "id": "HSEC-2023-0007",
           "component": "base 4.18.3.0",
-          "status": "Technical proposal for review only, no scanner exemption. See security/proposal-49957828977.json."
+          "status": "New review and technical proposal for 49964001365. No exemption."
         }
       ]
     },
@@ -271,20 +275,32 @@
     "releaseAuthorised": false,
     "authExecutableSHA256": "097296f00038c5c48e3e8b38f59cec3680c28fdf5f6dab359d8d96992938791e",
     "currentArchive": {
+      "run": 49964001365,
+      "evidence": 17076010721,
+      "encrypted": 17076065654,
+      "sha256": "sha256:74b9f54c239e1579b4e3c307935c912172a6db5908ebc71c55ccb9b540955a12",
+      "expires": "2026-12-22T03:07:14Z",
+      "builderAttestation": 82624724,
+      "proof": 17074819595,
+      "privateVerification": "Build-side executable hashes passed. Independent encrypted transport passed. Owner verification pending.",
+      "dispositions": "New proposal only. Raw scan still blocked.",
+      "publicationApproved": false
+    },
+    "previousArchive": {
       "run": 49957828977,
       "evidence": 17072519577,
       "encrypted": 17072928399,
       "sha256": "sha256:80cbcb2ccda11f45d74b16b540e5ca63695ea5a538ebbefbe96affca29ddd737",
       "expires": "2026-12-22T02:22:15Z",
       "privateVerification": "Owner receipt passed against 1ab2943c7d98897789f1ded933bebcde4c03d10d. See security/owner-49957828977.json.",
-      "dispositions": "Review signature 82619518 verified, no original build signature. Three technical decisions proposed in security/technical-49957828977.vex.json. Raw security gate failed.",
+      "dispositions": "Owner approved three digest-specific technical dispositions only, decision-49957828977.json. No carryover.",
       "publicationApproved": false
     }
   },
   "next": [
-    "Pending explicit digest decisions, original builder provenance, protected artifact transfer, strict security gate and publication approval.",
+    "New owner verification and fresh digest-specific decisions required. No publishing. Raw gate and approved recipient handoff to publisher outstanding.",
     "Resolve tester-only ingress, callback protection, internal API connectivity, realtime, continuous workers, monitoring and Super Admin before promotion.",
     "Approval A for exact publishable images only. Approval B requires actual locked live plan, operating cost review and increased budget. Approval C for staging DNS, integration credentials and live acceptance."
   ],
-  "buildRevision": "83bc7301e66e81f69c432e7eb3469c6651b46369"
+  "buildRevision": "410165eb49d3cfde202f6b346ebb5c291d44e9a5"
 }
