@@ -1,0 +1,39 @@
+name: AWS isolated staging routing
+on:
+  push:
+    branches: [feature/aws-staging-native]
+    paths: ['.github/workflows/aws-isolated-routing.yml','deploy/aws-components/readiness/edge/**','deploy/aws-components/dispatch/private-routes/**','deploy/aws-components/planning/continuous/alternatives.py','deploy/aws/tasks.tf']
+permissions:
+  contents: read
+jobs:
+  validate:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    env:
+      CHECKPOINT_DISABLE: "1"
+      AWS_EC2_METADATA_DISABLED: "true"
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Test staging root and costs
+        run: |
+          set -euo pipefail
+          (cd deploy/aws-components/planning/continuous && python3 -B -m unittest test_alternatives)
+          python3 -B deploy/aws-components/readiness/edge/wire.py "$RUNNER_TEMP/edge-review"
+          cd "$RUNNER_TEMP/edge-review/deploy/aws-components/planning"
+          python3 -B -m unittest test_edge_review test_review_plan
+      - name: Offline validation and mock routing plans
+        run: |
+          set -euo pipefail
+          curl -fsSL https://releases.hashicorp.com/terraform/1.12.2/terraform_1.12.2_linux_amd64.zip -o "$RUNNER_TEMP/tf.zip"
+          echo "1eaed12ca41fcfe094da3d76a7e9aa0639ad3409c43be0103ee9f5a1ff4b7437  $RUNNER_TEMP/tf.zip" | sha256sum -c -
+          unzip -q "$RUNNER_TEMP/tf.zip" terraform -d "$RUNNER_TEMP"
+          tf="$RUNNER_TEMP/terraform"
+          cd "$RUNNER_TEMP/edge-review/deploy"
+          for mod in aws-components/readiness/edge aws-components/dispatch/private-routes aws; do
+            if [ "$mod" != aws ]; then cp aws/.terraform.lock.hcl "$mod/"; fi
+            "$tf" -chdir="$mod" init -backend=false -input=false -lockfile=readonly -no-color
+            "$tf" -chdir="$mod" validate -no-color
+            if [ "$mod" != aws ]; then "$tf" -chdir="$mod" test -no-color; fi
+          done
