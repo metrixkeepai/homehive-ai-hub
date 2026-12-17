@@ -1,0 +1,28 @@
+{
+  "run": "49957828977",
+  "source": "83bc7301e66e81f69c432e7eb3469c6651b46369",
+  "inventorySHA256": "c2e7b46d0ba9af6511a0f8bcd950714846f460c937c3c04775122ba2a534500e",
+  "technicalVexSHA256": "7c6cc654e761747eb423cb011a272b7f2f050202f6ee5f53990ef5763d8bce67",
+  "decision": "Owner accepted these technical dispositions in chat. Recorded by automation. No signer or publication authority implied.",
+  "accepted": [
+    {
+      "manifest": "sha256:8c4a8144327db57fdc40189beab7119acab6efedf27fd7afcf46480b5251f82b",
+      "advisory": "CVE-2026-32286",
+      "status": "fixed"
+    },
+    {
+      "manifest": "sha256:315898aa2aca1ccbf922f6e3bee745efd0c6ae95643a4d3ae589fe04a8ca5bbc",
+      "advisory": "HSEC-2026-0006",
+      "status": "not_affected"
+    },
+    {
+      "manifest": "sha256:315898aa2aca1ccbf922f6e3bee745efd0c6ae95643a4d3ae589fe04a8ca5bbc",
+      "advisory": "HSEC-2023-0007",
+      "status": "not_affected"
+    }
+  ],
+  "replacementApprovalRequired": true,
+  "publish": false,
+  "apply": false,
+  "monthlyLimitUSD": 72.57
+}

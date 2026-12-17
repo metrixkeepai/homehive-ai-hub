@@ -79,9 +79,12 @@ jobs:
             docker image inspect --format "{{.Id}} {{.RepoTags}}" "mk-local/$target:check"
           done
       - name: Assemble all ten linux/amd64 candidates and scan before publication
+        id: scan
         run: bash deploy/aws/scan-candidates.sh
       - name: Verify and encrypt private review bytes without authorising release
         id: seal
+        env:
+          SCAN_RESULT: ${{ steps.scan.outcome }}
         if: ${{ !cancelled() && hashFiles('deploy/aws-components/release/recipient.pem') != '' }}
         run: bash deploy/aws-components/release/retain.sh 75a77bc42efe8839128b2602ecd56695bc07078d92952c8e96a56747162aa153
       - name: Retain only the encrypted OCI archive
@@ -114,3 +117,93 @@ jobs:
       - name: Verify GoTrue and PostgREST on isolated PostgreSQL 17
         working-directory: deploy/aws
         run: bash auth-ci.sh
+  builder-provenance:
+    needs: images
+    if: ${{ !cancelled() && github.repository_id == '1414320559' && github.ref == 'refs/heads/feature/aws-staging-native' && (needs.images.result == 'success' || needs.images.result == 'failure') }}
+    permissions:
+      actions: read
+      contents: read
+      attestations: write
+      id-token: write
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Bind immutable artifacts from this build only, without executing candidate code
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/artifacts" > artifacts.json
+          evidence=$(jq -er --arg n "candidate-evidence-$GITHUB_SHA" '[.artifacts[]|select(.name==$n)]|if length==1 then .[0].id else error("evidence") end' artifacts.json)
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$evidence/zip" > evidence.zip
+          python3 -IB - <<'PY'
+          import os,hashlib,json,zipfile,re
+          from pathlib import Path
+          sha=os.environ['GITHUB_SHA']
+          attempt=os.environ['GITHUB_RUN_ATTEMPT']
+          run=os.environ['GITHUB_RUN_ID']
+          def digest(data):return hashlib.sha256(data).hexdigest()
+          def unique(pairs):
+              assert len(pairs)==len(dict(pairs))
+              return dict(pairs)
+          def parse(data):return json.loads(data,object_pairs_hook=unique)
+          artifacts=parse(Path('artifacts.json').read_bytes())['artifacts']
+          def artifact(name):
+              a,=[i for i in artifacts if i['name']==name]
+              assert not a['expired'] and a['workflow_run']['head_sha']==sha and str(a['workflow_run']['id'])==run
+              return a['digest']
+          subjects={'evidence.zip':artifact('candidate-evidence-'+sha),'encrypted.zip':artifact('sealed-oci-'+sha+'-'+attempt)}
+          assert subjects['evidence.zip']=='sha256:'+digest(Path('evidence.zip').read_bytes())
+          z=zipfile.ZipFile('evidence.zip')
+          assert len(z.namelist())==len(set(z.namelist()))
+          def read(n):return z.read('_temp/mk-evidence/'+n)
+          data=read('build-record.json')
+          m=parse(data)
+          assert m['revision']==sha and m['run']==run and m['attempt']==attempt
+          assert m['approved'] is False and m['published'] is False and m['repository']==os.environ['GITHUB_REPOSITORY']
+          assert m['ownerPublicKeySHA256']=='75a77bc42efe8839128b2602ecd56695bc07078d92952c8e96a56747162aa153'
+          names='auth connector files gateway mail migrate rest storage tick web'.split()
+          assert sorted(m['images'])==names
+          index=parse(read('oci-index.json'))
+          assert index['revision']==sha and sorted(index['images'])==names
+          for n in names:
+              i=m['images'][n]
+              assert index['images'][n]=={k:i[k] for k in ['manifest','config','scan','sbom']}
+              assert i['scan']=='sha256:'+digest(read(n+'.json')) and i['sbom']=='sha256:'+digest(read(n+'.cdx.json'))
+              assert parse(read(n+'.json'))['Metadata']['ImageID']==i['config']
+              subjects['mk-aws-stg/'+n]=i['manifest']
+          subjects.update({'build-record.json':'sha256:'+digest(data),'matrixkeep.sealed':'sha256:'+m['sealed'],'review.tar':m['tar']})
+          assert all(re.fullmatch('sha256:[a-f0-9]{64}',v) for v in subjects.values())
+          Path('build-record.json').write_bytes(data)
+          Path('checksums.txt').write_text(''.join(v[7:]+'  '+k+'\n' for k,v in subjects.items()))
+          print('Build identity only. Scanner result:',m['scanStep'],'Publication prohibited.')
+          PY
+      - name: Sign build provenance, never publication or security clearance
+        id: provenance
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6
+        with:
+          subject-checksums: checksums.txt
+          push-to-registry: false
+          create-storage-record: false
+      - name: Verify signer, source and every subject
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BUNDLE: ${{ steps.provenance.outputs.bundle-path }}
+        run: |
+          set -euo pipefail
+          gh attestation verify build-record.json --bundle "$BUNDLE" --repo "$GITHUB_REPOSITORY" \
+            --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/aws-staging-validate.yml" \
+            --source-ref "$GITHUB_REF" --source-digest "$GITHUB_SHA" --deny-self-hosted-runners \
+            --predicate-type https://slsa.dev/provenance/v1 --format json > verified.json
+          jq -er '.[0].verificationResult.statement.subject[] | .digest.sha256+"  "+.name' verified.json | sort > actual
+          sort checksums.txt | cmp - actual
+          cp "$BUNDLE" builder.sigstore.json
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: builder-proof-${{ github.sha }}-${{ github.run_attempt }}
+          path: |
+            builder.sigstore.json
+            build-record.json
+            checksums.txt
+          if-no-files-found: error
+          retention-days: 5
