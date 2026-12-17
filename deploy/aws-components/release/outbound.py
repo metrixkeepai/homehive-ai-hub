@@ -1,5 +1,5 @@
 """One-use GitHub environment mailbox. Only public challenges and recipient ciphertext leave either endpoint."""
-import base64,getpass,hashlib,io,json,os,re,signal,subprocess,sys,tempfile,time,zipfile,urllib.request,urllib.error
+import warnings,base64,getpass,hashlib,io,json,os,re,signal,subprocess,sys,tempfile,time,zipfile,urllib.request,urllib.error
 from pathlib import Path
 sys.path.insert(0,str(Path(__file__).resolve().parent))
 from mac_channel import api,private,trusted_request,REPO
@@ -108,15 +108,28 @@ def owner(base,run):
         extract(Path.home()/'Downloads'/('sealed-oci-'+meta['revision']+'-1.zip'),sealed,meta)
         print('Validated request from MUHAMMEDYOOSUF:',sha,flush=True)
         check(sys.stdin.isatty())
+        warnings.simplefilter('error',getpass.GetPassWarning)
         token=getpass.getpass('Temporary single-repo Environments read token only (hidden): ')
         check(re.fullmatch('github_pat_[A-Za-z0-9_]+',token))
+        # Check access to this environment before the reviewer starts the job.
+        # Never send the operator's normal gh credentials to the runner.
+        class NoRedirect(urllib.request.HTTPRedirectHandler):
+            def redirect_request(self,*args): return None
+        request=urllib.request.Request('https://api.github.com/repos/'+REPO+'/'+ROOT+'/variables?per_page=1',
+            headers={'Authorization':'Bearer '+token})
+        with urllib.request.build_opener(NoRedirect()).open(request,timeout=10) as reply:
+            check(reply.status==200)
+        del request
         clean=True
         posted=False
+        secret_removed=False
         try:
             github(['secret','set',secret,'--repo',REPO,'--env',NAME],token.encode())
             del token
             print('Review validation only at https://github.com/'+REPO+'/actions/runs/'+run,flush=True)
             c,bundle=public_artifact(run,tmp)
+            remove("secrets",secret)
+            secret_removed=True
             valid(c,binding(record(),sha,run))
             verify()
             check(not APPROVED_PUBLISHERS)
@@ -142,6 +155,7 @@ def owner(base,run):
             APPROVED_PUBLISHERS.clear()
             for kind,name in [('variables',var),('secrets',secret)]:
                 if kind=='variables' and not posted: continue
+                if kind=='secrets' and secret_removed: continue
                 try: remove(kind,name)
                 except Exception:
                     clean=False
@@ -153,6 +167,7 @@ def owner(base,run):
 if __name__=='__main__':
     os.umask(0o077)
     signal.signal(signal.SIGTERM,lambda *_:sys.exit(1))
+    signal.signal(signal.SIGHUP,lambda *_:sys.exit(1))
     try: owner(*sys.argv[1:])
     except (Exception,KeyboardInterrupt):
         sys.exit('STOP. Check run and cleanup. Revoke the temporary token. Do not retry uncertain operations.')

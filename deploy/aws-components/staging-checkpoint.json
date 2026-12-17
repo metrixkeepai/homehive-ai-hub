@@ -89,7 +89,11 @@
     "50068674201": "Existing environment reviewer is initiating actor, self-review blocked. Runner variable REST API denied. No environment change.",
     "50068673898": "Offline evidence validation passed including direct continuity preparation.",
     "50069501577": "Hosted synthetic rehearsal and provenance verified. Protected validation skipped.",
-    "50069501446": "Evidence suites passed."
+    "50069501446": "Evidence suites passed.",
+    "50074462106": "Verified MUHAMMEDYOOSUF 96831922 write and required reviewer 340979120, self-review prevented.",
+    "50075038837": "Hosted rehearsal passed 17 tests and public challenge proof. Protected validation skipped by design.",
+    "50075038715": "Evidence regression passed",
+    "50075038746": "Offline routing plans passed (6 edge, 3 private)."
   },
   "gcp": "Read-only historical baseline in parity/baseline.md. Current traffic not independently confirmed.",
   "acceptance": {
@@ -103,7 +107,7 @@
     "B": "Blocked on verified published release, certificate, native state lock access, worker integration and live private plan with complete costs",
     "C": "Blocked on deployment, HTTPS, staging integrations, credentials and owner acceptance"
   },
-  "implementation": "4f43d02f8edf09bd016973bc1c1cc192389fe269",
+  "implementation": "689bbc43d67e9fc604085a873fd3d4d2bb2d4575",
   "security": {
     "auth": "Backport evidence and ELF hashes match. Replacement approval pending.",
     "stockRest": "Unusable inventory plus six Haskell advisory matches. Never publish.",
@@ -320,10 +324,11 @@
         "publishAuthorized": false
       },
       "handoff": {
-        "rehearsal": 82878169,
         "live": false,
-        "routeVerified": false,
-        "independentActorRequired": true,
+        "transport": "GitHub outbound only, protected secret for temporary Environments reader and OAEP ciphertext variable. No TCP relay.",
+        "rehearsal": 82891515,
+        "operator": 96831922,
+        "reviewer": 340979120,
         "authority": "validation only"
       }
     },
@@ -339,7 +344,7 @@
     }
   },
   "next": [
-    "Existing independent operator and approved authenticated forwarding path needed before owner-to-runner validation. Keep AWS closed.",
+    "Yoosuf initiates isolated verification request. Owner prepares one-day reader and protected review. No publishing until fresh explicit approval.",
     "Resolve tester-only ingress, callback protection, internal API connectivity, realtime, continuous workers, monitoring and Super Admin before promotion.",
     "Native locked infrastructure plan and B approval after publication. Increased budget only if required and explicitly authorised. C for staging DNS, integrations and manual acceptance."
   ],
