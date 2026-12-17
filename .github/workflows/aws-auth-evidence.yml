@@ -1,0 +1,82 @@
+name: AWS Auth backport evidence
+on:
+  push:
+    branches: [feature/aws-staging-native]
+    paths: [.github/workflows/aws-auth-evidence.yml]
+permissions:
+  contents: read
+jobs:
+  proof:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - working-directory: deploy/aws
+        run: |
+          set -euo pipefail
+          mkdir "$RUNNER_TEMP/proof"
+          export proof="$RUNNER_TEMP/proof"
+          curl -fsSL https://raw.githubusercontent.com/jackc/pgx/v5.9.2/pgproto3/data_row.go > "$proof/reference.go"
+          cd "$proof"
+          echo 'bbf4ee642054ff2c6c60e0a48a4f2cddd9e461137468b410fa6e5dff262eb151  reference.go' | sha256sum -c -
+          grep -F 'len(src[rp:]) < valueLen || valueLen < 0' reference.go
+          cd -
+          ref=supabase/gotrue@sha256:85c8323c05854ba911a8b2968c513e7e1b4cf7ebf75a30124ae923e7127cf01f
+          docker pull --platform linux/amd64 "$ref"
+          docker tag "$ref" mk-local/auth:check
+          # Instrument only the ephemeral CI copy. Keep the release build command byte-for-byte.
+          python3 - <<'PY'
+          from pathlib import Path
+          s=Path('auth-rebuild.sh').read_text()
+          line,=[l for l in s.splitlines() if l.startswith('go build ')]
+          hook=r"""
+          cp "$PGROW" "$proof/backport.go"
+          cp original-row.src "$proof/original.go"
+          cat > mkrowcheck/validation_test.go <<'GO'
+          package mkrowcheck
+          import ("testing"; "encoding/binary"; pg "github.com/jackc/pgproto3/v2")
+          func TestRejectInvalidLengths(t *testing.T) {
+            var row pg.DataRow
+            for _,n:= range []int32{-2147483648,-1024,-2,1,2147483647} {
+              data:=make([]byte,6)
+              binary.BigEndian.PutUint16(data,1)
+              binary.BigEndian.PutUint32(data[2:],uint32(n))
+              if row.Decode(data)==nil {t.Fatal("invalid length accepted")}
+            }
+            for i:=0;i<6;i++ {if row.Decode([]byte{0,1,0,0,0,0}[:i])==nil {t.Fatal("truncated row accepted")}}
+          }
+          GO
+          go test -v -mod=vendor ./mkrowcheck | tee "$proof/tests.txt"
+          """
+          after=r"""
+          sha256sum "$work/auth" | cut -d' ' -f1 > "$proof/expected"
+          go tool nm "$work/auth" | grep -F 'pgproto3/v2.(*DataRow).Decode' | tee "$proof/symbol.txt"
+          go tool objdump -s 'pgproto3/v2.*DataRow.*Decode$' "$work/auth" > "$proof/decoder.asm"
+          test -s "$proof/decoder.asm"
+          cp original-row.src "$PGROW"
+          """+line.replace('"$work/auth"','"$work/control"')+r"""
+          go tool objdump -s 'pgproto3/v2.*DataRow.*Decode$' "$work/control" > "$proof/control.asm"
+          test -s "$proof/control.asm"
+          if cmp -s "$proof/decoder.asm" "$proof/control.asm"; then exit 1; fi
+          cp "$proof/backport.go" "$PGROW"
+          """
+          Path('auth-proof.sh').write_text(s.replace(line,hook+line+after))
+          PY
+          bash auth-proof.sh "$proof"
+          user=$(docker image inspect --format '{{.Config.User}}' mk-local/auth:check)
+          printf 'FROM mk-local/auth:check\nUSER 0\nRUN apk upgrade --no-cache\nUSER %s\n' "${user:-0}" | docker build -t mk-local/auth:proof -
+          docker tag mk-local/auth:proof mk-local/auth:check
+          docker inspect --format '{{.Id}} {{.Architecture}} {{.Config.Cmd}} {{.Config.Entrypoint}}' mk-local/auth:check | tee "$proof/image.txt"
+          id=$(docker create mk-local/auth:check)
+          docker cp "$id:/usr/local/bin/auth" "$RUNNER_TEMP/extracted"
+          docker rm "$id"
+          echo "$(cat "$proof/expected")  $RUNNER_TEMP/extracted" | sha256sum -c -
+          sha256sum "$RUNNER_TEMP/extracted"
+          MK_AUTH_CANDIDATE=1 bash auth-ci.sh
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: auth-review-only
+          path: ${{ runner.temp }}/proof
+          retention-days: 7
