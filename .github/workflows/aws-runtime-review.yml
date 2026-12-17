@@ -1,0 +1,30 @@
+name: AWS runtime dependency review
+on:
+  push:
+    branches: [feature/aws-staging-native]
+    paths: [.github/workflows/aws-runtime-review.yml]
+permissions: {}
+jobs:
+  inventory:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Resolve upstream candidates without running floating tags
+        run: |
+          set -eu
+          for ref in node:24-alpine node:24-trixie-slim node:24.22.3-alpine node:24.22.3-trixie-slim supabase/gotrue:latest supabase/storage-api:latest anchore/syft:latest; do
+            echo "Inspect $ref"
+            docker buildx imagetools inspect "$ref" | sed -n '1,4p' || echo unavailable
+          done
+      - name: Inspect pinned PostgREST without executing binaries
+        run: |
+          set -eu
+          ref=postgrest/postgrest@sha256:c7cd7e265a85b05248abf53f4473fcec7e327c282d0bd0cf60f1551996d09fcf
+          c=$(docker create --network none "$ref")
+          docker inspect --format '{{json .Config.Labels}}' "$c"
+          docker cp "$c:/bin/postgrest" ./pgrst
+          sha256sum pgrst
+          file pgrst
+          readelf -d pgrst
+          strings pgrst | grep -E '^(postgresql-libpq|aeson|base|warp|hasql|bytestring|crypton|jose|wai)-[0-9]' | cut -c1-65 | sort -u | head -40 || true
+          docker buildx imagetools inspect "$ref" | head -40
