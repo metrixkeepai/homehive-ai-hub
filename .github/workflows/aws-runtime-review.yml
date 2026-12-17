@@ -28,6 +28,13 @@ jobs:
           # Upstream freeze contains only a stale index date and overrides cabal.project.
           test "$(cat cabal.project.freeze)" = 'index-state: hackage.haskell.org 2026-08-10T16:58:32Z'
           mv cabal.project.freeze upstream-index.txt
+          # Hackage jose-jwt 0.9.6 predates upstream's switch to crypton.
+          curl -fsSL https://codeload.github.com/tekul/jose-jwt/tar.gz/61ed97e84c1b65340ce14c86f1d66b614235c9b1 > jose.tar.gz
+          echo '469825725a22b4dfe1869531ed49a12b759f22ed499fe492a9fb3886d07d47fd  jose.tar.gz' | sha256sum -c -
+          mkdir jose
+          tar xf jose.tar.gz --strip-components=1 -C jose
+          grep -F 'crypton >= 0.32' jose/jose-jwt.cabal
+          echo 'packages: jose/jose-jwt.cabal' >> cabal.project
           echo 'constraints: crypton >=1.0.3, cryptonite <0, aeson >=2.2.5.1, http2 >=5.4.14, warp >=3.4.17, scientific >=0.3.9.0, unordered-containers >=0.2.21.1, time-manager >=0.5 && <0.6' >> cabal.project
           cabal build exe:postgrest --dry-run --disable-tests
           cp dist-newstyle/cache/plan.json solved.json
@@ -38,7 +45,7 @@ jobs:
             jq -r '."install-plan"[] | [."pkg-name",."pkg-version",.id] | @tsv' "$f" | sort > "$f.tsv"
           done
           diff -u solved.json.tsv dist-newstyle/cache/plan.json.tsv
-          sha256sum src.tar.gz cabal.project cabal.project.freeze > sources.sha256
+          sha256sum src.tar.gz jose.tar.gz cabal.project cabal.project.freeze > sources.sha256
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: rest-graph
@@ -47,6 +54,69 @@ jobs:
             cabal.project*
             sources.sha256
             upstream-index.txt
+          retention-days: 7
+      - name: Check all Cabal packages against OSV
+        run: |
+          python3 - dist-newstyle/cache/plan.json <<'PY'
+          """Inventory the entire Cabal plan, including boot and build dependencies."""
+          import hashlib, json, pathlib, sys, urllib.request
+          path = pathlib.Path(sys.argv[1])
+          plan = json.loads(path.read_bytes())
+          assert plan['arch'] == 'x86_64' and plan['os'] == 'linux'
+          assert plan['compiler-id'] == 'ghc-9.6.7'
+          units = plan['install-plan']
+          pairs = sorted({(u['pkg-name'],u['pkg-version']) for u in units})
+          required = {'postgrest':'14.18','http2':'5.4.14','warp':'3.4.17','crypton':'1.0.3',
+                      'aeson':'2.2.5.1','scientific':'0.3.9.0','unordered-containers':'0.2.21.1','time-manager':'0.5'}
+          def version(v):
+              return tuple(map(int, v.split('.')))
+          for name, minimum in required.items():
+              versions = [v for n,v in pairs if n==name]
+              if len(versions)!=1 or version(versions[0]) < version(minimum):
+                  sys.exit('Missing or conflicting dependency '+name)
+              print(name,versions[0])
+          if any(n=='cryptonite' or (n=='time-manager' and version(v)>=(0,6)) for n,v in pairs):
+              sys.exit('Unexpected crypto or time-manager selection')
+          def save(name,data):
+              pathlib.Path(name).write_text(json.dumps(data,indent=2))
+          def purl(n,v):return f'pkg:hackage/{n}@{v}'
+          components=[]
+          edges={u['id']:purl(u['pkg-name'],u['pkg-version']) for u in units}
+          deps={k:set() for k in edges.values()}
+          for u in units:
+              key=edges[u['id']]
+              for target in u.get('depends',[])+u.get('exe-depends',[]):
+                  if edges[target]!=key:deps[key].add(edges[target])
+          for n,v in pairs:
+              ref=purl(n,v)
+              components.append({'type':'application' if n=='postgrest' else 'library','name':n,'version':v,'purl':ref,'bom-ref':ref})
+          save('cabal.cdx.json',{'bomFormat':'CycloneDX','specVersion':'1.5','version':1,
+              'components':components,'dependencies':[{'ref':k,'dependsOn':sorted(d)} for k,d in sorted(deps.items())],
+              'metadata':{'properties':[{'name':'cabal:plan:sha256','value':hashlib.sha256(path.read_bytes()).hexdigest()}]}})
+          print('Cabal packages',len(pairs))
+          results=[]
+          for start in range(0,len(pairs),100):
+              queries=[dict(package=dict(ecosystem='Hackage',name=n),version=v) for n,v in pairs[start:start+100]]
+              req=urllib.request.Request('https://api.osv.dev/v1/querybatch',data=json.dumps(dict(queries=queries)).encode(),headers={'Content-Type':'application/json'})
+              with urllib.request.urlopen(req,timeout=30) as response: rows=json.load(response)['results']
+              if len(rows)!=len(queries):sys.exit('Incomplete OSV response')
+              results.extend(zip(queries,rows))
+          save('graph-osv.json',results)
+          blocked=False
+          for query,row in results:
+              if row.get('vulns') or row.get('next_page_token'):
+                  print(query,[i['id'] for i in row.get('vulns',[])])
+                  blocked=True
+          if blocked:sys.exit('Advisories or incomplete results require review')
+          print('No Hackage advisory matches in this snapshot')
+          PY
+      - if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: rest-hackage
+          path: |
+            cabal.cdx.json
+            graph-osv.json
           retention-days: 7
       - name: Compile from the verified frozen graph
         run: |
