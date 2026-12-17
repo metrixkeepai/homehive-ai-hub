@@ -16,6 +16,14 @@ REGISTRY = f'{ACCOUNT}.dkr.ecr.{REGION}.amazonaws.com'
 DIGEST = re.compile(r'sha256:[0-9a-f]{64}')
 
 
+def locked_graph():
+    # Cabal freeze omits versions of the three local source packages.
+    freeze = Path(__file__).resolve().parents[1] / 'rest' / 'cabal.project.freeze'
+    pairs = re.findall(r'\bany\.([\w-]+) ==([0-9.]+)', freeze.read_text())
+    require(len(set(pairs)) == len(pairs) == 258, 'Reconcile reviewed lock before a graph change')
+    return set(pairs) | {('postgrest','14.18'),('jose-jwt','0.9.6'),('Cabal','3.14.2.0')}
+
+
 def digest(raw):
     return 'sha256:' + hashlib.sha256(raw).hexdigest()
 
@@ -77,8 +85,8 @@ def candidate(root, revision):
         if component == 'rest':
             cabal = read('cabal.cdx.json')
             expected = {(c['name'],c['version']) for c in cabal['components']}
-            require({'base','http2','warp','postgrest','crypton','time-manager'} <= {n for n,v in expected},
-                    'Missing REST graph')
+            require(expected == locked_graph() and len(cabal['components'])==len(expected),
+                    'Missing, duplicate or unreviewed REST dependencies')
             results = read('graph-osv.json')
             observed = set()
             for query, result in results:

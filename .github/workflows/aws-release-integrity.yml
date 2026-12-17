@@ -1,0 +1,26 @@
+name: AWS evidence validation
+on:
+  push:
+    branches: [feature/aws-staging-native]
+    paths:
+      - '.github/workflows/aws-release-integrity.yml'
+      - 'deploy/aws-components/release/**'
+      - 'deploy/aws-components/planning/**'
+      - 'deploy/aws-components/acceptance/**'
+      - 'deploy/aws-components/rest/cabal.project.freeze'
+permissions:
+  contents: read
+jobs:
+  evidence:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 4
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Check private plan, release reconciliation and acceptance evidence
+        run: |
+          set -euo pipefail
+          for suite in release planning acceptance; do
+            (cd "deploy/aws-components/$suite" && python3 -B -m unittest discover -v)
+          done

@@ -32,8 +32,9 @@ class Manifest(unittest.TestCase):
             bom=dict(bomFormat='CycloneDX',components=[dict(name=n,version='1') for n in packages])
             write('sbom.cdx.json',bom)
             if name.endswith('/rest'):
-                write('cabal.cdx.json',bom)
-                write('graph-osv.json',[[dict(package=dict(ecosystem='Hackage',name=n),version='1'),{}] for n in packages])
+                pairs=sorted(locked_graph())
+                write('cabal.cdx.json',dict(bom,components=[dict(name=n,version=v) for n,v in pairs]))
+                write('graph-osv.json',[[dict(package=dict(ecosystem='Hackage',name=n),version=v),{}] for n,v in pairs])
             params=dict(source=REPO,ref=REF,revision=self.sha,evidence=hashes)
             write('provenance.json',dict(_type='https://in-toto.io/Statement/v1',
                   predicateType='https://slsa.dev/provenance/v1',
@@ -89,6 +90,16 @@ class Manifest(unittest.TestCase):
             p.write_bytes(canonical(dict(parse(raw),**change)))
             with self.assertRaises(ValueError):candidate(self.root,self.sha)
             p.write_bytes(raw)
+
+    def test_truncated_graph_and_matching_scan(self):
+        folder=self.root/'rest'
+        for filename,key in [('cabal.cdx.json','components'),('graph-osv.json',None)]:
+            path=folder/filename
+            obj=parse(path.read_bytes())
+            (obj[key] if key else obj).pop()
+            path.write_bytes(canonical(obj))
+        with self.assertRaisesRegex(ValueError,'REST dependencies'):
+            candidate(self.root,self.sha)
 
     def test_graph(self):
         (self.root/'rest'/'graph-osv.json').write_text('[]')
