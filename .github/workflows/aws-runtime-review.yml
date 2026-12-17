@@ -9,11 +9,15 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
-      - name: Check storage dependency locations and candidate integrity
+      - name: Check compatible REST patch graph without building or publishing
         run: |
-          set -euo pipefail
-          ref=supabase/storage-api@sha256:a312c1b1b0b241fe9bdddcd53f006056d9660db1c9e2e2bcca2180db0e0a77e8
-          docker run --rm --network none --entrypoint sh "$ref" -ec 'node -v; find /app /usr/local/lib -name package.json | grep -E "/(tar|ws|systeminformation|undici)/package.json"; npm ls tar ws systeminformation undici --all || true'
-          for spec in systeminformation@5.33.16 undici@6.29.1 ws@8.23.0; do
-            npm view "$spec" dist.integrity dependencies --json
-          done
+          set -eu
+          sha=6fafa601d13b15f9875e3a70e733ddd6f38f633e
+          curl -fsSL "https://codeload.github.com/PostgREST/postgrest/tar.gz/$sha" > src.tar.gz
+          sha256sum src.tar.gz
+          tar xf src.tar.gz --strip-components=1
+          ghc --version
+          cabal --version
+          cabal update
+          cabal build exe:postgrest --dry-run --disable-tests --constraint='aeson >=2.2.5.1' --constraint='http2 >=5.4.14' --constraint='warp >=3.4.17' --constraint='scientific >=0.3.9.0' --constraint='unordered-containers >=0.2.21.1' --constraint='cryptonite <0'
+          jq -r '."install-plan"[] | [."pkg-name",."pkg-version"] | @tsv' dist-newstyle/cache/plan.json
