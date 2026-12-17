@@ -1,0 +1,36 @@
+{
+  "sizes": {
+    "original": {
+      "web_cpu": 1024,
+      "web_mib": 2048,
+      "storage_cpu": 256,
+      "storage_mib": 1024
+    },
+    "half_cpu": {
+      "web_cpu": 512,
+      "web_mib": 2048,
+      "storage_cpu": 256,
+      "storage_mib": 1024
+    },
+    "half_both": {
+      "web_cpu": 512,
+      "web_mib": 1024,
+      "storage_cpu": 256,
+      "storage_mib": 1024
+    },
+    "floor": {
+      "web_cpu": 256,
+      "web_mib": 512,
+      "storage_cpu": 256,
+      "storage_mib": 512
+    }
+  },
+  "hours": 744,
+  "cpu_rate": "0.04656",
+  "gib_rate": "0.00511",
+  "workloads": {
+    "light": "117.13034",
+    "pilot": "123.87653",
+    "full": "158.65039"
+  }
+}

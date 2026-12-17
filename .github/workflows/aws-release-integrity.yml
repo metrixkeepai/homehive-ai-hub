@@ -26,3 +26,16 @@ jobs:
           for suite in release planning acceptance rest preflight readiness; do
             (cd "deploy/aws-components/$suite" && /usr/bin/python3 -B -m unittest discover -v)
           done
+      - name: Exercise isolated gateway transport and 24-hour cost and health contracts
+        run: |
+          set -euo pipefail
+          node --test deploy/aws-components/readiness/private-fetch.test.mjs
+          cd deploy/aws-components/planning/continuous
+          python3 -B check_sizing.py
+          python3 -B -m unittest test_health
+          curl -fsSL https://releases.hashicorp.com/terraform/1.12.2/terraform_1.12.2_linux_amd64.zip -o "$RUNNER_TEMP/tf.zip"
+          echo "1eaed12ca41fcfe094da3d76a7e9aa0639ad3409c43be0103ee9f5a1ff4b7437  $RUNNER_TEMP/tf.zip" | sha256sum -c -
+          unzip -q "$RUNNER_TEMP/tf.zip" terraform -d "$RUNNER_TEMP"
+          export CHECKPOINT_DISABLE=1 AWS_EC2_METADATA_DISABLED=true
+          "$RUNNER_TEMP/terraform" init -backend=false -input=false
+          "$RUNNER_TEMP/terraform" test -no-color
