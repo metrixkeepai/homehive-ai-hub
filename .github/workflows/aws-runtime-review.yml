@@ -7,9 +7,9 @@ permissions: {}
 jobs:
   inventory:
     runs-on: ubuntu-24.04
-    timeout-minutes: 5
+    timeout-minutes: 42
     steps:
-      - name: Check compatible REST patch graph without building or publishing
+      - name: Check compatible REST patch graph before compilation
         run: |
           set -eu
           sha=6fafa601d13b15f9875e3a70e733ddd6f38f633e
@@ -25,33 +25,20 @@ jobs:
           wait "$compiler"
           ghc --version
           printf 'packages: postgrest.cabal\ntests: False\nindex-state: 2026-12-16T23:29:40Z\n' > cabal.project
-          mkdir reviewed
-          for spec in yesodweb/wai:702f6a24ca0e4d5bc7e46d67cfaf95041d7d9083:warp:warp haskell/aeson:dfb14b8eac4d92d41a24827d4b892f221fca3394:aeson:. basvandijk/scientific:17870f8706ac8b99d3973bea56fcee1290d821ec:scientific:. haskell-unordered-containers/unordered-containers:68ef520fe683201642f69c27f23e56c41f0b6a9d:unordered-containers:. kazu-yamamoto/http2:c2dc72312806875cffdfb9321b302c0984d3b8bd:http2:. tekul/jose-jwt:61ed97e84c1b65340ce14c86f1d66b614235c9b1:jose-jwt:. yesodweb/wai:b07048cdc5cedacd38f29bd7315e0ac8b094b536:time-manager:time-manager kazu-yamamoto/http-semantics:9cfcc0413f74e9910a2057678df5075f93bac291:http-semantics:. haskell/network:e87b6ca62bbf33fa644257e2265e7fcd2d69fcc7:network:. snoyberg/http-client:a0b418c12ff3c9878f21bff92bb174c239a9cfe3:http-client:http-client kazu-yamamoto/iproute:df24a6549920e491ad7fdfc23d0c5fc4a8487871:iproute:.; do
-            IFS=: read -r repo rev name sub <<<"$spec"
-            mkdir "reviewed/$name"
-            curl -fsSL "https://codeload.github.com/$repo/tar.gz/$rev" > "$name.tar.gz"
-            sha256sum "$name.tar.gz"
-            tar xf "$name.tar.gz" --strip-components=1 -C "reviewed/$name"
-            file="reviewed/$name/$sub/$name.cabal"
-            test -f "$file"
-            grep -i '^version:' "$file"
-            echo "packages: $file" >> cabal.project
+          # Upstream freeze contains only a stale index date and overrides cabal.project.
+          test "$(cat cabal.project.freeze)" = 'index-state: hackage.haskell.org 2026-08-10T16:58:32Z'
+          mv cabal.project.freeze upstream-index.txt
+          echo 'constraints: crypton >=1.0.3, cryptonite <0, aeson >=2.2.5.1, http2 >=5.4.14, warp >=3.4.17, scientific >=0.3.9.0, unordered-containers >=0.2.21.1, time-manager >=0.5 && <0.6' >> cabal.project
+          cabal build exe:postgrest --dry-run --disable-tests
+          cp dist-newstyle/cache/plan.json solved.json
+          cabal freeze --disable-tests
+          cat cabal.project.freeze
+          cabal build exe:postgrest --dry-run --disable-tests
+          for f in solved.json dist-newstyle/cache/plan.json; do
+            jq -r '."install-plan"[] | [."pkg-name",."pkg-version",.id] | @tsv' "$f" | sort > "$f.tsv"
           done
-          sha256sum -c <<'LOCK'
-          bc3b8616ec8f3762524965e1f66f4f3ded5d288ff7ea807b30f2dfbaaf211093  warp.tar.gz
-          61ec4f0fd7da743b9b99d3ed7afc139663c4aab2d9ab6d8546c38845a0ebdb12  aeson.tar.gz
-          0c96b33cc0fcbb78cacb12c0a87f6e402ba0b69adb98abc2fdc19720ac45e305  scientific.tar.gz
-          85f6ecb7670d2040191e1fadf5e9bf8b7ba9892d4c54b8a882b06d38edcbae52  unordered-containers.tar.gz
-          47f355e95e170134457cf38bba44829c3dbaa3c3c2dbc3127b8d09bca004b19e  http2.tar.gz
-          469825725a22b4dfe1869531ed49a12b759f22ed499fe492a9fb3886d07d47fd  jose-jwt.tar.gz
-          LOCK
-          (cd reviewed/network && autoreconf -fi)
-          for n in wai auto-update; do echo "packages: reviewed/warp/$n/$n.cabal" >> cabal.project; done
-          cabal build exe:postgrest --constraint='crypton >=1.0.3' --dry-run --disable-tests --constraint='aeson >=2.2.5.1' --constraint='http2 >=5.4.14' --constraint='warp >=3.4.17' --constraint='scientific >=0.3.9.0' --constraint='unordered-containers >=0.2.21.1' --constraint='cryptonite <0'
-          jq -r '."install-plan"[] | [."pkg-name",."pkg-version"] | @tsv' dist-newstyle/cache/plan.json
-
-          cabal freeze --disable-tests --constraint='cryptonite <0' --constraint='crypton >=1.0.3'
-          sha256sum *.tar.gz > sources.sha256
+          diff -u solved.json.tsv dist-newstyle/cache/plan.json.tsv
+          sha256sum src.tar.gz cabal.project cabal.project.freeze > sources.sha256
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: rest-graph
@@ -59,4 +46,23 @@ jobs:
             dist-newstyle/cache/plan.json
             cabal.project*
             sources.sha256
+            upstream-index.txt
+          retention-days: 7
+      - name: Compile from the verified frozen graph
+        run: |
+          set -euo pipefail
+          cabal build exe:postgrest --disable-tests -j3
+          exe=$(cabal list-bin exe:postgrest)
+          "$exe" --version
+          cp "$exe" postgrest-linux-amd64
+          sha256sum postgrest-linux-amd64 | tee executable.sha256
+          ldd postgrest-linux-amd64 | tee linked.txt
+          ! grep -q 'not found' linked.txt
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: rest-candidate-review-only
+          path: |
+            postgrest-linux-amd64
+            executable.sha256
+            linked.txt
           retention-days: 7
