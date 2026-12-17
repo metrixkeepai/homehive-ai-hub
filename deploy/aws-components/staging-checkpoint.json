@@ -32,7 +32,9 @@
         "full": 158.65,
         "reducedWebCpuTrialPilot": 106.56,
         "smallestUntestedShapeLight": 83.55,
-        "increaseApproved": false
+        "increaseApproved": false,
+        "pilotWithPrivateAlbBeforeVariableCharges": 143.57,
+        "pilotFloorWithPrivateAlbBeforeVariableCharges": 109.98
       }
     }
   },
@@ -55,7 +57,11 @@
     "49955380889": "Evidence validation passed",
     "49957626514": "18 worker and 8 Terraform checks passed",
     "49958532469": "63 Python, 2 isolated Node and 5 Terraform sizing tests passed",
-    "49957828977": "Auth and validation passed. Ten image inventories, OCI layouts verified on runner. Encrypted artifact retained. Security gate failed, 1 Trivy High plus 2 Haskell findings."
+    "49957828977": "Auth and validation passed. Ten image inventories, OCI layouts verified on runner. Encrypted artifact retained. Security gate failed, 1 Trivy High plus 2 Haskell findings.",
+    "49961571071": "Retained receipt and accepted source comparison passed",
+    "49962209416": "Offline generated root validated, six edge and three internal routing plans passed",
+    "49962209311": "Evidence validation passed",
+    "49962589947": "Signed and verified custom review 82619518 only. No original builder signature."
   },
   "gcp": "Read-only historical baseline in parity/baseline.md. Current traffic not independently confirmed.",
   "acceptance": {
@@ -65,11 +71,11 @@
     "matrixSHA256": "52bfb457bbd0a4c2cee7c76ce719a9e835b3edf5ecaeff798ccbb24ece722c1b"
   },
   "approvals": {
-    "A": "Pending owner archive verification, final review, attestation, release compatibility and explicit publishing approval.",
+    "A": "Pending explicit digest decisions, original builder provenance, protected artifact transfer, strict security gate and publication approval.",
     "B": "Blocked on verified published release, certificate, native state lock access, worker integration and live private plan with complete costs",
     "C": "Blocked on deployment, HTTPS, staging integrations, credentials and owner acceptance"
   },
-  "implementation": "84a59bb90558ffc2b0fb144323ac6d8e22946b1f",
+  "implementation": "bdfd5fcacd414b33ed973a66bb5ec1dbacd67aba",
   "security": {
     "auth": "Technical backport verified for the candidate binary. Independent signed review and owner approval outstanding.",
     "stockRest": "Unusable inventory plus six Haskell advisory matches. Never publish.",
@@ -270,16 +276,15 @@
       "encrypted": 17072928399,
       "sha256": "sha256:80cbcb2ccda11f45d74b16b540e5ca63695ea5a538ebbefbe96affca29ddd737",
       "expires": "2026-12-22T02:22:15Z",
-      "privateVerification": "pending",
-      "dispositions": "unsigned review only",
+      "privateVerification": "Owner receipt passed against 1ab2943c7d98897789f1ded933bebcde4c03d10d. See security/owner-49957828977.json.",
+      "dispositions": "Review signature 82619518 verified, no original build signature. Three technical decisions proposed in security/technical-49957828977.vex.json. Raw security gate failed.",
       "publicationApproved": false
     }
   },
   "next": [
-    "Owner verify sealed bytes locally. Keep the private key private. Require final security decision and signed provenance.",
+    "Pending explicit digest decisions, original builder provenance, protected artifact transfer, strict security gate and publication approval.",
     "Resolve tester-only ingress, callback protection, internal API connectivity, realtime, continuous workers, monitoring and Super Admin before promotion.",
     "Approval A for exact publishable images only. Approval B requires actual locked live plan, operating cost review and increased budget. Approval C for staging DNS, integration credentials and live acceptance."
   ],
-  "buildRevision": "83bc7301e66e81f69c432e7eb3469c6651b46369",
-  "asOf": "2026-12-17T02:23Z"
+  "buildRevision": "83bc7301e66e81f69c432e7eb3469c6651b46369"
 }
