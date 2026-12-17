@@ -16,3 +16,9 @@ python3 -B ../aws-components/planning/review_plan.py "$PRIVATE_PLAN" "$RECONCILE
 ## Recovery
 
 Keep pilot starts and schedules off. Preserve the prior healthy task revisions and release digests. Drain workers before switching. Record the database ledger, encrypted recovery snapshot and versioned object references before migration. Confirm a private restore with login, tenant isolation, object checksums and application reads before advancing. Never automate a destructive rollback. For ambiguous writes inspect actual stack, event, task and state history first. Require a separately reviewed plan for any infrastructure reversal. A restore drill has not been performed.
+
+## Metering
+
+Use worker_meter.py with a private, reconciled JSON export for a completed UTC month. The test fixture defines the keys. Include every retry and failed task. Use ECS image pull to stop duration, including fractional seconds, and report enqueue due time to actual start separately. Include SQS, DLQ, dispatch, network and all remaining AWS costs in otherAWS. Exclude only the five worker families and their task IPv4 charges covered by meteredWorkerAWS. Use gross USD amounts before credits and count AI once. Do not modify billing exports.
+
+For the current 256 CPU unit and 1024 MiB public IPv4 worker definitions the approved model assumes USD 0.02175 per task hour. Recheck rates independently before a decision. The tool takes the higher of modelled and metered charges, checks the AWS, AI and combined boundaries and reports p95 and maximum latency. Failed coverage checks, absent telemetry and unverified billing attribution prevent sign-off. This review cannot establish timely delivery, prove completeness, forecast peak-month spend or enable workloads.
