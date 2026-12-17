@@ -1,0 +1,81 @@
+{
+  "@context": "https://openvex.dev/ns/v0.2.0",
+  "@id": "https://github.com/metrixkeepai/homehive-ai-hub/actions/runs/49954539095#pending-security-review",
+  "author": "MatrixKeep staging automated evidence review (unsigned draft)",
+  "timestamp": "2026-12-17T02:02:00Z",
+  "version": 3,
+  "statements": [
+    {
+      "vulnerability": {
+        "@id": "https://pkg.go.dev/vuln/GO-2026-4518",
+        "name": "CVE-2026-32286",
+        "aliases": [
+          "GHSA-jqcq-xjh3-6g23"
+        ]
+      },
+      "products": [
+        {
+          "@id": "urn:sha256:097296f00038c5c48e3e8b38f59cec3680c28fdf5f6dab359d8d96992938791e",
+          "hashes": {
+            "sha-256": "097296f00038c5c48e3e8b38f59cec3680c28fdf5f6dab359d8d96992938791e"
+          },
+          "subcomponents": [
+            {
+              "@id": "pkg:golang/github.com/jackc/pgproto3/v2@v2.3.3"
+            }
+          ]
+        },
+        {
+          "@id": "urn:sha256:d732d74bed2c323435bdc13abd36d1eeaabdda5a1d6f476b968b153d02033196",
+          "hashes": {
+            "sha-256": "d732d74bed2c323435bdc13abd36d1eeaabdda5a1d6f476b968b153d02033196"
+          }
+        }
+      ],
+      "status": "under_investigation",
+      "status_notes": "Under investigation. No exception or suppression. Two independent Linux AMD64 jobs 153961354612 and 153961353819 reproduced the executable in separate caches and after image extraction. The original build pin failed in both jobs. The fixed path binary contains the guard at line 55 before the slice. Decoder SHA-256 4f084f8b7f1d7975c38da13dc37895c1de08f114e8745664c8dd5f8ae8e88b4e. Patched source c9deb828e74f5bc7396df0861ee493026aa994dbc58796fd927342ffa6b4a853. Valid, malformed and truncated input tests passed. The v2 module version remains flagged High. Evidence https://github.com/metrixkeepai/homehive-ai-hub/actions/runs/49950632021/artifacts/17069756475 ZIP SHA256 aa6d53c1e15994fe95bb36ea91093b0a889d0cb68298891991fc5f6559cafc86. Final auth binary confirmed in the candidate with config sha256:28c1ba58b84ba1266a9cb77245a12bc4102f3714cd4db24199f1568a03751072. SMTP recovery, password change, JWT, refresh and cross-user checks passed on isolated PostgreSQL 17. v2.3.3 has no published fixed release identified. Requires independent security review. No suppression or transfer to any other image."
+    },
+    {
+      "vulnerability": {
+        "@id": "https://osv.dev/vulnerability/HSEC-2026-0006",
+        "name": "HSEC-2026-0006"
+      },
+      "products": [
+        {
+          "@id": "urn:sha256:082600bd8aa7a690d3c2337f0e7ea9edb55dd34c0421878cf0396d28a1596d0c",
+          "hashes": {
+            "sha-256": "082600bd8aa7a690d3c2337f0e7ea9edb55dd34c0421878cf0396d28a1596d0c"
+          },
+          "subcomponents": [
+            {
+              "@id": "pkg:hackage/Cabal@3.14.2.0"
+            }
+          ]
+        }
+      ],
+      "status": "under_investigation",
+      "status_notes": "Backport verified against the reviewed configure source, build path only in evidence. Require independent assessment of the toolchain and patch. No exception. Executable SHA256 48ad171a84e1b63cd5e85534128e5bd26604be355808ff932f4d106c8f01fcf4. https://github.com/metrixkeepai/homehive-ai-hub/actions/runs/49954539095"
+    },
+    {
+      "vulnerability": {
+        "@id": "https://osv.dev/vulnerability/HSEC-2023-0007",
+        "name": "HSEC-2023-0007"
+      },
+      "products": [
+        {
+          "@id": "urn:sha256:082600bd8aa7a690d3c2337f0e7ea9edb55dd34c0421878cf0396d28a1596d0c",
+          "hashes": {
+            "sha-256": "082600bd8aa7a690d3c2337f0e7ea9edb55dd34c0421878cf0396d28a1596d0c"
+          },
+          "subcomponents": [
+            {
+              "@id": "pkg:hackage/base@4.18.3.0"
+            }
+          ]
+        }
+      ],
+      "status": "under_investigation",
+      "status_notes": "Bounded readers observed. Decimal acceptance, malformed input handling and liveness passed under resource limits. Compiler inlining and other paths require independent review. No exception. Executable SHA256 48ad171a84e1b63cd5e85534128e5bd26604be355808ff932f4d106c8f01fcf4. https://github.com/metrixkeepai/homehive-ai-hub/actions/runs/49954539095"
+    }
+  ]
+}

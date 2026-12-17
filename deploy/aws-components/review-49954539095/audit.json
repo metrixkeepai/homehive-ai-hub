@@ -1,0 +1,150 @@
+{
+  "images": {
+    "auth": {
+      "config": "sha256:28c1ba58b84ba1266a9cb77245a12bc4102f3714cd4db24199f1568a03751072",
+      "manifest": "sha256:d732d74bed2c323435bdc13abd36d1eeaabdda5a1d6f476b968b153d02033196",
+      "sbom": "sha256:ebd56176faef21002f0f5654168d043d2b4a0c265b7bdea7dbb564c27ec486a0",
+      "scan": "sha256:e14678c2e2f6ca968f2825a29a7585addbd9c2dc5d2ccf38cd02b02376754a63",
+      "components": 176,
+      "packages": 174,
+      "severity": {
+        "MEDIUM": 1,
+        "HIGH": 1,
+        "LOW": 1
+      },
+      "blocking": [
+        [
+          "CVE-2026-32286",
+          "github.com/jackc/pgproto3/v2",
+          "v2.3.3",
+          null
+        ]
+      ]
+    },
+    "connector": {
+      "config": "sha256:2d7e16dbd3a94d85bba3db5451635a92acc51553f4f2e63555fc58bb8f597064",
+      "manifest": "sha256:0e11832989cff1b725616b4a5a33477debf2d6a8f45ae77648364997071f2343",
+      "sbom": "sha256:9bf7f9f6df34d9b00705f42aba83ac5d73190750c70fbc3e56c66519717699a8",
+      "scan": "sha256:ea453bed21af7a2bbcb659845fc01efa2cb95516386903b1aa4067d77f5026c9",
+      "components": 79,
+      "packages": 78,
+      "severity": {},
+      "blocking": []
+    },
+    "files": {
+      "config": "sha256:127769c765fefc74e2e45a0727ec6bf673df5c3e3ef13412d363784679ed3b82",
+      "manifest": "sha256:5f9dde0e0cc40f970cb3c64d6d30132f44b1be29144691824ccbe0844f7c9687",
+      "sbom": "sha256:183ae1cae4b0aa93e051a8c804ceb1de082cf9ab0c1d38590e940fce3f69a3d9",
+      "scan": "sha256:aec272171dbe06e6f5df5b9b1c56ab9a30645b3feffafce192a7841c4bf9c66e",
+      "components": 32,
+      "packages": 31,
+      "severity": {},
+      "blocking": []
+    },
+    "gateway": {
+      "config": "sha256:899a2976da82929b8182c959af6865172627633ac29a24b84ecb0968be5dd4b2",
+      "manifest": "sha256:9f1f8ed5aedcdd99c12e0840eff115cb671e3ee7045a6b93fd0f49021bc2fad9",
+      "sbom": "sha256:3926b75c8e5bb8bddc47e329f7aaacee9612124b05719683069e70812a14bfa9",
+      "scan": "sha256:19aa84e69d1884e385e99581cf4ef94a783b78dbbe53a1848027ffdc61b9a84e",
+      "components": 32,
+      "packages": 31,
+      "severity": {},
+      "blocking": []
+    },
+    "mail": {
+      "config": "sha256:2e9c7785a0465d6e0d0888bbe6d9fd427042c9bfaed39a3c2a7ece429f9bad1f",
+      "manifest": "sha256:0c6e700230c38ee97067d375a41f56d65323776e339d5447d97c0117c85200a4",
+      "sbom": "sha256:399938e3b9a130741583873f6eb8418dfd2ef9558eb4f8ba112c95f83fb09d55",
+      "scan": "sha256:98848843ac596be4265469fd713d92019674df85d323fdfab4d3b0154b73fa09",
+      "components": 38,
+      "packages": 37,
+      "severity": {},
+      "blocking": []
+    },
+    "migrate": {
+      "config": "sha256:da0051012f12be2fb66906601eecc3eca07624c4de67ae9650a14de93f99d2f2",
+      "manifest": "sha256:d4f66ef4101ec7c6fb3891aab0c6e8e2dbd2ea04c978d420bbd18ae73f098818",
+      "sbom": "sha256:9f693f73b3477430029bcc492b315017f12bf70c1b984d2053ff8a166eda4976",
+      "scan": "sha256:7354dd818b39c059603a38442d20224e797c29ad0626920c590031f1ce81095e",
+      "components": 24,
+      "packages": 23,
+      "severity": {},
+      "blocking": []
+    },
+    "rest": {
+      "config": "sha256:1da9b97798b527e2e9cd841e1eff2bd549945db957eec2f52422d9393a035fd8",
+      "manifest": "sha256:082600bd8aa7a690d3c2337f0e7ea9edb55dd34c0421878cf0396d28a1596d0c",
+      "sbom": "sha256:5df322088970c70a895c1c5efbebad90f1ba947f63d20b6da2f5c660b73e3d93",
+      "scan": "sha256:0cc882de7c95cc3a3fe7bd1a40aa8f32d8fd8569f456917e75b8845d7994bb7a",
+      "components": 22,
+      "packages": 21,
+      "severity": {
+        "MEDIUM": 17
+      },
+      "blocking": []
+    },
+    "storage": {
+      "config": "sha256:747e52f5c2fdc88a97d5450d1153e1d03da6d426b3ad98dd74c0a1bb7ddd04f8",
+      "manifest": "sha256:a3f64e30fcf2b7cc2d4038b3c0f22ed357a24d9dc5ad086c63df289681f0c46c",
+      "sbom": "sha256:567a0b738816676a9af79835079fea942d8bb0154d1f5e5db5836e38c15a44b3",
+      "scan": "sha256:a80fca6d44a1ec43c3a2c48c9864d05c25f3deee5a525ded4f7c597bd513e021",
+      "components": 622,
+      "packages": 621,
+      "severity": {
+        "MEDIUM": 13,
+        "LOW": 2
+      },
+      "blocking": []
+    },
+    "tick": {
+      "config": "sha256:ebe5ee7fb2ad8c9ba6bafab7db1a8942558a2676bcee5178695988d4e4287b2f",
+      "manifest": "sha256:b81c8e276212916ad5c815e48a1a236b3db95980d833bc906360c5e1e87439e8",
+      "sbom": "sha256:68151bfd4a8da5f2f1f3154301809819166e523ce10972c5bfc721d09a2c7504",
+      "scan": "sha256:14bc76b41b4d42fc5a45a6e8f2ea68d29486bd1daadc8af9db242e525a07dd60",
+      "components": 24,
+      "packages": 23,
+      "severity": {},
+      "blocking": []
+    },
+    "web": {
+      "config": "sha256:060f0caa9138ddc5b0c5c4e50da667d7762bfccc858872d033c5d03997e4968b",
+      "manifest": "sha256:bcdc69ed485070392dcca8c5384a34835695c8292a31e4b37b32239638d3e54f",
+      "sbom": "sha256:bda1e2dd569de167454afaaf8e72e8bd7884a7ca5676b78413934ed3a03f484b",
+      "scan": "sha256:1df8ece60b581e14fbdb8b824a708a387b3b1e9cc466c19eddc9629ea3878ba9",
+      "components": 80,
+      "packages": 79,
+      "severity": {},
+      "blocking": []
+    }
+  },
+  "published": false,
+  "reviewOnly": true,
+  "revision": "1f235dc00173182ac87baf76a61205d81384a423",
+  "zip": "sha256:20f560bd47ccbba09ab1d9dbf54815c966868b8ce41dd58d19e83a4a2e66f1e6",
+  "securityApproved": false,
+  "sourceSupplement": {
+    "auth": {
+      "binarySHA256": "097296f00038c5c48e3e8b38f59cec3680c28fdf5f6dab359d8d96992938791e",
+      "sourceCommit": "0725a1d90cd9fbbb2a26f3baf18afd400a436f66",
+      "patchedDataRowSHA256": "c9deb828e74f5bc7396df0861ee493026aa994dbc58796fd927342ffa6b4a853",
+      "unversioned": [
+        "usr/local/bin/auth",
+        "./internal/forks/godotenv",
+        "github.com/supabase/auth"
+      ],
+      "localReplace": "./internal/forks/godotenv",
+      "decision": "Development build with local fork. No upstream version inferred."
+    }
+  },
+  "hackage": {
+    "graph-osv": [
+      "HSEC-2026-0006",
+      "HSEC-2023-0007"
+    ],
+    "current-osv": [
+      "HSEC-2026-0006",
+      "HSEC-2023-0007"
+    ],
+    "count": 261
+  }
+}
