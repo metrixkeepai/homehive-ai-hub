@@ -30,11 +30,19 @@ jobs:
           user=$(docker image inspect --format '{{.Config.User}}' mk-local/auth:check)
           printf 'FROM mk-local/auth:check\nUSER 0\nRUN apk upgrade --no-cache\nUSER %s\n' "${user:-0}" | docker build -t mk-local/auth:proof -
           docker tag mk-local/auth:proof mk-local/auth:check
-          bash auth-executable.sh "$proof"
+          # Preserve failed identity evidence and still collect offline security data.
+          identity_status=0
+          bash auth-executable.sh "$proof" || identity_status=$?
+          grep -F 'github.com/jackc/pgproto3/v2' "$proof/auth-modules.txt"
+          grep -E 'build[[:space:]]+(GO|CGO|[-])' "$proof/auth-modules.txt" | head -30
+          sha256sum "$proof"/{decoder,control}.asm
+          grep -E 'data_row.go:[0-9]+' "$proof/decoder.asm" | grep -E 'CMP|TEST|J[A-Z]+|panicSlice' | head -65
+          docker run --rm --network none --entrypoint sha256sum mk-local/auth:check /usr/local/bin/auth
+          test -s "$proof/auth-binary.sha256"
           MK_AUTH_CANDIDATE=1 bash auth-ci.sh
           scratch=$(mktemp -d)
           evidence=$proof
-          failed=0
+          failed=$identity_status
           scanner=$(echo aquasec/trivy@sha256:bcc376de8d77cfe086a917230e818dc9f8528e3c852f7b1aff648949b6258d1c)
           docker pull "$scanner"
           mkdir "$scratch/cache"
