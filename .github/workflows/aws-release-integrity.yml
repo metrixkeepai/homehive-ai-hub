@@ -9,6 +9,7 @@ on:
       - 'deploy/aws-components/acceptance/**'
       - 'deploy/aws-components/rest/**'
       - 'deploy/aws-components/preflight/**'
+      - 'deploy/aws-components/readiness/**'
 permissions:
   contents: read
 jobs:
@@ -22,6 +23,6 @@ jobs:
       - name: Check private plan, release reconciliation and acceptance evidence
         run: |
           set -euo pipefail
-          for suite in release planning acceptance rest preflight; do
-            (cd "deploy/aws-components/$suite" && python3 -B -m unittest discover -v)
+          for suite in release planning acceptance rest preflight readiness; do
+            (cd "deploy/aws-components/$suite" && /usr/bin/python3 -B -m unittest discover -v)
           done

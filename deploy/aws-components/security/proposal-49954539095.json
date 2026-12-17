@@ -1,0 +1,72 @@
+{
+  "@context": "https://openvex.dev/ns/v0.2.0",
+  "@id": "https://github.com/metrixkeepai/homehive-ai-hub/actions/runs/49954539095#pending-security-review-technical-proposal",
+  "author": "MatrixKeep independent technical review (unsigned proposal, owner approval pending)",
+  "timestamp": "2026-12-17T02:13:00Z",
+  "version": 4,
+  "statements": [
+    {
+      "vulnerability": {
+        "@id": "https://pkg.go.dev/vuln/GO-2026-4518",
+        "name": "CVE-2026-32286",
+        "aliases": [
+          "GHSA-jqcq-xjh3-6g23"
+        ]
+      },
+      "products": [
+        {
+          "@id": "urn:sha256:d732d74bed2c323435bdc13abd36d1eeaabdda5a1d6f476b968b153d02033196",
+          "hashes": {
+            "sha-256": "d732d74bed2c323435bdc13abd36d1eeaabdda5a1d6f476b968b153d02033196"
+          }
+        }
+      ],
+      "status": "fixed",
+      "status_notes": "Local DataRow.Decode guard verified in reproducible binary 097296f00038c5c48e3e8b38f59cec3680c28fdf5f6dab359d8d96992938791e. Upstream v2.3.3 remains affected. No general exemption."
+    },
+    {
+      "vulnerability": {
+        "@id": "https://osv.dev/vulnerability/HSEC-2026-0006",
+        "name": "HSEC-2026-0006"
+      },
+      "products": [
+        {
+          "@id": "urn:sha256:082600bd8aa7a690d3c2337f0e7ea9edb55dd34c0421878cf0396d28a1596d0c",
+          "hashes": {
+            "sha-256": "082600bd8aa7a690d3c2337f0e7ea9edb55dd34c0421878cf0396d28a1596d0c"
+          },
+          "subcomponents": [
+            {
+              "@id": "pkg:hackage/Cabal@3.14.2.0"
+            }
+          ]
+        }
+      ],
+      "status": "not_affected",
+      "justification": "component_not_present",
+      "impact_statement": "The 231-unit executable dependency closure excludes Cabal. Setup uses a patched local library. No runtime configure operation."
+    },
+    {
+      "vulnerability": {
+        "@id": "https://osv.dev/vulnerability/HSEC-2023-0007",
+        "name": "HSEC-2023-0007"
+      },
+      "products": [
+        {
+          "@id": "urn:sha256:082600bd8aa7a690d3c2337f0e7ea9edb55dd34c0421878cf0396d28a1596d0c",
+          "hashes": {
+            "sha-256": "082600bd8aa7a690d3c2337f0e7ea9edb55dd34c0421878cf0396d28a1596d0c"
+          },
+          "subcomponents": [
+            {
+              "@id": "pkg:hackage/base@4.18.3.0"
+            }
+          ]
+        }
+      ],
+      "status": "not_affected",
+      "justification": "vulnerable_code_not_in_execute_path",
+      "impact_statement": "The linked Float and Double readers call bounded conversion. The unbounded helper has only four identified incoming branches, all from bounded conversion. No unguarded reader entry found. See the exact executable evidence and limits in REVIEW.md."
+    }
+  ]
+}
