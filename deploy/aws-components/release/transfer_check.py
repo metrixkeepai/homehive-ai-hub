@@ -97,10 +97,14 @@ def response(r,conn,bundle):
 def runner(folder):
     check(os.environ['GITHUB_RUN_ATTEMPT']=='1' and os.environ['GITHUB_REF']==REF)
     check(os.environ['GITHUB_REPOSITORY_ID']=='1414320559' and os.environ['RUNNER_ENVIRONMENT']=='github-hosted')
-    check(os.environ['GITHUB_ACTOR_ID']!='340979120')
+    check(os.environ['GITHUB_ACTOR_ID']=='96831922')
     check(os.environ['GITHUB_WORKFLOW_REF']==FLOW+'@'+REF)
     sha,run=os.environ['GITHUB_SHA'],os.environ['GITHUB_RUN_ID']
     cfg=parse((Path(__file__).parent/'validation-request.json').read_bytes())
+    from outbound import REQUEST,read_response
+    check(cfg==REQUEST)
+    token=os.environ.pop('MK_READER')
+    check(token.startswith('github_pat_'))
     m=parse(record())
     provenance(folder/'proof.zip')
     sealed=folder/'matrixkeep.sealed'
@@ -112,14 +116,15 @@ def runner(folder):
     while not (folder/'proof.ready').exists():
         check(time.time()<r.challenge['expires']-60)
         time.sleep(1)
-    with connect(os.environ['MK_RELAY_IP'],int(os.environ['MK_RELAY_PORT']),cfg['certificate']) as c:
-        key=response(r,c,(folder/'proof.ready').read_bytes())
+    key=r.consume(read_response(run,r.challenge,token))
+    del token
     try:
         result=validate(sealed,key,m)
     finally:
         del key
     verify()
-    (folder/'validated.json').write_bytes(raw(result))
+    (folder/'done.tmp').write_bytes(raw(result))
+    (folder/'done.tmp').rename(folder/'validated.json')
 
 if __name__=='__main__':
     os.umask(0o077)

@@ -26,7 +26,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          python3 -B -m unittest test_transfer_check test_one_use
+          python3 -B -m unittest test_transfer_check test_one_use test_outbound
           gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/17074819595/zip" > proof.zip
           python3 -B - <<'PY'
           from transfer_check import *
@@ -50,7 +50,7 @@ jobs:
           gh attestation verify recipient.json --repo "$GITHUB_REPOSITORY" --bundle "$BUNDLE" --source-ref "$GITHUB_REF" --source-digest "$GITHUB_SHA" --signer-digest "$GITHUB_SHA" --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/aws-one-use-publisher.yml" --deny-self-hosted-runners --predicate-type https://slsa.dev/provenance/v1 --format json > demo.json
           jq -e --arg hash "$(sha256sum recipient.json | cut -d' ' -f1)" --arg invocation "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/attempts/1" 'length==1 and (.[0].verificationResult.statement | .subject==[{"name":"recipient.json","digest":{"sha256":$hash}}] and .predicate.runDetails.metadata.invocationId==$invocation)' demo.json
   validate:
-    if: github.repository_id == '1414320559' && github.actor_id != '340979120' && github.run_attempt == 1 && github.ref == 'refs/heads/feature/aws-staging-native' && github.event.head_commit.message == 'Request 49964001365 validation only'
+    if: github.repository_id == '1414320559' && github.actor_id == '96831922' && github.run_attempt == 1 && github.ref == 'refs/heads/feature/aws-staging-native' && github.event.head_commit.message == 'Request 49964001365 validation only'
     environment: matrixkeep-aws-staging
     runs-on: ubuntu-24.04
     timeout-minutes: 18
@@ -68,13 +68,14 @@ jobs:
         working-directory: deploy/aws-components/release
         env:
           GH_TOKEN: ${{ github.token }}
-          MK_RELAY_IP: ${{ vars.MK_RELAY_IP }}
-          MK_RELAY_PORT: ${{ vars.MK_RELAY_PORT }}
+          MK_READER: ${{ secrets[format('MK_READ_{0}', github.run_id)] }}
         run: |
           set -euo pipefail
           umask 077
           ulimit -c 0
-          test -n "$MK_RELAY_IP" && test -n "$MK_RELAY_PORT"
+          test -n "$MK_READER"
+          test "$GITHUB_TRIGGERING_ACTOR" = "$GITHUB_ACTOR"
+          test "$(gh api "repos/$GITHUB_REPOSITORY/collaborators/MUHAMMEDYOOSUF/permission" --jq .user.id)" = 96831922
           test "$(git diff --name-status HEAD^ HEAD)" = $'A\tdeploy/aws-components/release/validation-request.json'
           gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/approvals" | jq -e 'length==1 and .[0].state=="approved" and .[0].user.id==340979120 and [.[0].environments[].id]==[30930926226]'
           d="$RUNNER_TEMP/validation"
@@ -92,14 +93,25 @@ jobs:
           subject-path: deploy/aws-components/release/recipient.json
           push-to-registry: false
           create-storage-record: false
-      - name: Require authenticated decryption and all ten verified identities
+      - name: Prepare public proof only
         env:
           BUNDLE: ${{ steps.signed.outputs.bundle-path }}
         run: |
           set -euo pipefail
+          mkdir "$RUNNER_TEMP/public-proof"
+          cp "$RUNNER_TEMP/validation/recipient.json" "$RUNNER_TEMP/public-proof/recipient.json"
+          cp "$BUNDLE" "$RUNNER_TEMP/public-proof/bundle.json"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: recipient-${{ github.run_id }}
+          path: ${{ runner.temp }}/public-proof/
+          if-no-files-found: error
+          retention-days: 1
+      - name: Require authenticated decryption and all ten verified identities
+        run: |
+          set -euo pipefail
           d="$RUNNER_TEMP/validation"
-          cp "$BUNDLE" "$d/sig"
-          mv "$d/sig" "$d/proof.ready"
+          touch "$d/proof.ready"
           until test -s "$d/validated.json"; do kill -0 "$(cat "$d/pid")"; sleep 2; done
           jq -e '.verifiedImages==10 and .approval==false and .published==false and .run=="49964001365"' "$d/validated.json"
           cat "$d/validated.json"
