@@ -35,6 +35,14 @@
         "increaseApproved": false,
         "pilotWithPrivateAlbBeforeVariableCharges": 143.57,
         "pilotFloorWithPrivateAlbBeforeVariableCharges": 109.98
+      },
+      "directTrial": {
+        "light": 61.47,
+        "pilot": 67.84,
+        "full": 100.12,
+        "measured": false,
+        "approved": false,
+        "assumptions": "Two 256 CPU 1024 MiB tasks, 744h, no ALB, public ACM certificate. Excludes unpriced extras. No evidence of continuous availability."
       }
     }
   },
@@ -65,7 +73,10 @@
     "49964001365": "Controlled rebuild with SLSA provenance. Auth and validate passed. Image gate failed on one High and two Haskell advisories. Signer succeeded.",
     "49964001384": "Offline evidence passed",
     "49965052905": "Verified all 15 subjects, signed evidence, encrypted ZIP and envelope. No private key or decryption.",
-    "49965052818": "Offline evidence passed"
+    "49965052818": "Offline evidence passed",
+    "50057715488": "Environment 30930926226, single required reviewer, self-review prevented, AWS branch only. Admin bypass field unavailable.",
+    "50057926833": "15 original subjects and replacement record verified. Scoped VEX signed and verified.",
+    "50058113446": "PGDG signed package libpq match, 261 Hackage queries retain two known matches. Ten SBOMs refreshed. Raw gate fails on Auth CVE-2026-32286."
   },
   "gcp": "Read-only historical baseline in parity/baseline.md. Current traffic not independently confirmed.",
   "acceptance": {
@@ -75,7 +86,7 @@
     "matrixSHA256": "52bfb457bbd0a4c2cee7c76ce719a9e835b3edf5ecaeff798ccbb24ece722c1b"
   },
   "approvals": {
-    "A": "New owner verification and fresh digest-specific decisions required. No publishing. Raw gate and approved recipient handoff to publisher outstanding.",
+    "A": "Hold. Require compliant resolution of raw gate, actual recipient attestation and independent protected review, then separate publishing authority. Never transfer the Mac key.",
     "B": "Blocked on verified published release, certificate, native state lock access, worker integration and live private plan with complete costs",
     "C": "Blocked on deployment, HTTPS, staging integrations, credentials and owner acceptance"
   },
@@ -282,9 +293,11 @@
       "expires": "2026-12-22T03:07:14Z",
       "builderAttestation": 82624724,
       "proof": 17074819595,
-      "privateVerification": "Build-side executable hashes passed. Independent encrypted transport passed. Owner verification pending.",
-      "dispositions": "New proposal only. Raw scan still blocked.",
-      "publicationApproved": false
+      "privateVerification": "Owner receipt passed at 13f9ebe9bfec351474958717139a2c7f8759aa2a. Exact replacement archive, ten manifest/config pairs and Auth/REST executable checks reported.",
+      "dispositions": "Owner accepted only the three documented scopes. Verified OpenVEX attestation 82849040. No scanner waiver or publishing authority.",
+      "publicationApproved": false,
+      "recipientAuthenticated": false,
+      "handedOff": false
     },
     "previousArchive": {
       "run": 49957828977,
@@ -298,9 +311,9 @@
     }
   },
   "next": [
-    "New owner verification and fresh digest-specific decisions required. No publishing. Raw gate and approved recipient handoff to publisher outstanding.",
+    "Hold. Require compliant resolution of raw gate, actual recipient attestation and independent protected review, then separate publishing authority. Never transfer the Mac key.",
     "Resolve tester-only ingress, callback protection, internal API connectivity, realtime, continuous workers, monitoring and Super Admin before promotion.",
-    "Approval A for exact publishable images only. Approval B requires actual locked live plan, operating cost review and increased budget. Approval C for staging DNS, integration credentials and live acceptance."
+    "Native locked infrastructure plan and B approval after publication. Increased budget only if required and explicitly authorised. C for staging DNS, integrations and manual acceptance."
   ],
   "buildRevision": "410165eb49d3cfde202f6b346ebb5c291d44e9a5"
 }
