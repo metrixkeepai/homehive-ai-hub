@@ -76,7 +76,8 @@
     "49965052818": "Offline evidence passed",
     "50057715488": "Environment 30930926226, single required reviewer, self-review prevented, AWS branch only. Admin bypass field unavailable.",
     "50057926833": "15 original subjects and replacement record verified. Scoped VEX signed and verified.",
-    "50058113446": "PGDG signed package libpq match, 261 Hackage queries retain two known matches. Ten SBOMs refreshed. Raw gate fails on Auth CVE-2026-32286."
+    "50058113446": "PGDG signed package libpq match, 261 Hackage queries retain two known matches. Ten SBOMs refreshed. Raw gate fails on Auth CVE-2026-32286.",
+    "50058585955": "Evidence validation passed including six offline handoff tests. No live exchange."
   },
   "gcp": "Read-only historical baseline in parity/baseline.md. Current traffic not independently confirmed.",
   "acceptance": {
@@ -90,7 +91,7 @@
     "B": "Blocked on verified published release, certificate, native state lock access, worker integration and live private plan with complete costs",
     "C": "Blocked on deployment, HTTPS, staging integrations, credentials and owner acceptance"
   },
-  "implementation": "ef3321c8fcd5736ca41d8edc4cdf0258bbf498bc",
+  "implementation": "3c6a5aa9aebf9449aeb806ee326ff9aa2ded7ece",
   "security": {
     "auth": "Backport evidence and ELF hashes match. Replacement approval pending.",
     "stockRest": "Unusable inventory plus six Haskell advisory matches. Never publish.",

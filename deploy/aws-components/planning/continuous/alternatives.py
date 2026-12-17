@@ -34,7 +34,7 @@ def compare(load, extra='0'):
         'direct_t3a_medium': (shared + host + direct, True),
     }
     for name, (regular, export) in cases.items():
-        issue = regular + (D('7') if export else D(0))
+        issue = regular  # ACM public exportable issuance free. Add excess API usage in extra.
         yield (load, name, format(regular, '.2f'), format(issue, '.2f'),
                format(CAP - issue, '.2f'), format(issue * D('1.10'), '.2f'))
 
