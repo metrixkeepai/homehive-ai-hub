@@ -28,6 +28,15 @@ for spec in auth=supabase/gotrue@sha256:85c8323c05854ba911a8b2968c513e7e1b4cf7eb
   echo "base ${spec%=*} $ref"
   docker tag "$ref" "mk-local/${spec%=*}:check"
 done
+# Preserve Storage's runtime tree. Only patch two dependency-free packages.
+for item in systeminformation:5.33.16:R+Lh69IJXfJj6bfyH1In5cIR9FTr4hBS39YvlZHZjsK1p9cuELPq7hplZZIb56ZESMMb+DzdKqqE6Iomi01Mvg== ws:8.23.0:wCkmX8QMOrKjgO8HW2WyDbTSGeqkocxgDzS9iR79rEAexty6/2qzilx3Ag8Tqf9ykop3irLKle0MtVn5qjVnoQ==; do
+  IFS=: read -r pkg ver hash <<<"$item"
+  curl -fsSL "https://registry.npmjs.org/$pkg/-/$pkg-$ver.tgz" -o "$scratch/pkg.tgz"
+  [[ $(openssl dgst -sha512 -binary "$scratch/pkg.tgz" | openssl base64 -A) == "$hash" ]]
+  mkdir "$scratch/$pkg"
+  tar xzf "$scratch/pkg.tgz" --strip-components=1 -C "$scratch/$pkg"
+done
+bash auth-rebuild.sh "$evidence"
 docker tag mk-local/runtime:check mk-local/web:check
 docker tag mk-local/migrator:check mk-local/migrate:check
 docker tag mk-local/connector-worker:check mk-local/connector:check
@@ -66,6 +75,11 @@ for c in "${components[@]}"; do
           *) exit 1 ;;
         esac
         case "$c" in
+          storage)
+            echo 'RUN rm -rf /usr/local/lib/node_modules/npm /usr/local/bin/npm /usr/local/bin/npx /app/node_modules/ws /app/node_modules/systeminformation'
+            echo 'COPY ws /app/node_modules/ws'
+            echo 'COPY systeminformation /app/node_modules/systeminformation'
+            ;;
           migrate) echo 'CMD ["node","scripts/migrate.mjs"]' ;;
           web) echo 'CMD ["node","server/start.mjs"]' ;;
         esac
@@ -117,6 +131,8 @@ for c in "${components[@]}"; do
   fi
   [[ $id =~ ^linux/amd64\ sha256:[0-9a-f]{64}$ ]]
 done
+# Run the actual final candidate on the disposable database, in addition to upstream regression.
+MK_AUTH_CANDIDATE=1 bash auth-ci.sh || failed=1
 scanner=$(pull aquasec/trivy@sha256:bcc376de8d77cfe086a917230e818dc9f8528e3c852f7b1aff648949b6258d1c)
 echo "scanner $scanner"
 mkdir "$scratch/cache"
@@ -135,6 +151,8 @@ if not report.get('SchemaVersion') or not any(r.get('Packages') for r in report.
 issues=[v for item in report['Results'] for v in item.get('Vulnerabilities',[]) if v['Severity'] in ('HIGH','CRITICAL')]
 print('scan',sys.argv[1],{k:sum(v['Severity']==k for v in issues) for k in ('HIGH','CRITICAL')})
 for v in sorted(issues,key=lambda x:x['Severity']!='CRITICAL'):
+    refs=[u for u in v.get('References',[]) if u.startswith(('https://github.com/advisories/','https://github.com/','https://pkg.go.dev/vuln/','https://security.alpinelinux.org/','https://www.openssl.org/'))]
+    print('advisory',json.dumps([sys.argv[1],v['VulnerabilityID'],v['PkgName'],v['InstalledVersion'],v.get('PkgPath',''),v.get('PrimaryURL',''),refs[:3]],separators=(',',':')))
     print('finding',sys.argv[1],v['Severity'],v['VulnerabilityID'],v['PkgName'],v['InstalledVersion'],v.get('FixedVersion','no fix'))
 sys.exit(int(bool(issues)))
 PY

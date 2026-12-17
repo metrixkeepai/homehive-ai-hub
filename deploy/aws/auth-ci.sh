@@ -2,6 +2,8 @@
 # Ephemeral GitHub runner only. No cloud sessions or production secrets.
 set -euo pipefail
 [[ "${GITHUB_REPOSITORY:-}" == metrixkeepai/homehive-ai-hub && "${GITHUB_REF:-}" == refs/heads/feature/aws-staging-native && "${RUNNER_ENVIRONMENT:-}" == github-hosted ]]
+auth_image=supabase/gotrue@sha256:85c8323c05854ba911a8b2968c513e7e1b4cf7ebf75a30124ae923e7127cf01f
+if [[ ${MK_AUTH_CANDIDATE:-0} == 1 ]]; then auth_image=mk-local/auth:check; fi
 dbpass=$(openssl rand -hex 26)
 jwt=$(openssl rand -hex 40)
 printf '::add-mask::%s\n::add-mask::%s\n' "$dbpass" "$jwt"
@@ -34,7 +36,7 @@ docker run -d --network "$net" --name mk-auth -e GOTRUE_API_HOST=0.0.0.0 -e GOTR
  -e GOTRUE_DB_DRIVER=postgres -e GOTRUE_DB_DATABASE_URL="postgres://supabase_auth_admin:$dbpass@mk-pg:5432/matrixkeep?sslmode=disable" \
  -e GOTRUE_EXTERNAL_EMAIL_ENABLED=true -e GOTRUE_MAILER_AUTOCONFIRM=false -e GOTRUE_MAILER_URLPATHS_CONFIRMATION=/verify -e GOTRUE_MAILER_URLPATHS_RECOVERY=/verify -e GOTRUE_SMTP_MAX_FREQUENCY=1s \
  -e GOTRUE_SMTP_HOST=mk-smtp -e GOTRUE_SMTP_PORT=1025 -e GOTRUE_SMTP_ADMIN_EMAIL=sender@example.test \
- -e GOTRUE_RATE_LIMIT_EMAIL_SENT=20 supabase/gotrue@sha256:85c8323c05854ba911a8b2968c513e7e1b4cf7ebf75a30124ae923e7127cf01f
+ -e GOTRUE_RATE_LIMIT_EMAIL_SENT=20 "$auth_image"
 for i in {1..45}; do
   if [[ "$(docker inspect -f '{{.State.Running}}' mk-auth)" != true ]]; then
     docker logs --tail 3 mk-auth 2>&1 | sed -E 's@postgres(ql)?://[^ ]+@REDACTED@g' | cut -c1-450

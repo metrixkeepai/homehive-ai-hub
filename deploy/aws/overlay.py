@@ -64,7 +64,8 @@ def adapt(out):
     here=Path(__file__).parent
     (out/'scripts/aws-finops.sql').write_text(build(out/'deploy'))
     shutil.copyfile(here/'tick.mjs',out/'scripts/tick.mjs')
-    with (out/'.dockerignore').open('a') as fp:fp.write('\n!scripts/aws-finops.sql\n!scripts/tick.mjs\n')
+    shutil.copyfile(here/'connector-runtime.cjs',out/'scripts/connector-runtime.cjs')
+    with (out/'.dockerignore').open('a') as fp:fp.write('\n!scripts/aws-finops.sql\n!scripts/tick.mjs\n!scripts/connector-runtime.cjs\n')
     swap('Dockerfile','COPY --from=build /app/scripts/configure-connector-cron.mjs ./scripts/configure-connector-cron.mjs',None,
          'COPY --from=build /app/scripts/aws-finops.sql ./scripts/aws-finops.sql\nCOPY --from=build /app/scripts/tick.mjs ./scripts/tick.mjs')
     # Ship connector runtime dependencies without the builder, source tree or compiler.
@@ -72,8 +73,8 @@ def adapt(out):
 CMD ["node","scripts/tick.mjs"]
 
 FROM build AS connector-compile
-RUN ./node_modules/.bin/esbuild scripts/connector-worker.ts --bundle --platform=node --format=esm --packages=external --outfile=/app/connector-worker.mjs
-RUN mkdir /production && cp package.json bun.lock bunfig.toml /production/ && cd /production && bun install --production --frozen-lockfile --ignore-scripts
+RUN ./node_modules/.bin/esbuild scripts/connector-worker.ts --bundle --platform=node --format=esm --packages=external --metafile=/app/connector.json --outfile=/app/connector-worker.mjs
+RUN node scripts/connector-runtime.cjs
 
 FROM node:24.22.3-bookworm-slim@sha256:dc26ae92c9fb15cf6b1d63e20f0944b2efe0f115b20e00be48fb23fceb061c54 AS connector-worker
 RUN apt-get update && apt-get install --no-install-recommends -y poppler-utils mupdf-tools && rm -rf /var/lib/apt/lists/*
@@ -81,7 +82,7 @@ WORKDIR /app
 ENV NODE_ENV=production
 COPY --from=connector-compile /production/node_modules ./node_modules
 COPY --from=connector-compile /app/connector-worker.mjs ./connector-worker.mjs
-COPY --from=connector-compile /production/package.json ./package.json
+COPY --from=connector-compile /app/package.json ./package.json
 USER node
 RUN node --check connector-worker.mjs
 CMD ["node","connector-worker.mjs"]
