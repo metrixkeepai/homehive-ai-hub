@@ -24,7 +24,7 @@ jobs:
         run: |
           set -euo pipefail
           aws --version | grep 'aws-cli/2'
-          python3 -B -m unittest test_outbound test_one_use test_transfer_check test_publication_review test_ecr_exact test_exact_runner
+          python3 -B -m unittest test_outbound test_one_use test_transfer_check test_publication_review test_ecr_exact test_exact_runner test_packet
           bash -n request-publication.sh
           bash -n owner-channel.sh
   publish:

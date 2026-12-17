@@ -93,6 +93,9 @@
     "50074462106": "Verified MUHAMMEDYOOSUF 96831922 write and required reviewer 340979120, self-review prevented.",
     "50075038837": "Hosted rehearsal passed 17 tests and public challenge proof. Protected validation skipped by design.",
     "50075038715": "Evidence regression passed",
+    "50096010164": "Protected validation passed with ten verified identities, no publish or deployment. Recipient discarded. Owner confirmed reader revoked.",
+    "50102508088": "249c84782c37bbadf9f79246b3c2d3141faa23bf publication checks 35 passed. Publish skipped by design.",
+    "50102508093": "AWS evidence validation passed on publication implementation.",
     "50075038746": "Offline routing plans passed (6 edge, 3 private)."
   },
   "gcp": "Read-only historical baseline in parity/baseline.md. Current traffic not independently confirmed.",
@@ -313,8 +316,9 @@
       "privateVerification": "Owner receipt passed at 13f9ebe9bfec351474958717139a2c7f8759aa2a. Exact replacement archive, ten manifest/config pairs and Auth/REST executable checks reported.",
       "dispositions": "Owner accepted only the three documented scopes. Verified OpenVEX attestation 82849040. No scanner waiver or publishing authority.",
       "publicationApproved": false,
-      "recipientAuthenticated": false,
-      "handedOff": false,
+      "recipientAuthenticated": true,
+      "handedOff": true,
+      "publicationRecipientIssued": false,
       "adjudication": {
         "attestation": 82859600,
         "signer": "e96a8308715ea1363ace109176ac58556394add7",
@@ -324,7 +328,9 @@
         "publishAuthorized": false
       },
       "handoff": {
-        "live": false,
+        "live": true,
+        "validatedRun": 50096010164,
+        "consumed": true,
         "transport": "GitHub outbound only, protected secret for temporary Environments reader and OAEP ciphertext variable. No TCP relay.",
         "rehearsal": 82891515,
         "operator": 96831922,
@@ -344,7 +350,7 @@
     }
   },
   "next": [
-    "Yoosuf initiates isolated verification request. Owner prepares one-day reader and protected review. No publishing until fresh explicit approval.",
+    "Yoosuf requests exact publication. Establish a verified IAM activation and reverse path, then obtain run-specific publication approval. Fresh recipient only.",
     "Resolve tester-only ingress, callback protection, internal API connectivity, realtime, continuous workers, monitoring and Super Admin before promotion.",
     "Native locked infrastructure plan and B approval after publication. Increased budget only if required and explicitly authorised. C for staging DNS, integrations and manual acceptance."
   ],
