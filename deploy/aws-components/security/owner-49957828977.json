@@ -1,0 +1,14 @@
+{
+  "evidence": "Owner-supplied Terminal screenshot. No signing or approval.",
+  "verifier": "1ab2943c7d98897789f1ded933bebcde4c03d10d",
+  "run": "49957828977",
+  "revision": "83bc7301e66e81f69c432e7eb3469c6651b46369",
+  "tar": "sha256:e99e7c19686ef8baf7244b1e4d7826bb33fb1eb60c9e74b4b88a61a16dd1b52f",
+  "verifiedImages": 10,
+  "verifiedBinaries": {
+    "auth": "097296f00038c5c48e3e8b38f59cec3680c28fdf5f6dab359d8d96992938791e",
+    "rest": "48ad171a84e1b63cd5e85534128e5bd26604be355808ff932f4d106c8f01fcf4"
+  },
+  "published": false,
+  "approval": false
+}

@@ -1,0 +1,38 @@
+name: AWS retained source and runtime coverage
+on:
+  push:
+    branches: [feature/aws-staging-native]
+    paths:
+      - '.github/workflows/aws-retained-source.yml'
+      - 'deploy/aws-components/security/owner-49957828977.json'
+permissions:
+  contents: read
+jobs:
+  compare:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 4
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Compare approved source, retained source and HEAD
+        run: |
+          set -euo pipefail
+          base=c549a2f0bc2030fd2af166a150dc56aaf5ccdce9
+          build=83bc7301e66e81f69c432e7eb3469c6651b46369
+          git merge-base --is-ancestor "$base" "$build"
+          git merge-base --is-ancestor "$build" HEAD
+          git diff --exit-code --stat "$base" HEAD -- src server scripts supabase package.json
+          git diff --exit-code --stat "$build" HEAD -- deploy/aws
+          git grep -nEo '\.channel\(|postgres_changes|\.onBroadcast\(|\.presenceState\(|\.removeChannel\(|\.realtime\.' "$base" -- src server scripts || test "$?" -eq 1
+          python3 -B - <<'PY'
+          import json, pathlib
+          d=pathlib.Path('deploy/aws-components/security')
+          a,b=[json.loads((d/(k+'-49957828977.json')).read_text()) for k in ['owner','retained']]
+          assert all(a[k]==b[k] for k in ['run','revision','tar'])
+          assert a['verifiedImages']==len(b['images'])==10
+          assert a['approval'] is a['published'] is False
+          assert a['verifier']=='1ab2943c7d98897789f1ded933bebcde4c03d10d'
+          assert a['verifiedBinaries']=={"auth":"097296f00038c5c48e3e8b38f59cec3680c28fdf5f6dab359d8d96992938791e","rest":"48ad171a84e1b63cd5e85534128e5bd26604be355808ff932f4d106c8f01fcf4"}
+          PY
