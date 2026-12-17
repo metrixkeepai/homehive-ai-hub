@@ -105,6 +105,19 @@ CMD ["node","connector-worker.mjs"]
         return "ml";
       // A Malayalam-script clause''')
     swap('src/lib/speech.functions.ts','languages: hints,',None,'languages: [...new Set([locale, ...hints])],')
+    # Preserve the pinned builder. Node runtime stages use the same maintained
+    # major, with explicit musl compatibility and document processing tools.
+    node='node:24.24.0-alpine@sha256:deb5d6677935319519001805859a80efb24b45a7e9e291f574809f3b938eba6f'
+    prior='node:24.22.3-bookworm-slim@sha256:dc26ae92c9fb15cf6b1d63e20f0944b2efe0f115b20e00be48fb23fceb061c54'
+    for role in ('runtime','connector-worker','migrator'):
+        swap('Dockerfile',f'FROM {prior} AS {role}',None,f'FROM {node} AS {role}')
+    pdf='RUN apt-get update && apt-get install --no-install-recommends -y poppler-utils mupdf-tools && rm -rf /var/lib/apt/lists/*'
+    d=out/'Dockerfile'
+    source=d.read_text()
+    if source.count(pdf)!=2: raise ValueError('PDF build drift')
+    d.write_text(source.replace(pdf,'RUN apk add --no-cache ca-certificates gcompat poppler-utils mupdf-tools'))
+    swap('server/email/Dockerfile','FROM '+prior,None,'FROM '+node)
+    swap('server/email/Dockerfile','RUN apt-get update','\nCOPY package-lock','RUN apk add --no-cache python3 ca-certificates')
 if __name__=='__main__':
     out=Path(sys.argv[1]).resolve()
     if out.is_relative_to(root): raise ValueError('Use an external, empty build path')

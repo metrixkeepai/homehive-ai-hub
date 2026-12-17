@@ -23,7 +23,7 @@ for proxy in gateway files; do
     docker build -t "mk-local/$proxy:check" -f - "$scratch"
   docker run --rm --network none --entrypoint nginx "mk-local/$proxy:check" -t
 done
-for spec in auth=supabase/gotrue@sha256:85c8323c05854ba911a8b2968c513e7e1b4cf7ebf75a30124ae923e7127cf01f rest=postgrest/postgrest@sha256:c7cd7e265a85b05248abf53f4473fcec7e327c282d0bd0cf60f1551996d09fcf storage=supabase/storage-api@sha256:4d72e2a446855a8c5e9c91b5772b39a28e9f492ef032bb30f2bb9e9749efca6f; do
+for spec in auth=supabase/gotrue@sha256:85c8323c05854ba911a8b2968c513e7e1b4cf7ebf75a30124ae923e7127cf01f rest=postgrest/postgrest@sha256:c7cd7e265a85b05248abf53f4473fcec7e327c282d0bd0cf60f1551996d09fcf storage=supabase/storage-api@sha256:a312c1b1b0b241fe9bdddcd53f006056d9660db1c9e2e2bcca2180db0e0a77e8; do
   ref=$(pull "${spec#*=}")
   echo "base ${spec%=*} $ref"
   docker tag "$ref" "mk-local/${spec%=*}:check"
@@ -49,6 +49,8 @@ for c in "${components[@]}"; do
       # No software composition clearance from a binary hash alone.
       cid=$(docker create --network none "$src")
       docker export "$cid" | python3 -B rest_inventory.py "$evidence" || failed=1
+      docker cp "$cid:$exe" "$scratch/postgrest"
+      python3 -B hackage_review.py "$scratch/postgrest" "$evidence" || failed=1
       docker rm "$cid" >/dev/null
       ;;
     *)
@@ -60,8 +62,8 @@ for c in "${components[@]}"; do
         case "$c" in
           files|gateway)
             echo "RUN cp /etc/nginx/nginx.conf /tmp/mk.conf && apk del nginx-module-geoip nginx-module-image-filter nginx-module-njs nginx-module-xslt && apk upgrade --no-cache && apk add --no-cache 'nginx=1.30.9-r0' && mv /tmp/mk.conf /etc/nginx/nginx.conf" ;;
-          auth|storage) echo 'RUN apk upgrade --no-cache' ;;
-          *) echo 'RUN apt-get update && DEBIAN_FRONTEND=noninteractive apt-get -y --no-install-recommends upgrade && rm -rf /var/lib/apt/lists/*' ;;
+          auth|storage|connector|web|mail|migrate|tick) echo 'RUN apk upgrade --no-cache' ;;
+          *) exit 1 ;;
         esac
         case "$c" in
           migrate) echo 'CMD ["node","scripts/migrate.mjs"]' ;;
@@ -90,6 +92,14 @@ for c in "${components[@]}"; do
   id=$(docker image inspect --format '{{.Os}}/{{.Architecture}} {{.Id}}' "mk-local/$c:check")
   echo "candidate $c $id" | tee -a "$evidence/images.txt"
   docker image inspect --format '{{json .Config.Entrypoint}} {{json .Config.Cmd}}' "$src" > "$evidence/$c-launch.txt"
+  case "$c" in
+    web|connector)
+      docker run --rm --network none --entrypoint sh "$src" -ec 'node -v; pdftotext -v; mutool -v; node -e "require(\"node:crypto\")"' || failed=1 ;;
+    mail)
+      docker run --rm --network none --entrypoint python3 "$src" -c 'import ssl, smtplib, email' || failed=1 ;;
+    tick)
+      docker run --rm --network none --entrypoint node "$src" --input-type=module -e 'import postgres from "postgres"; if(typeof postgres!=="function") process.exit(1)' || failed=1 ;;
+  esac
   if [[ $c == migrate ]]; then
     docker run --rm --network none --entrypoint node "$src" --check scripts/migrate.mjs
     # Exercise the real default command through module imports and the staging
