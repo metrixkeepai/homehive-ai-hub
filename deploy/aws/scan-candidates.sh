@@ -107,6 +107,8 @@ for c in "${components[@]}"; do
   echo "candidate $c $id" | tee -a "$evidence/images.txt"
   docker image inspect --format '{{json .Config.Entrypoint}} {{json .Config.Cmd}}' "$src" > "$evidence/$c-launch.txt"
   case "$c" in
+    storage)
+      docker run --rm --network none --entrypoint node "$src" -e 'for (const [n,v] of [["ws","8.23.0"],["systeminformation","5.33.16"]]) {require(n); if(require("/app/node_modules/"+n+"/package.json").version!==v)process.exit(1)}' || failed=1 ;;
     web|connector)
       docker run --rm --network none --entrypoint sh "$src" -ec 'node -v; pdftotext -v; mutool -v; node -e "require(\"node:crypto\")"' || failed=1 ;;
     mail)

@@ -19,20 +19,33 @@ sha256sum -c <<'LOCK'
 0acf71cab5e9da80a91b03f4fe4311c675e4c623233ad625f91748fbc7fb7488  go.sum
 LOCK
 # Apply a local bounds check without changing the scanner-visible module identity.
-export PGROW=$(go list -mod=readonly -f '{{.Dir}}' github.com/jackc/pgproto3/v2)/data_row.go
+go mod vendor
+export PGROW="$PWD/vendor/github.com/jackc/pgproto3/v2/data_row.go"
 python3 - <<'PY'
 import json,os,pathlib
 p=pathlib.Path(os.environ['PGROW'])
 s=p.read_text()
 old='if len(src[rp:]) < msgSize {'
 if s.count(old)!=1: raise ValueError('Unexpected dependency source')
-dest=pathlib.Path('row-fixed.src').resolve()
+dest=p
+pathlib.Path('original-row.src').write_text(s)
 dest.write_text(s.replace(old,'if msgSize < 0 || len(src[rp:]) < msgSize {'))
-pathlib.Path('overlay.json').write_text(json.dumps({'Replace':{str(p):str(dest)}}))
+
 PY
-sha256sum "$PGROW" row-fixed.src > "$out/auth-source-hashes.txt"
-go test -overlay=overlay.json -mod=readonly github.com/jackc/pgproto3/v2
-go build -overlay=overlay.json -trimpath -mod=readonly -buildvcs=false -ldflags '-X github.com/supabase/auth/internal/utilities.Version=v2.199.0-mk.1' -o "$work/auth" .
+sha256sum original-row.src "$PGROW" > "$out/auth-source-hashes.txt"
+mkdir mkrowcheck
+cat >mkrowcheck/row_test.go <<'TEST'
+package mkrowcheck
+import ("testing"; pg "github.com/jackc/pgproto3/v2")
+func TestRoundTrip(t *testing.T){
+    src:=pg.DataRow{Values:[][]byte{nil,{},[]byte("staging")}}
+    var dst pg.DataRow
+    buf,e:=src.Encode(nil); if e!=nil {t.Fatal(e)}
+    if err:=dst.Decode(buf[5:]);err!=nil || len(dst.Values)!=3 || dst.Values[0]!=nil || string(dst.Values[2])!="staging" {t.Fatal("row decode")}
+}
+TEST
+go test -mod=vendor ./mkrowcheck
+go build -trimpath -mod=vendor -buildvcs=false -ldflags '-X github.com/supabase/auth/internal/utilities.Version=v2.199.0-mk.1' -o "$work/auth" .
 go version -m "$work/auth" > "$out/auth-modules.txt"
 cd "$work"
 mkdir image

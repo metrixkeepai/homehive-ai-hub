@@ -77,3 +77,17 @@ def enqueue_due(sqs, queue, due_at):
         QueueUrl=f'https://sqs.{REGION}.amazonaws.com/{ACCOUNT}/{PREFIX}-{queue}.fifo',
         MessageBody=json.dumps({'slot':slot}),MessageGroupId=queue,
         MessageDeduplicationId=f'{queue}-{slot}')
+
+def sweep(conn, sqs):
+    # Require a dedicated read-only transaction. A failed send is picked up
+    # again by the next sweep because only a worker can claim or finish work.
+    with conn.cursor() as cur:
+        cur.execute('SET TRANSACTION READ ONLY')
+        cur.execute("SELECT current_user, current_database(), current_setting('TimeZone')")
+        if tuple(cur.fetchone())!=('mk_dispatch','matrixkeep','UTC'):
+            raise RuntimeError('Wrong database identity')
+        cur.execute('SELECT queue, slot FROM mk_worker.ready_queues()')
+        rows=cur.fetchall()
+    conn.rollback()
+    if len(rows)>2 or len(set(rows))!=len(rows): raise ValueError('Invalid dispatch batch')
+    return [enqueue_due(sqs, queue, slot)['MessageId'] for queue,slot in rows]

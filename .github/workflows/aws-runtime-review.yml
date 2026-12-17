@@ -14,8 +14,9 @@ jobs:
           set -eu
           sha=6fafa601d13b15f9875e3a70e733ddd6f38f633e
           curl -fsSL "https://codeload.github.com/PostgREST/postgrest/tar.gz/$sha" > src.tar.gz
-          sha256sum src.tar.gz
+          echo 'b53746f02921aaf9f24203cd52c1f7309bd0da7e50f40c4a11934517db389748  src.tar.gz' | sha256sum -c -
           tar xf src.tar.gz --strip-components=1
+          ghcup install ghc 9.6.7 --set
           ghc --version
           cabal --version
           cabal update
