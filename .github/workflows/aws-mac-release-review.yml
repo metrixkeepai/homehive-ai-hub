@@ -1,0 +1,30 @@
+name: Mac retained release verification
+on:
+  push:
+    branches: [feature/aws-staging-native]
+    paths:
+      - '.github/workflows/aws-mac-release-review.yml'
+      - 'deploy/aws-components/release/*owner_verify.py'
+      - 'deploy/aws-components/release/mac-review.sh'
+permissions:
+  contents: read
+jobs:
+  local-verifier:
+    runs-on: macos-15
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        with:
+          python-version: '3.13.3'
+          architecture: arm64
+      - working-directory: deploy/aws-components/release
+        run: |
+          test "$(uname -m)" = arm64
+          python3 --version
+          python3 -m venv "$RUNNER_TEMP/venv"
+          py="$RUNNER_TEMP/venv/bin/python"
+          "$py" -Im pip install --only-binary=:all: cryptography==50.0.0
+          "$py" -B -m unittest test_owner_verify test_seal test_oci_export test_retained

@@ -58,7 +58,8 @@ class Binary(unittest.TestCase):
         ident=hashbytes(fx.config)
         (fx.e/'images.txt').write_text(''.join(f'candidate {n} linux/amd64 {ident}\n' for n in v.NAMES))
         for n in v.NAMES:
-            (fx.e/(n+'.json')).write_bytes(raw(dict(Metadata=dict(ImageID=ident,DiffIDs=diff))))
+            (fx.e/(n+'.json')).write_bytes(raw(dict(SchemaVersion=2,Results=[dict(Packages=[{}])],Metadata=dict(ImageID=ident,DiffIDs=diff))))
+            (fx.e/(n+'.cdx.json')).write_bytes(raw(dict(bomFormat='CycloneDX',components=[{}])))
             add(fx.e,fx.archive(data),n)
         (fx.e/'docker.tar').unlink()
         index=verify(fx.e,fx.revision)
@@ -77,7 +78,7 @@ class Binary(unittest.TestCase):
         archive=base/'test.zip'
         with zipfile.ZipFile(archive,'w') as z:
             z.write(sealed,sealed.name)
-        meta=dict(revision=fx.revision,images=index['images'],run='99',tar=hashbytes(tar.read_bytes()),
+        meta=dict(revision=fx.revision,images={n:dict(row,components=1,packages=1,severity={},blocking=[]) for n,row in index['images'].items()},run='99',tar=hashbytes(tar.read_bytes()),
                   sealed=hashlib.sha256(sealed.read_bytes()).hexdigest(),zip=hashbytes(archive.read_bytes()))
         fake={k:(pair[0],hashlib.sha256(k.encode()).hexdigest()) for k,pair in v.EXPECTED.items()}
         with patch.object(v,'PIN',Protection.fp),patch.dict(v.EXPECTED,fake):
@@ -86,3 +87,25 @@ class Binary(unittest.TestCase):
             self.assertFalse(result['approval'])
             with self.assertRaises(ValueError):
                 v.inspect(archive,dict(meta,tar='sha256:'+'0'*64),Protection.pem)
+
+    def test_security_metadata(self):
+        import copy
+        item=dict(manifest='m',config='c',scan='s',sbom='b')
+        images={n:item.copy() for n in v.NAMES}
+        finding=['CVE-2026-32286','pgproto3','v2.3.3',None]
+        expected={n:dict(item,components=1,packages=1,severity={'HIGH':1},blocking=[finding]) for n in v.NAMES}
+        def read(name):
+            if name.endswith('.cdx.json'):
+                return dict(bomFormat='CycloneDX',components=[{}])
+            return dict(SchemaVersion=2,Results=[dict(Packages=[{}],Vulnerabilities=[
+                dict(Severity='HIGH',VulnerabilityID=finding[0],PkgName=finding[1],InstalledVersion=finding[2])])])
+        v.reconcile(images,expected,read)
+        for key in expected['auth']:
+            bad=copy.deepcopy(expected)
+            bad['auth'][key]='DO-NOT-REPORT-THIS'
+            with self.assertRaises(ValueError):
+                v.reconcile(images,bad,read)
+            self.assertEqual(v.STAGE,'auth.'+key)
+        for bad in [images,dict(expected,extra={}),dict(expected,auth=dict(expected['auth'],other=0))]:
+            with self.assertRaises(ValueError):v.reconcile(images,bad,read)
+        self.assertNotIn('private',str(v.stopped(ValueError('private'))))
