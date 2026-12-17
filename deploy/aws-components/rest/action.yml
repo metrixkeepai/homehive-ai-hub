@@ -25,7 +25,8 @@ runs:
         grep -Ei '(readFloat|numberTo(Ranged)?Rational|checkDuplicateHeaders|DistributionziSimpleziConfigure)' proof/symbols.txt > proof/reachability.txt || true
         head -40 proof/reachability.txt
         objdump -d --no-show-raw-insn postgrest-linux-amd64 | awk '/^[a-f0-9]+ <.*>:$/ {fn=$0;next} /<(.*numberTo(Ranged)?Rational|.*readFloat|.*checkDuplicateHeaders)/ {print fn,$0}' > proof/references.txt
-        head -20 proof/references.txt
+        grep -vE '^.*<base_TextziReadziLex_.*Rational_info>:' proof/references.txt | head -20 || true
+        grep -E 'readFloat|checkDuplicateHeaders' proof/symbols.txt || echo 'No named readFloat/checkDuplicateHeaders symbol'
         cp postgrest-linux-amd64 runtime/bin/postgrest
         list=deploy/aws-components/rest/49949976353.sha256
         sha256sum -c "$list"

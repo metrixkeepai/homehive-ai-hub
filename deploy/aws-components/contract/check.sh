@@ -13,8 +13,8 @@ if os.environ.get('REST_CANDIDATE')=='1':
     old='postgrest/postgrest@sha256:c7cd7e265a85b05248abf53f4473fcec7e327c282d0bd0cf60f1551996d09fcf'
     assert s.count(old)==1
     s=s.replace(old,'mk-local/rest:review')
-    assert s.count('docker run -d --name mk-rest ')==1
-    s=s.replace('docker run -d --name mk-rest ','docker run -d --memory=256m --memory-swap=256m --cpus=1 --name mk-rest ')
+    assert s.count('--name mk-rest ')==1
+    s=s.replace('--name mk-rest ','--memory=256m --memory-swap=256m --cpus=1 --name mk-rest ')
 Path('route-ci.sh').write_text(s)
 PY
 bash route-ci.sh

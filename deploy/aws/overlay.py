@@ -21,8 +21,24 @@ def adapt(out):
         throw Error("AWS staging boundary mismatch");
       '''
     swap('server/environment.mjs','const stageRef =','if (env.APP_ENV === "staging" && env.STRIPE_ENVIRONMENT',guard)
+    # AWS must never recover configuration from preview build-time credentials.
+    swap('src/lib/public-config.ts',"// Vite's build-time","\n}",f'''// Runtime-only configuration on AWS.
+export function publicSetting(key: PublicSetting): string | undefined {{
+  const value = typeof window !== "undefined"
+    ? window.__MATRIXKEEP_PUBLIC__?.[key]
+    : process.env[key] || process.env[key.slice(5)];
+  if ((key === "VITE_APP_ORIGIN" || key === "VITE_SUPABASE_URL") && value !== "{origin}")
+    throw Error("Invalid AWS public origin");
+  return value;''')
+    key_guard='''for (const [key,role] of [[env.SUPABASE_PUBLISHABLE_KEY,"anon"],[env.SUPABASE_SERVICE_ROLE_KEY,"service_role"]]) {
+        if (!key || key.split(".").length !== 3) throw Error("Missing staging JWT");
+        const claims = JSON.parse(Buffer.from(key.split(".")[1],"base64url").toString());
+        if (claims.role !== role || "ref" in claims || /supabase[.](co|com)(?:[/:]|$)/i.test(claims.iss || ""))
+          throw Error("Unexpected self-hosted key identity");
+      }'''
     swap('src/lib/connector-environment.server.ts','  const stage =','\n}',f'''  if (env["APP_ENV"] !== "staging" || env["SUPABASE_URL"] !== "{origin}" ||
           env["EXPECTED_SUPABASE_REF"]) throw Error("Invalid AWS connector target");
+      {key_guard}
       return "matrixkeep-aws-staging";''')
     swap('src/lib/spend-nango.server.ts','process.env["EXPECTED_SUPABASE_REF"] === "cdfpupivjjamhvmfcvry"',None,
          f'process.env["SUPABASE_URL"] === "{origin}" && process.env["NANGO_ENVIRONMENT"] === "dev"')
@@ -53,10 +69,7 @@ def adapt(out):
     swap('server/start.mjs','createReadinessClient(process.env.SUPABASE_URL,',None,'createReadinessClient("http://127.0.0.1:8081",')
     swap('server/environment.mjs','const required = [',None,'''if (env.STRIPE_SECRET_KEY && !/^(sk|rk)_test_/.test(env.STRIPE_SECRET_KEY))
         throw Error("Live billing key forbidden");
-      for (const [key,role] of [[env.SUPABASE_PUBLISHABLE_KEY,"anon"],[env.SUPABASE_SERVICE_ROLE_KEY,"service_role"]]) {
-        if (JSON.parse(Buffer.from(key.split(".")[1],"base64url")).role !== role)
-          throw Error("Unexpected self-hosted key role");
-      }
+      '''+key_guard+'''
       const required = [''')
     # Keep migrations and worker binaries inside the AWS build directory.
     from finops import build

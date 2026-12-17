@@ -18,8 +18,18 @@ SOURCE = Path(__file__).resolve().parents[2] / 'aws'
 PIN = 'd3e36c72bc1e826785d4199bbe40364ed7f4833e9ab6240788cff477c8c96426'
 FIELDS = ['ID','Source','Promotion','GCP evidence','AWS reference','Case','Status',
           'Live evidence','Blocker','Defect','Remediation','Retest']
-AUDIO = {'MK-2cf2756a7a80': {'en','ml','mixed','quota','silence'},
-         'MK-e713afe7da5f': {'realtime-en','realtime-ml','interrupt'}}
+CAPTURE = 'MK-2cf2756a7a80'
+SERA = 'MK-e713afe7da5f'
+LANGUAGES = {'en','ml','hi','ta'}
+AUDIO = {CAPTURE: LANGUAGES | {'mixed','quota','silence'},
+         SERA: {'realtime-'+lang for lang in LANGUAGES} | {'interrupt'}}
+EDITIONS = {'individual','business','enterprise'}
+CAPTURE_CHECKS = {'language','transcript','english_meaning','extraction','asset_reload',
+                  'document_reload','passport','tenant_denial','quota_delta','retry_once'}
+REALTIME_CHECKS = {'audible_reply','context','tenant_denial','quota_delta','session_closed'}
+NEGATIVE_CHECKS = {'quota': {'denied','no_charge','no_record'},
+                   'silence': {'no_record','no_fabrication','valid_retry'},
+                   'interrupt': {'stopped','reconnected','session_closed'}}
 CONTEXT = dict(account='093466102726', region='eu-west-2', host=HOST)
 
 
@@ -114,6 +124,26 @@ def validate_clip(file, silent):
             require(len(set(pcm[1::2]))>=3,'No usable speech signal')
 
 
+def check_sessions(result, artifacts, seen):
+    """Bind each required session to recorded input and independent evidence."""
+    key=result['id']
+    sessions=result.get('sessions')
+    require(isinstance(sessions,dict) and set(sessions)==AUDIO[key],'Incomplete session evidence')
+    for task,editions in sessions.items():
+        fields=NEGATIVE_CHECKS.get(task, CAPTURE_CHECKS if key==CAPTURE else REALTIME_CHECKS)
+        require(isinstance(editions,dict) and set(editions)==EDITIONS,'Missing edition coverage')
+        for edition,record in editions.items():
+            require(record['clip']==result['audio'][task],'Session references another clip')
+            checks=record['checks']
+            require(isinstance(checks,dict) and set(checks)==fields and
+                    all(v is True for v in checks.values()), 'Unverified session assertion')
+            if task not in NEGATIVE_CHECKS:
+                require(record['provider'] in ('openai','bedrock-openai'),'Unexpected provider')
+            proof=checked_file(artifacts,record['proof'])
+            require(proof not in seen,'Duplicate session evidence')
+            seen.add(proof)
+
+
 def apply_receipts(rows, run):
     # Protected QA runner supplies a reviewed release manifest and sanitized evidence.
     release=read_json(run/'release.json')
@@ -143,6 +173,7 @@ def apply_receipts(rows, run):
         evidence=checked_file(artifacts,result['proof'])
         require(evidence not in seen,'Duplicate case evidence')
         seen.add(evidence)
+        require(key not in AUDIO or status!='N/A','Mandatory audio requires live evidence')
         row=rows[key]
         row.update(Status=status,Blocker='')
         row['Live evidence']='sha256:'+sha(path.read_bytes()) if status in ('PASS','FAIL') else ''
@@ -156,6 +187,7 @@ def apply_receipts(rows, run):
                     require(checked_file(artifacts,digest) not in seen,'Duplicate clip evidence')
                     validate_clip(artifacts/digest,task=='silence')
                     seen.add(digest)
+                check_sessions(result,artifacts,seen)
             if 'retest' in result:
                 for k in ('Defect','Remediation','Retest'):
                     row[k]=checked_file(artifacts,result['retest'][k])

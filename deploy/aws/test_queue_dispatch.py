@@ -3,10 +3,16 @@ from queue_dispatch import prepare,ECS,REGION,ACCOUNT
 env={'PUBLIC_SUBNETS':'subnet-'+'1'*17+',subnet-'+'2'*17}
 for q in ['connector','mail']:
     env[q.upper()+'_SG']='sg-'+'0'*17
-    env[q.upper()+'_TASK']=ECS+'task-definition:mk-aws-stg-'+q+':17'
+    env[q.upper()+'_TASK']=ECS+'task-definition/mk-aws-stg-'+q+':17'
 def row(slot=300,q='mail'):
     return dict(eventSource='aws:sqs',awsRegion=REGION,eventSourceARN=f'arn:aws:sqs:{REGION}:{ACCOUNT}:mk-aws-stg-{q}.fifo',body=json.dumps({'slot':slot}),attributes={'MessageGroupId':q},messageId=str(slot))
 class Work(unittest.TestCase):
+    def test_task_revision_arn(self):
+        arn='arn:aws:ecs:eu-west-2:093466102726:task-definition/mk-aws-stg-mail:17'
+        self.assertEqual(prepare([row()],300,env)[0][2]['taskDefinition'],arn)
+        for bad in [arn.replace('definition/', 'definition:'),arn.replace('eu-west-2','us-east-1'),arn[:-3]]:
+            with self.assertRaises(ValueError):
+                prepare([row()],300,dict(env,MAIL_TASK=bad))
     def test_idle(self):
         self.assertEqual(prepare([],900,env),[])
     def test_batch_and_retry(self):

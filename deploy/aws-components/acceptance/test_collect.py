@@ -95,6 +95,66 @@ class Receipts(unittest.TestCase):
         self.result['audio']={k:self.evidence(b'transcript') for k in c.AUDIO[self.result['id']]}
         with self.assertRaises((wave.Error,EOFError)): self.check()
 
+    def audio_case(self,key):
+        # Short PCM fixtures exercise file validation only. They are never live evidence.
+        self.result.update(id=key,audio={},sessions={})
+        for i,task in enumerate(sorted(c.AUDIO[key])):
+            output=io.BytesIO()
+            with wave.open(output,'wb') as f:
+                f.setparams((1,2,8000,0,'NONE',''))
+                f.writeframes(bytes([0,1,0,2,0,3,0,4+i])*2000)
+            clip=self.evidence(output.getvalue())
+            self.result['audio'][task]=clip
+            assertions=c.NEGATIVE_CHECKS.get(task,c.CAPTURE_CHECKS if key==c.CAPTURE else c.REALTIME_CHECKS)
+            self.result['sessions'][task]={edition:dict(
+                provider='openai',clip=clip,proof=self.evidence((edition+task).encode()),
+                checks=dict.fromkeys(assertions,True)) for edition in c.EDITIONS}
+
+    def test_all_four_languages_required(self):
+        for key,task in [(c.CAPTURE,'hi'),(c.CAPTURE,'ta'),(c.SERA,'realtime-hi'),(c.SERA,'realtime-ta')]:
+            self.audio_case(key)
+            self.result['audio'].pop(task)
+            with self.assertRaisesRegex(ValueError,'Audio checklist'): self.check()
+
+    def test_capture_proof_required(self):
+        self.audio_case(c.CAPTURE)
+        record=self.result['sessions']['ta']['business']
+        for field in ['asset_reload','document_reload','passport','quota_delta','retry_once','tenant_denial']:
+            record['checks'][field]=False
+            with self.assertRaisesRegex(ValueError,'session assertion'): self.check()
+            record['checks'][field]=True
+        self.check()
+
+    def test_capture_cross_binding(self):
+        self.audio_case(c.CAPTURE)
+        record=self.result['sessions']['hi']['individual']
+        record['clip']=self.result['audio']['en']
+        with self.assertRaisesRegex(ValueError,'another clip'): self.check()
+
+    def test_duplicate_session(self):
+        self.audio_case(c.CAPTURE)
+        group=self.result['sessions']['mixed']
+        group['individual']['proof']=group['business']['proof']
+        with self.assertRaisesRegex(ValueError,'Duplicate session'): self.check()
+
+    def test_realtime_provider(self):
+        self.audio_case(c.SERA)
+        record=self.result['sessions']['realtime-hi']['enterprise']
+        record['provider']='other'
+        with self.assertRaisesRegex(ValueError,'Unexpected provider'): self.check()
+        record['provider']='bedrock-openai'
+        self.check()
+
+    def test_audio_na_rejected(self):
+        self.result.update(id=c.CAPTURE,status='N/A',reason=self.evidence(b'reason'),
+                           owner_review=self.evidence(b'reviewer'))
+        with self.assertRaisesRegex(ValueError,'Mandatory audio'): self.check()
+
+    def test_missing_edition(self):
+        self.audio_case(c.CAPTURE)
+        self.result['sessions']['quota'].pop('enterprise')
+        with self.assertRaisesRegex(ValueError,'Missing edition'): self.check()
+
     def test_empty_speech(self):
         output=io.BytesIO()
         with wave.open(output,'wb') as f:

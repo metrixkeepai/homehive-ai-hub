@@ -23,7 +23,7 @@ for proxy in gateway files; do
     docker build -t "mk-local/$proxy:check" -f - "$scratch"
   docker run --rm --network none --entrypoint nginx "mk-local/$proxy:check" -t
 done
-for spec in auth=supabase/gotrue@sha256:85c8323c05854ba911a8b2968c513e7e1b4cf7ebf75a30124ae923e7127cf01f rest=postgrest/postgrest@sha256:c7cd7e265a85b05248abf53f4473fcec7e327c282d0bd0cf60f1551996d09fcf storage=supabase/storage-api@sha256:a312c1b1b0b241fe9bdddcd53f006056d9660db1c9e2e2bcca2180db0e0a77e8; do
+for spec in auth=supabase/gotrue@sha256:85c8323c05854ba911a8b2968c513e7e1b4cf7ebf75a30124ae923e7127cf01f storage=supabase/storage-api@sha256:a312c1b1b0b241fe9bdddcd53f006056d9660db1c9e2e2bcca2180db0e0a77e8; do
   ref=$(pull "${spec#*=}")
   echo "base ${spec%=*} $ref"
   docker tag "$ref" "mk-local/${spec%=*}:check"
@@ -36,6 +36,8 @@ for item in systeminformation:5.33.16:R+Lh69IJXfJj6bfyH1In5cIR9FTr4hBS39YvlZHZjs
   mkdir "$scratch/$pkg"
   tar xzf "$scratch/pkg.tgz" --strip-components=1 -C "$scratch/$pkg"
 done
+docker tag mk-local/rest:review mk-local/rest:check
+cp -r ../../proof "$evidence/rest-runtime"
 bash auth-rebuild.sh "$evidence"
 docker tag mk-local/runtime:check mk-local/web:check
 docker tag mk-local/migrator:check mk-local/migrate:check
@@ -47,20 +49,15 @@ for c in "${components[@]}"; do
   src="mk-local/$c:check"
   case "$c" in
     rest)
-      # A static binary can produce no package inventory. Preserve version evidence,
-      # but never count version output as a complete vulnerability scan.
-      docker image inspect --format '{{json .Config.Entrypoint}} {{json .Config.Cmd}}' "$src"
-      exe=$(docker image inspect --format '{{index .Config.Cmd 0}}' "$src")
-      [[ ${exe##*/} == postgrest ]]
-      docker run --rm --network none --entrypoint "$exe" "$src" --version | tee "$evidence/rest-version.txt"
+      test "$(docker image inspect --format '{{.Id}}' "$src")" = "$(cat "$evidence/rest-runtime/rest-id.txt")"
+      docker run --rm --network none "$src" --version | tee "$evidence/rest-version.txt"
       grep -F '14.18' "$evidence/rest-version.txt" || failed=1
-      # Capture artifact-level evidence independently of the language scanner.
-      # No software composition clearance from a binary hash alone.
       cid=$(docker create --network none "$src")
       docker export "$cid" | python3 -B rest_inventory.py "$evidence" || failed=1
-      docker cp "$cid:$exe" "$scratch/postgrest"
-      python3 -B hackage_review.py "$scratch/postgrest" "$evidence" || failed=1
+      docker cp "$cid:/bin/postgrest" "$scratch/postgrest"
+      echo "48ad171a84e1b63cd5e85534128e5bd26604be355808ff932f4d106c8f01fcf4  $scratch/postgrest" | sha256sum -c -
       docker rm "$cid" >/dev/null
+      python3 -B ../aws-components/rest/graph_gate.py "$evidence/rest-runtime" || failed=1
       ;;
     *)
       user=$(docker image inspect --format '{{.Config.User}}' "$src")
@@ -135,7 +132,7 @@ for c in "${components[@]}"; do
 done
 # Run the actual final candidate on the disposable database, in addition to upstream regression.
 bash auth-executable.sh "$evidence" || failed=1
-MK_AUTH_CANDIDATE=1 bash auth-ci.sh || failed=1
+MK_AUTH_CANDIDATE=1 REST_CANDIDATE=1 bash ../aws-components/contract/check.sh || failed=1
 scanner=$(pull aquasec/trivy@sha256:bcc376de8d77cfe086a917230e818dc9f8528e3c852f7b1aff648949b6258d1c)
 echo "scanner $scanner"
 mkdir "$scratch/cache"
@@ -163,6 +160,11 @@ PY
     echo "incomplete scan $c"
     failed=1
   fi
+  python3 -B ../aws-components/release/oci_export.py add "$evidence" "$scratch/image.tar" "$c" || failed=1
   rm -f "$scratch/image.tar"
 done
+python3 -B ../aws-components/release/oci_export.py verify "$evidence" "$GITHUB_SHA" || failed=1
+if [[ -f $evidence/oci-index.json ]]; then
+  jq -r '.images|to_entries[]|[.key,.value.manifest,.value.config]|@tsv' "$evidence/oci-index.json"
+fi
 exit "$failed"

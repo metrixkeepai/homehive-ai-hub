@@ -73,7 +73,7 @@ resource "aws_sqs_queue_policy" "tls" {
 }
 
 # Creating even a disabled mapping requires an existing function with receive
-# permissions. The root must supply a verified alias in a later reviewed change.
+# permissions. Use a verified external alias or the reviewed managed runtime.
 variable "dispatch_alias" {
   type    = string
   default = null
@@ -83,9 +83,9 @@ variable "dispatch_alias" {
   }
 }
 resource "aws_lambda_event_source_mapping" "dispatch" {
-  for_each                = var.dispatch_alias == null ? {} : aws_sqs_queue.wake
+  for_each                = var.dispatch_alias == null && var.runtime == null ? {} : aws_sqs_queue.wake
   event_source_arn        = each.value.arn
-  function_name           = var.dispatch_alias
+  function_name           = var.runtime == null ? var.dispatch_alias : aws_lambda_alias.dispatch["live"].arn
   batch_size              = 10
   enabled                 = false
   function_response_types = ["ReportBatchItemFailures"]

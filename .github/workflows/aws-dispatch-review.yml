@@ -2,7 +2,7 @@ name: AWS FIFO module validation
 on:
   push:
     branches: [feature/aws-staging-native]
-    paths: ['deploy/aws-components/dispatch/**', '.github/workflows/aws-dispatch-review.yml']
+    paths: ['deploy/aws/queue_dispatch.py', 'deploy/aws/test_queue_dispatch.py', 'deploy/aws-components/dispatch/**', '.github/workflows/aws-dispatch-review.yml']
 permissions:
   contents: read
 jobs:
@@ -20,6 +20,9 @@ jobs:
         run: |
           set -euo pipefail
           PYTHONPATH=../../aws python3 -B -m unittest dispatch_test test_queue_dispatch
+          digest=$(python3 package.py)
+          test "$digest" = "$(python3 package.py)"
+          echo "$digest  dispatcher.zip" | sha256sum -c -
           cp ../../aws/.terraform.lock.hcl .
           curl -fsSL https://releases.hashicorp.com/terraform/1.12.2/terraform_1.12.2_linux_amd64.zip -o "$RUNNER_TEMP/tf.zip"
           echo "1eaed12ca41fcfe094da3d76a7e9aa0639ad3409c43be0103ee9f5a1ff4b7437  $RUNNER_TEMP/tf.zip" | sha256sum -c -

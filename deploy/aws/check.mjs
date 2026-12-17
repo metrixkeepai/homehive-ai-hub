@@ -41,6 +41,24 @@ adapt(out)`,dir]);
  for (const override of [{STRIPE_SECRET_KEY:'sk_live_fixture'},{SUPABASE_PUBLISHABLE_KEY:fixture('service_role')},{APP_ENV:'production'},{SUPABASE_URL:'https://x.supabase.co'},{VITE_SUPABASE_URL:'https://x.supabase.co'},{STRIPE_ENVIRONMENT:'live'},{APP_ORIGIN:'https://matrixkeep.com'},{NANGO_ENVIRONMENT:'prod'},{EXPECTED_SUPABASE_REF:'x'}])
    assert.throws(()=>validateEnvironment({...env,...override}));
  assert.throws(()=>connectorProject({...env,APP_ENV:'production'}));
+ for (const [name,role] of [['SUPABASE_PUBLISHABLE_KEY','anon'],['SUPABASE_SERVICE_ROLE_KEY','service_role']]){
+   for(const hosted of [{ref:'oldproject'},{iss:'https://oldproject.supabase.co/auth/v1'}]){
+     const token='x.'+Buffer.from(JSON.stringify({role,...hosted})).toString('base64url')+'.x';
+     const invalid={...env,[name]:token};
+     assert.throws(()=>validateEnvironment(invalid),/self-hosted key identity/);
+     assert.throws(()=>connectorProject(invalid),/self-hosted key identity/);
+   }
+ }
+ const {publicSetting}=await import(dir+'/src/lib/public-config.ts');
+ assert.doesNotMatch(readFileSync(dir+'/src/lib/public-config.ts','utf8'),/import\.meta\.env/);
+ try {
+   globalThis.window={};
+   assert.throws(()=>publicSetting('VITE_SUPABASE_URL'),/Invalid AWS public origin/);
+   globalThis.window.__MATRIXKEEP_PUBLIC__={VITE_SUPABASE_URL:'https://oldproject.supabase.co'};
+   assert.throws(()=>publicSetting('VITE_SUPABASE_URL'),/Invalid AWS public origin/);
+   globalThis.window.__MATRIXKEEP_PUBLIC__.VITE_SUPABASE_URL=host;
+   assert.equal(publicSetting('VITE_SUPABASE_URL'),host);
+ } finally {delete globalThis.window}
  const baseline=JSON.parse(readFileSync('baseline.json'));
  assert.equal(baseline.revision.digest,baseline.revision.containers[0].image);
  assert.equal(baseline.service.traffic[0].revisionName,baseline.revision.revision);

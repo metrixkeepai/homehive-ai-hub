@@ -28,7 +28,7 @@ def prepare(records, now, env):
     result=[]
     for (q,slot),ids in batches.items():
         rev=env[q.upper()+'_TASK']
-        if not re.fullmatch(ECS+'task-definition:'+PREFIX+'-'+q+':[1-9][0-9]*',rev):
+        if not re.fullmatch(ECS+'task-definition/'+PREFIX+'-'+q+':[1-9][0-9]*',rev):
             raise ValueError('Unapproved task family')
         subnets=env['PUBLIC_SUBNETS'].split(',')
         sg=env[q.upper()+'_SG']
