@@ -9,6 +9,10 @@ jobs:
   proof:
     runs-on: ubuntu-24.04
     timeout-minutes: 12
+    strategy:
+      fail-fast: false
+      matrix:
+        replica: [1, 2]
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
@@ -26,7 +30,7 @@ jobs:
           ref=supabase/gotrue@sha256:85c8323c05854ba911a8b2968c513e7e1b4cf7ebf75a30124ae923e7127cf01f
           docker pull --platform linux/amd64 "$ref"
           docker tag "$ref" mk-local/auth:check
-          bash auth-rebuild.sh "$proof"
+          bash ../aws-components/auth/verify-build.sh "$proof"
           user=$(docker image inspect --format '{{.Config.User}}' mk-local/auth:check)
           printf 'FROM mk-local/auth:check\nUSER 0\nRUN apk upgrade --no-cache\nUSER %s\n' "${user:-0}" | docker build -t mk-local/auth:proof -
           docker tag mk-local/auth:proof mk-local/auth:check
@@ -39,6 +43,7 @@ jobs:
           grep -E 'data_row.go:[0-9]+' "$proof/decoder.asm" | grep -E 'CMP|TEST|J[A-Z]+|panicSlice' | head -65
           docker run --rm --network none --entrypoint sha256sum mk-local/auth:check /usr/local/bin/auth
           test -s "$proof/auth-binary.sha256"
+          if [[ "${{ matrix.replica }}" == 2 ]]; then exit "$identity_status"; fi
           MK_AUTH_CANDIDATE=1 bash auth-ci.sh
           scratch=$(mktemp -d)
           evidence=$proof
@@ -76,6 +81,6 @@ jobs:
       - if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: auth-review-only
+          name: auth-review-only-${{ matrix.replica }}
           path: ${{ runner.temp }}/proof
           retention-days: 7
