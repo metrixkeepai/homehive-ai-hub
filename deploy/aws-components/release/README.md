@@ -37,3 +37,13 @@ This verifies the original publisher identity in the receipt. A different role n
 ```sh
 (cd deploy/aws-components/release && python3 -B -m unittest -q test_release_manifest)
 ```
+
+## Assemble local review evidence
+
+In the hosted AWS validation job, after verifying all ten OCI layouts and collecting the REST graph results, run from the checkout root
+
+```sh
+python3 -B deploy/aws-components/release/assemble_review.py
+```
+
+This writes private, unsigned review materials under `$RUNNER_TEMP/mk-private-review` and requires an exact match to the independently recomputed OCI index. It does not upload images, attest to the trustworthiness of a runner, waive findings or grant publication. Preserve verified layouts privately within an authorised release job. If the layouts are discarded, a later build must reproduce the approved identities or undergo fresh review.

@@ -55,3 +55,22 @@ class Archive(TestCase):
     def test_wrong_scan(self):
         (self.e/'auth.json').write_bytes(raw(dict(Metadata=dict(ImageID='wrong'))))
         with self.assertRaises(ValueError):add(self.e,self.archive(self.layer),'auth')
+
+    def test_unsigned_review(self):
+        from assemble_review import assemble
+        for n in NAMES:
+            add(self.e,self.archive(self.layer),n)
+        (self.e/'oci-index.json').write_bytes(raw(verify(self.e,self.revision)))
+        rest=self.e/'rest-runtime'
+        rest.mkdir()
+        (rest/'cabal.cdx.json').write_text('{}')
+        (rest/'current-osv.json').write_text('[]')
+        out=self.e.parent/'review'
+        assemble(self.e,out,self.revision,'123')
+        self.assertEqual(sorted(p.name for p in out.iterdir()),NAMES)
+        doc=parse((out/'rest'/'provenance.json').read_bytes())
+        self.assertTrue(doc['predicate']['buildDefinition']['internalParameters']['unsigned'])
+        self.assertEqual(doc['subject'][0]['digest']['sha256'],hashbytes((out/'rest'/'manifest.json').read_bytes())[7:])
+        (self.e/'oci-index.json').write_text('{}')
+        with self.assertRaises(ValueError):
+            assemble(self.e,self.e.parent/'other',self.revision,'123')
