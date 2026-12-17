@@ -24,6 +24,8 @@ jobs:
           cabal list --simple-output | awk '$1 ~ /^(crypton|network|http-client|wai|auto-update|iproute|http-semantics|recv|network-control|time-manager|wai-logger|postgresql-libpq|hasql|prometheus-client|aeson|scientific|warp|http2|jose-jwt|unordered-containers)$/ {v[$1]=$2} END {for(i in v) print "INDEX", i,v[i]}'
           wait "$compiler"
           ghc --version
+          ghc-pkg list | grep -E '(Cabal|process-|base-)'
+          grep -nER 'readFloat|numberToRational' src || test $? = 1
           printf 'packages: postgrest.cabal\ntests: False\nindex-state: 2026-12-16T23:29:40Z\n' > cabal.project
           # Upstream freeze contains only a stale index date and overrides cabal.project.
           test "$(cat cabal.project.freeze)" = 'index-state: hackage.haskell.org 2026-08-10T16:58:32Z'
@@ -35,8 +37,11 @@ jobs:
           tar xf jose.tar.gz --strip-components=1 -C jose
           grep -F 'crypton >= 0.32' jose/jose-jwt.cabal
           echo 'packages: jose/jose-jwt.cabal' >> cabal.project
-          echo 'constraints: Cabal >=3.18.1.0, process >=1.6.23.0, crypton ==1.0.4, cryptonite <0, aeson >=2.2.5.1, http2 >=5.4.14, warp >=3.4.17, scientific >=0.3.9.0, unordered-containers >=0.2.21.1, time-manager >=0.5 && <0.6' >> cabal.project
-          cabal build exe:postgrest --dry-run --disable-tests
+          echo 'constraints: any.Cabal >=3.18.1.0, any.process >=1.6.23.0, crypton ==1.0.5, cryptonite <0, aeson >=2.2.5.1, http2 >=5.4.14, warp >=3.4.17, scientific >=0.3.9.0, unordered-containers >=0.2.21.1, time-manager >=0.5 && <0.6' >> cabal.project
+          if ! cabal build exe:postgrest --dry-run --disable-tests; then
+            echo 'Blocked by setup or compiler dependencies. Retain the previous graph for review only.'
+            exit 1
+          fi
           cp dist-newstyle/cache/plan.json solved.json
           cabal freeze --disable-tests
           cat cabal.project.freeze
@@ -148,4 +153,5 @@ jobs:
       - name: Enforce all advisory blocks including compiler libraries
         if: always()
         run: |
+          test -s graph-osv.json
           jq -e 'length > 0 and all(.[]; (.[1].vulns // [] | length) == 0 and (.[1].next_page_token // "") == "")' graph-osv.json
