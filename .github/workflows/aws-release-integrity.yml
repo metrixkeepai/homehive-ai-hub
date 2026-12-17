@@ -7,7 +7,7 @@ on:
       - 'deploy/aws-components/release/**'
       - 'deploy/aws-components/planning/**'
       - 'deploy/aws-components/acceptance/**'
-      - 'deploy/aws-components/rest/cabal.project.freeze'
+      - 'deploy/aws-components/rest/**'
 permissions:
   contents: read
 jobs:
@@ -21,6 +21,6 @@ jobs:
       - name: Check private plan, release reconciliation and acceptance evidence
         run: |
           set -euo pipefail
-          for suite in release planning acceptance; do
+          for suite in release planning acceptance rest; do
             (cd "deploy/aws-components/$suite" && python3 -B -m unittest discover -v)
           done
