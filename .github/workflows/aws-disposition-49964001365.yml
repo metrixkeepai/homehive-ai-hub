@@ -1,0 +1,65 @@
+name: MatrixKeep scoped VEX signature only
+on:
+  push:
+    branches: [feature/aws-staging-native]
+    paths: ['.github/workflows/aws-disposition-49964001365.yml']
+permissions: {}
+jobs:
+  receipt:
+    if: github.repository_id == '1414320559' && github.ref == 'refs/heads/feature/aws-staging-native'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 4
+    permissions:
+      contents: read
+      actions: read
+      attestations: write
+      id-token: write
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Bind the exact retained record to its original signed builder subjects
+        working-directory: deploy/aws-components/release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          echo '7814772a24884fcfeff9bc696e15fbb4521354dead24f98f6e7eb6f67e9a2d92  ../security/retained-49964001365.json' | sha256sum -c -
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/17074819595/zip" > proof.zip
+          echo '4497a137fe752f6d32562fde9315632665e6ad3e20ab5605c47a75e4d83c7af7  proof.zip' | sha256sum -c -
+          unzip -q proof.zip build-record.json builder.sigstore.json
+          gh attestation verify build-record.json --bundle builder.sigstore.json --repo "$GITHUB_REPOSITORY" --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/aws-staging-validate.yml" --source-ref "$GITHUB_REF" --source-digest 410165eb49d3cfde202f6b346ebb5c291d44e9a5 --deny-self-hosted-runners --predicate-type https://slsa.dev/provenance/v1 --format json > verified.json
+          python3 -B - <<'PY'
+          import json,pathlib
+          from protected_transfer import subjects,require
+          root=pathlib.Path('../security')
+          r=json.loads((root/'retained-49964001365.json').read_bytes())
+          b=subjects(json.load(open('verified.json')),open('build-record.json','rb').read(),r['revision'],r['run'],r['attempt'],r['zip'],'688192993f3c09e8e0acf184306a5b1959bc52ccf6d898cf3157a78ab5ecf42d')
+          require(b=={k:v for k,v in r.items() if k not in ('artifact','zip')})
+          v=json.loads((root/'final-49964001365.vex.json').read_bytes())
+          require(len(v['statements'])==3)
+          for s,(name,code,status) in zip(v['statements'],[('auth','CVE-2026-32286','fixed'),('rest','HSEC-2026-0006','not_affected'),('rest','HSEC-2023-0007','not_affected')]):
+              product,=s['products']
+              require(product['@id']=='urn:'+b['images'][name]['manifest'] and product['hashes']=={'sha-256':b['images'][name]['manifest'][7:]})
+              require(s['vulnerability']['name']==code and s['status']==status)
+          print('15 signed subjects checked. Raw scan hold preserved.')
+          PY
+      - uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6
+        id: review
+        with:
+          subject-path: deploy/aws-components/security/retained-49964001365.json
+          predicate-type: https://openvex.dev/ns/v0.2.0
+          predicate-path: deploy/aws-components/security/final-49964001365.vex.json
+          push-to-registry: false
+          create-storage-record: false
+      - name: Verify the custom signature and exact signed predicate
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BUNDLE: ${{ steps.review.outputs.bundle-path }}
+        run: |
+          set -euo pipefail
+          gh attestation verify deploy/aws-components/security/retained-49964001365.json --bundle "$BUNDLE" \
+            --repo "$GITHUB_REPOSITORY" --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/aws-disposition-49964001365.yml" \
+            --source-ref "$GITHUB_REF" --source-digest "$GITHUB_SHA" --deny-self-hosted-runners \
+            --predicate-type https://openvex.dev/ns/v0.2.0 --format json > "$RUNNER_TEMP/checked.json"
+          jq -e --slurpfile p "deploy/aws-components/security/final-49964001365.vex.json" 'length==1 and .[0].verificationResult.statement.predicate==$p[0]' "$RUNNER_TEMP/checked.json"

@@ -1,0 +1,74 @@
+{
+  "@context": "https://openvex.dev/ns/v0.2.0",
+  "@id": "https://github.com/metrixkeepai/homehive-ai-hub/actions/runs/49964001365#retained-technical-disposition",
+  "author": "MatrixKeep AWS staging release review. Owner accepted scoped technical dispositions only. No publication authority.",
+  "timestamp": "2026-12-17T12:52:24Z",
+  "version": 2,
+  "statements": [
+    {
+      "vulnerability": {
+        "@id": "https://pkg.go.dev/vuln/GO-2026-4518",
+        "name": "CVE-2026-32286",
+        "aliases": [
+          "GHSA-jqcq-xjh3-6g23"
+        ]
+      },
+      "products": [
+        {
+          "@id": "urn:sha256:a545a4ab4dd35080f874fff9cfe8efb40f03c0db6f35606ea938a74ad90da588",
+          "hashes": {
+            "sha-256": "a545a4ab4dd35080f874fff9cfe8efb40f03c0db6f35606ea938a74ad90da588"
+          }
+        }
+      ],
+      "status": "fixed",
+      "status_notes": "Local DataRow.Decode guard verified in reproducible binary 097296f00038c5c48e3e8b38f59cec3680c28fdf5f6dab359d8d96992938791e. Upstream v2.3.3 remains affected. No general exemption. Run 49964001365. See REPLACEMENT-49964001365.md. Scope limited to this exact build and reviewed paths. No scanner waiver. Reopen for any change."
+    },
+    {
+      "vulnerability": {
+        "@id": "https://osv.dev/vulnerability/HSEC-2026-0006",
+        "name": "HSEC-2026-0006"
+      },
+      "products": [
+        {
+          "@id": "urn:sha256:7c6307abbaeab4443092939f9ede8cf13606d2424d9c78401b86034dd37fc9f8",
+          "hashes": {
+            "sha-256": "7c6307abbaeab4443092939f9ede8cf13606d2424d9c78401b86034dd37fc9f8"
+          },
+          "subcomponents": [
+            {
+              "@id": "pkg:hackage/Cabal@3.14.2.0"
+            }
+          ]
+        }
+      ],
+      "status": "not_affected",
+      "justification": "component_not_present",
+      "impact_statement": "The 231-unit executable dependency closure excludes Cabal. Setup uses a patched local library. No runtime configure operation.",
+      "status_notes": "Run 49964001365. See REPLACEMENT-49964001365.md. Scope limited to this exact build and reviewed paths. No scanner waiver. Reopen for any change."
+    },
+    {
+      "vulnerability": {
+        "@id": "https://osv.dev/vulnerability/HSEC-2023-0007",
+        "name": "HSEC-2023-0007"
+      },
+      "products": [
+        {
+          "@id": "urn:sha256:7c6307abbaeab4443092939f9ede8cf13606d2424d9c78401b86034dd37fc9f8",
+          "hashes": {
+            "sha-256": "7c6307abbaeab4443092939f9ede8cf13606d2424d9c78401b86034dd37fc9f8"
+          },
+          "subcomponents": [
+            {
+              "@id": "pkg:hackage/base@4.18.3.0"
+            }
+          ]
+        }
+      ],
+      "status": "not_affected",
+      "justification": "vulnerable_code_not_in_execute_path",
+      "impact_statement": "No reachable Numeric.readFloat identified. Bounded GHC readers and four guarded incoming branches only. RPC arguments use parameter binding or PostgreSQL record conversion. See REPLACEMENT-49964001365.md for scope.",
+      "status_notes": "Run 49964001365. See REPLACEMENT-49964001365.md. Scope limited to this exact build and reviewed paths. No scanner waiver. Reopen for any change."
+    }
+  ]
+}
