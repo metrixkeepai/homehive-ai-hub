@@ -72,13 +72,32 @@ resource "aws_sqs_queue_policy" "tls" {
   })
 }
 
-# Independent review only. No grants, producers or activation.
+# Creating even a disabled mapping requires an existing function with receive
+# permissions. The root must supply a verified alias in a later reviewed change.
+variable "dispatch_alias" {
+  type    = string
+  default = null
+  validation {
+    condition     = var.dispatch_alias == null || var.dispatch_alias == "arn:aws:lambda:eu-west-2:093466102726:function:mk-aws-stg-dispatch:live"
+    error_message = "Only the dedicated staging dispatcher alias is allowed."
+  }
+}
 resource "aws_lambda_event_source_mapping" "dispatch" {
-  for_each                = aws_sqs_queue.wake
+  for_each                = var.dispatch_alias == null ? {} : aws_sqs_queue.wake
   event_source_arn        = each.value.arn
-  function_name           = "arn:aws:lambda:eu-west-2:093466102726:function:mk-aws-stg-dispatch:live"
+  function_name           = var.dispatch_alias
   batch_size              = 10
   enabled                 = false
   function_response_types = ["ReportBatchItemFailures"]
   depends_on              = [aws_sqs_queue_policy.tls, aws_sqs_queue_redrive_allow_policy.source]
+}
+
+output "review" {
+  value = {
+    queues   = sort([for q in aws_sqs_queue.wake : q.name])
+    failures = sort([for q in aws_sqs_queue.failed : q.name])
+    mappings = length(aws_lambda_event_source_mapping.dispatch)
+    tls      = length(aws_sqs_queue_policy.tls)
+    redrive  = length(aws_sqs_queue_redrive_allow_policy.source)
+  }
 }

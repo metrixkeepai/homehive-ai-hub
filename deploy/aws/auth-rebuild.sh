@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 [[ ${RUNNER_ENVIRONMENT:-} == github-hosted && ${GITHUB_REPOSITORY:-} == metrixkeepai/homehive-ai-hub && ${GITHUB_REF:-} == refs/heads/feature/aws-staging-native ]]
-out=$1
+out=$(cd "$1" && pwd)
 work=$(mktemp -d "$RUNNER_TEMP/mk-auth.XXXXXXXX")
 trap 'rm -rf "$work"' EXIT
 cd "$work"
@@ -32,6 +32,8 @@ pathlib.Path('original-row.src').write_text(s)
 dest.write_text(s.replace(old,'if msgSize < 0 || len(src[rp:]) < msgSize {'))
 
 PY
+echo "6cf3e036a8ac399d981060253720d5fbb0cd026d1fb1808540cd6dfc9771aa4c  original-row.src" | sha256sum -c -
+echo "c9deb828e74f5bc7396df0861ee493026aa994dbc58796fd927342ffa6b4a853  $PGROW" | sha256sum -c -
 sha256sum original-row.src "$PGROW" > "$out/auth-source-hashes.txt"
 mkdir mkrowcheck
 cat >mkrowcheck/row_test.go <<'TEST'
@@ -44,8 +46,46 @@ func TestRoundTrip(t *testing.T){
     if err:=dst.Decode(buf[5:]);err!=nil || len(dst.Values)!=3 || dst.Values[0]!=nil || string(dst.Values[2])!="staging" {t.Fatal("row decode")}
 }
 TEST
-go test -mod=vendor ./mkrowcheck
-go build -trimpath -mod=vendor -buildvcs=false -ldflags '-X github.com/supabase/auth/internal/utilities.Version=v2.199.0-mk.1' -o "$work/auth" .
+export GOCACHE="$work/first-cache"
+export GOAMD64=v1 GOEXPERIMENT='' GOFLAGS='' GOMAXPROCS=2 SOURCE_DATE_EPOCH=1704067200
+go env GOARCH GOAMD64 GOTOOLCHAIN GOEXPERIMENT
+cp "$PGROW" "$out/backport.go"
+cp original-row.src "$out/original.go"
+cat > mkrowcheck/validation_test.go <<'GO'
+package mkrowcheck
+import ("testing"; "encoding/binary"; pg "github.com/jackc/pgproto3/v2")
+func TestRejectInvalidLengths(t *testing.T) {
+  var row pg.DataRow
+  for _,n:= range []int32{-2147483648,-1024,-2,1,2147483647} {
+    data:=make([]byte,6)
+    binary.BigEndian.PutUint16(data,1)
+    binary.BigEndian.PutUint32(data[2:],uint32(n))
+    if row.Decode(data)==nil {t.Fatal("invalid length accepted")}
+  }
+  for i:=0;i<6;i++ {if row.Decode([]byte{0,1,0,0,0,0}[:i])==nil {t.Fatal("truncated row accepted")}}
+}
+GO
+go test -v -mod=vendor ./mkrowcheck | tee "$out/tests.txt"
+go build -gcflags=all=-c=1 -trimpath -mod=vendor -buildvcs=false -ldflags '-buildid= -w -X github.com/supabase/auth/internal/utilities.Version=v2.199.0-mk.1' -o "$work/auth" .
+sha256sum "$work/auth" | cut -d' ' -f1 > "$out/expected"
+go tool nm "$work/auth" | grep -F 'pgproto3/v2.(*DataRow).Decode' | tee "$out/symbol.txt"
+go tool objdump -s 'pgproto3/v2.*DataRow.*Decode$' "$work/auth" > "$out/decoder.asm"
+test -s "$out/decoder.asm"
+cp original-row.src "$PGROW"
+go build -gcflags=all=-c=1 -trimpath -mod=vendor -buildvcs=false -ldflags '-buildid= -w -X github.com/supabase/auth/internal/utilities.Version=v2.199.0-mk.1' -o "$work/control" .
+go tool objdump -s 'pgproto3/v2.*DataRow.*Decode$' "$work/control" > "$out/control.asm"
+test -s "$out/control.asm"
+if cmp -s "$out/decoder.asm" "$out/control.asm"; then exit 1; fi
+cp "$out/backport.go" "$PGROW"
+cmp "$PGROW" "$out/backport.go"
+mkdir "$work/independent"
+mv "$work/auth" "$work/independent/auth"
+export GOCACHE="$work/clean-cache"
+go build -gcflags=all=-c=1 -trimpath -mod=vendor -buildvcs=false -ldflags '-buildid= -w -X github.com/supabase/auth/internal/utilities.Version=v2.199.0-mk.1' -o "$work/auth" .
+sha256sum "$work/auth" "$work/independent/auth"
+cmp "$work/auth" "$work/independent/auth"
+touch "$out/reproduced"
+
 go version -m "$work/auth" > "$out/auth-modules.txt"
 cd "$work"
 mkdir image

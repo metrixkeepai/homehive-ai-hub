@@ -21,3 +21,40 @@ class Work(unittest.TestCase):
         for r in [row(0),row(3900),row(3301),row(3300,'web'),dict(row(3300),body='{"slot":3300,"command":"x"}'),dict(row(3300),awsRegion='us-east-1')]:
             with self.assertRaises(ValueError):prepare([r],3600,env)
         with self.assertRaises(ValueError):prepare([row()],300,dict(env,MAIL_TASK=env['CONNECTOR_TASK']))
+
+from unittest.mock import MagicMock, patch
+from queue_dispatch import sweep
+
+@patch('queue_dispatch.time.time',return_value=1250)
+class Sweep(unittest.TestCase):
+    def setUp(self):
+        self.db,self.sqs=MagicMock(),MagicMock()
+        self.cur=self.db.cursor.return_value.__enter__.return_value
+        self.cur.fetchone.return_value=('mk_dispatch','matrixkeep','UTC')
+        self.cur.fetchall.return_value=[('mail',1200),('connector',1200)]
+
+    def test_identity_failure_cleanup(self,clock):
+        self.cur.fetchone.return_value=('unexpected','matrixkeep','UTC')
+        with self.assertRaises(RuntimeError):
+            sweep(self.db,self.sqs)
+        self.db.rollback.assert_called_once()
+        self.sqs.send_message.assert_not_called()
+
+    def test_validate_before_first_write(self,clock):
+        for second in [('mail',1200),('other',1200),('connector',900)]:
+            self.cur.fetchall.return_value=[('mail',1200),second]
+            with self.assertRaises(ValueError):
+                sweep(self.db,self.sqs)
+        self.sqs.send_message.assert_not_called()
+
+    def test_queue_failure_isolation(self,clock):
+        self.sqs.send_message.side_effect=[TimeoutError('private detail'),{'MessageId':'ok'}]
+        with self.assertRaisesRegex(RuntimeError,'^Unconfirmed wakeup for mail$'):
+            sweep(self.db,self.sqs)
+        self.assertEqual([c.kwargs['MessageDeduplicationId'] for c in self.sqs.send_message.call_args_list],
+                         ['mail-1200','connector-1200'])
+
+    def test_empty_sweep(self,clock):
+        self.cur.fetchall.return_value=[]
+        self.assertEqual(sweep(self.db,self.sqs),[])
+        self.sqs.send_message.assert_not_called()

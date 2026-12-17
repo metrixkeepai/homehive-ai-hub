@@ -8,7 +8,20 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path='' AS $$
  SELECT 'mail', stamp FROM slot
  WHERE EXISTS(SELECT FROM matrixkeep_mail.membership_queue)
     OR EXISTS(SELECT FROM matrixkeep_mail.messages)
-    OR EXISTS(SELECT FROM matrixkeep_mail.due_reminders)
+    -- Reminders can stay due after successful submission. The sender's
+    -- claim is keyed by JSON.stringify([environment,kind,occurrence,source]).
+    -- Skip any existing claim, including uncertain SMTP outcomes. A new due
+    -- date produces a different key. The sender still re-checks ownership.
+    OR EXISTS(
+      SELECT FROM matrixkeep_mail.due_reminders r
+      WHERE NOT EXISTS (
+        SELECT FROM matrixkeep_mail.delivery d
+        WHERE d.delivery_key = encode(sha256(convert_to(
+          '["staging",' || to_json(r.kind::text)::text || ',' ||
+          to_json(r.source_id::text || ':' || r.due::text)::text || ',' ||
+          to_json(r.source_id::text)::text || ']', 'UTF8')), 'hex')
+      )
+    )
  UNION ALL
  SELECT 'connector', stamp FROM slot
  WHERE EXISTS (

@@ -27,13 +27,25 @@ class Identity(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(xml)
 
+def fixture_root(base,tmp):
+    # Mirror local module paths inside the disposable test directory. Never
+    # copy a provider cache, state file or any untracked test secret.
+    root=Path(tmp)/'aws'
+    root.mkdir()
+    module=Path('aws-components/dispatch')
+    target=root.parent/module
+    target.mkdir(parents=True)
+    for f in (base.parent/module).glob('*.tf'):
+        (target/f.name).write_bytes(f.read_bytes())
+    return root
+
 def main(legacy=False,direct=False):
     base=Path(__file__).resolve().parent
     with tempfile.TemporaryDirectory(prefix="mkt-",dir="/tmp") as tmp, HTTPServer(('127.0.0.1',0),Identity) as server:
         server.count=0
         server.reject=False
         threading.Thread(target=server.serve_forever,daemon=True).start()
-        d=Path(tmp)
+        d=fixture_root(base,tmp)
         env=dict(PATH=os.environ['PATH'],HOME=tmp,TMPDIR=tmp,AWS_CONFIG_FILE=os.devnull,AWS_SHARED_CREDENTIALS_FILE=os.devnull,AWS_STS_REGIONAL_ENDPOINTS='regional',AWS_REGION='eu-west-2',AWS_DEFAULT_REGION='eu-west-2',
                  AWS_ACCESS_KEY_ID='offline',AWS_SECRET_ACCESS_KEY='offline',AWS_SESSION_TOKEN='offline',
                  AWS_EC2_METADATA_DISABLED='true',CHECKPOINT_DISABLE='1',TF_IN_AUTOMATION='true')

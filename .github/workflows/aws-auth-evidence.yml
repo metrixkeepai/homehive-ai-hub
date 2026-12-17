@@ -26,83 +26,12 @@ jobs:
           ref=supabase/gotrue@sha256:85c8323c05854ba911a8b2968c513e7e1b4cf7ebf75a30124ae923e7127cf01f
           docker pull --platform linux/amd64 "$ref"
           docker tag "$ref" mk-local/auth:check
-          # Instrument only the ephemeral CI copy. Keep the release build command byte-for-byte.
-          python3 - <<'PY'
-          from pathlib import Path
-          s=Path('auth-rebuild.sh').read_text()
-          line,=[l for l in s.splitlines() if l.startswith('go build ')]
-          reproducible=line.replace('go build ', 'go build -gcflags=all=-c=1 ').replace("-ldflags '","-ldflags '-buildid= -w ")
-          hook=r"""
-          export GOCACHE="$work/first-cache"
-          export GOAMD64=v1 GOEXPERIMENT='' GOFLAGS='' GOMAXPROCS=2 SOURCE_DATE_EPOCH=1704067200
-          go env GOARCH GOAMD64 GOTOOLCHAIN GOEXPERIMENT
-          cp "$PGROW" "$proof/backport.go"
-          cp original-row.src "$proof/original.go"
-          cat > mkrowcheck/validation_test.go <<'GO'
-          package mkrowcheck
-          import ("testing"; "encoding/binary"; pg "github.com/jackc/pgproto3/v2")
-          func TestRejectInvalidLengths(t *testing.T) {
-            var row pg.DataRow
-            for _,n:= range []int32{-2147483648,-1024,-2,1,2147483647} {
-              data:=make([]byte,6)
-              binary.BigEndian.PutUint16(data,1)
-              binary.BigEndian.PutUint32(data[2:],uint32(n))
-              if row.Decode(data)==nil {t.Fatal("invalid length accepted")}
-            }
-            for i:=0;i<6;i++ {if row.Decode([]byte{0,1,0,0,0,0}[:i])==nil {t.Fatal("truncated row accepted")}}
-          }
-          GO
-          go test -v -mod=vendor ./mkrowcheck | tee "$proof/tests.txt"
-          """
-          after=r"""
-          sha256sum "$work/auth" | cut -d' ' -f1 > "$proof/expected"
-          go tool nm "$work/auth" | grep -F 'pgproto3/v2.(*DataRow).Decode' | tee "$proof/symbol.txt"
-          go tool objdump -s 'pgproto3/v2.*DataRow.*Decode$' "$work/auth" > "$proof/decoder.asm"
-          test -s "$proof/decoder.asm"
-          cp original-row.src "$PGROW"
-          """+reproducible.replace('"$work/auth"','"$work/control"')+r"""
-          go tool objdump -s 'pgproto3/v2.*DataRow.*Decode$' "$work/control" > "$proof/control.asm"
-          test -s "$proof/control.asm"
-          if cmp -s "$proof/decoder.asm" "$proof/control.asm"; then exit 1; fi
-          cp "$proof/backport.go" "$PGROW"
-          """
-          repeat=r"""
-          # Rebuild in the identical source path with a clean cache and the exact same inputs.
-          mkdir "$work/independent"
-          cmp "$PGROW" "$proof/backport.go"
-          mv "$work/auth" "$work/independent/auth"
-          export GOCACHE="$work/clean-cache"
-          """+reproducible+r"""
-          sha256sum "$work/auth" "$work/independent/auth"
-          if cmp "$work/auth" "$work/independent/auth"; then
-            touch "$proof/reproduced"
-          else
-            for f in "$work/auth" "$work/independent/auth"; do
-              for section in .text .rodata .gopclntab .go.buildinfo; do
-                objcopy --dump-section "$section=$work/section" "$f" "$work/copy"
-                sha256sum "$work/section"
-              done
-              readelf -SW "$f" | grep -E 'text|rodata|buildinfo|debug'
-              go version -m "$f" | grep 'build[[:space:]]'
-              go tool objdump -s 'pgproto3/v2.*DataRow.*Decode$' "$f" | sha256sum
-            done
-          fi
-          """
-          Path('auth-proof.sh').write_text(s.replace(line,hook+reproducible+after+repeat))
-          PY
-          bash auth-proof.sh "$proof"
+          bash auth-rebuild.sh "$proof"
           user=$(docker image inspect --format '{{.Config.User}}' mk-local/auth:check)
           printf 'FROM mk-local/auth:check\nUSER 0\nRUN apk upgrade --no-cache\nUSER %s\n' "${user:-0}" | docker build -t mk-local/auth:proof -
           docker tag mk-local/auth:proof mk-local/auth:check
-          docker inspect --format '{{.Id}} {{.Architecture}} {{.Config.Cmd}} {{.Config.Entrypoint}}' mk-local/auth:check | tee "$proof/image.txt"
-          id=$(docker create mk-local/auth:check)
-          docker cp "$id:/usr/local/bin/auth" "$RUNNER_TEMP/extracted"
-          docker rm "$id"
-          echo "$(cat "$proof/expected")  $RUNNER_TEMP/extracted" | sha256sum -c -
-          sha256sum "$RUNNER_TEMP/extracted"
+          bash auth-executable.sh "$proof"
           MK_AUTH_CANDIDATE=1 bash auth-ci.sh
-          # Compare the two clean builds above and bind the scan to that output.
-          docker run --rm --network none --entrypoint sh mk-local/auth:check -ec 'test "$(command -v auth)" = /usr/local/bin/auth'
           scratch=$(mktemp -d)
           evidence=$proof
           failed=0

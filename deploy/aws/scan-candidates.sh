@@ -134,6 +134,7 @@ for c in "${components[@]}"; do
   [[ $id =~ ^linux/amd64\ sha256:[0-9a-f]{64}$ ]]
 done
 # Run the actual final candidate on the disposable database, in addition to upstream regression.
+bash auth-executable.sh "$evidence" || failed=1
 MK_AUTH_CANDIDATE=1 bash auth-ci.sh || failed=1
 scanner=$(pull aquasec/trivy@sha256:bcc376de8d77cfe086a917230e818dc9f8528e3c852f7b1aff648949b6258d1c)
 echo "scanner $scanner"

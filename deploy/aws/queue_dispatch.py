@@ -81,13 +81,29 @@ def enqueue_due(sqs, queue, due_at):
 def sweep(conn, sqs):
     # Require a dedicated read-only transaction. A failed send is picked up
     # again by the next sweep because only a worker can claim or finish work.
-    with conn.cursor() as cur:
-        cur.execute('SET TRANSACTION READ ONLY')
-        cur.execute("SELECT current_user, current_database(), current_setting('TimeZone')")
-        if tuple(cur.fetchone())!=('mk_dispatch','matrixkeep','UTC'):
-            raise RuntimeError('Wrong database identity')
-        cur.execute('SELECT queue, slot FROM mk_worker.ready_queues()')
-        rows=cur.fetchall()
-    conn.rollback()
-    if len(rows)>2 or len(set(rows))!=len(rows): raise ValueError('Invalid dispatch batch')
-    return [enqueue_due(sqs, queue, slot)['MessageId'] for queue,slot in rows]
+    try:
+        with conn.cursor() as cur:
+            cur.execute('SET TRANSACTION READ ONLY')
+            cur.execute("SELECT current_user, current_database(), current_setting('TimeZone')")
+            if tuple(cur.fetchone())!=('mk_dispatch','matrixkeep','UTC'):
+                raise RuntimeError('Wrong database identity')
+            cur.execute('SELECT queue, slot FROM mk_worker.ready_queues()')
+            rows=cur.fetchall()
+    finally:
+        conn.rollback()
+    now=int(time.time())
+    if (len(rows)>len(QUEUES) or len({q for q,_ in rows})!=len(rows)
+        or any(q not in QUEUES or type(slot)!=int or slot!=now-now%300 for q,slot in rows)):
+        raise ValueError('Invalid dispatch batch')
+    sent=[]
+    errors=[]
+    for queue,slot in rows:
+        try:
+            sent.append(enqueue_due(sqs,queue,slot)['MessageId'])
+        except Exception:
+            # Never resend an ambiguous write here. Independent queues can
+            # still progress, and a future sweep uses the same per-slot key.
+            errors.append(queue)
+    if errors:
+        raise RuntimeError('Unconfirmed wakeup for '+','.join(errors))
+    return sent

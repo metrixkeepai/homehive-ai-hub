@@ -55,4 +55,4 @@ test('AWS FinOps has isolated tables, a restricted tick and no GCP callbacks',as
  await assert.rejects(asUser(a,'select * from public.finops_rows'));
 });
 """)
-    raise SystemExit(subprocess.call(['node','--test',suite],cwd=root))
+    raise SystemExit(subprocess.call(['node','--test',suite,Path(__file__).with_name('queue-test.mjs')],cwd=root))

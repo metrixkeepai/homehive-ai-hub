@@ -3,6 +3,9 @@ mock_provider "aws" {
   mock_data "aws_caller_identity" {
     defaults = { account_id = "093466102726", arn = "arn:aws:sts::093466102726:assumed-role/mk-aws-stg-deploy/offline" }
   }
+  mock_data "aws_region" {
+    defaults = { region = "eu-west-2" }
+  }
   mock_data "aws_availability_zones" {
     defaults = { names = ["eu-west-2a", "eu-west-2b"] }
   }
@@ -33,6 +36,10 @@ run "deny_wrong_account" {
 }
 run "verify_initial_safety" {
   command = plan
+  assert {
+    condition     = join(",", module.dispatch.review.queues) == "mk-aws-stg-connector.fifo,mk-aws-stg-mail.fifo" && join(",", module.dispatch.review.failures) == "mk-aws-stg-connector-failed.fifo,mk-aws-stg-mail-failed.fifo" && module.dispatch.review.mappings == 0 && module.dispatch.review.tls == 4 && module.dispatch.review.redrive == 2
+    error_message = "The full root must include exactly two secured FIFO pairs and no unverified Lambda connections."
+  }
   assert {
     condition     = alltrue([for s in aws_ecs_service.app : s.desired_count == 0]) && alltrue([for j in aws_scheduler_schedule.job : j.state == "DISABLED"]) && !aws_db_instance.db.publicly_accessible && aws_db_instance.db.storage_encrypted && aws_db_instance.db.deletion_protection && aws_s3_bucket_public_access_block.app.block_public_policy
     error_message = "The first provisioning phase must remain isolated and dormant."

@@ -1,7 +1,7 @@
 """Credential-free loopback S3/STS regression for the signed CLI and provider."""
 import os,tempfile,subprocess,json,threading,urllib.parse
 from pathlib import Path
-from registry_cli_test import HTTPServer,Identity
+from registry_cli_test import HTTPServer,Identity,fixture_root
 from registry_gate import BUCKET,KEY,LOCK,backend,plan_args,locked_review,require
 
 class Store(Identity):
@@ -58,7 +58,7 @@ def main():
         server.store={}
         server.events=[]
         threading.Thread(target=server.serve_forever,daemon=True).start()
-        work=Path(tmp)
+        work=fixture_root(base,tmp)
         url='http://127.0.0.1:'+str(server.server_port)
         for f in [*base.glob('*.tf'),base/'.terraform.lock.hcl']:
             data=f.read_text().replace('provider "aws" {','provider "aws" {\n  endpoints {\n    ecr = "'+url+'"\n    sts = "'+url+'"\n  }')
@@ -70,7 +70,7 @@ def main():
             AWS_REGION='eu-west-2',AWS_DEFAULT_REGION='eu-west-2',HTTPS_PROXY='http://127.0.0.1:1',
             HTTP_PROXY='http://127.0.0.1:1',NO_PROXY='127.0.0.1')
         def tf(*args):
-            p=subprocess.run(['terraform',*args],env=env,cwd=tmp,capture_output=True,timeout=120)
+            p=subprocess.run(['terraform',*args],env=env,cwd=work,capture_output=True,timeout=120)
             if p.returncode:raise RuntimeError((p.stderr+p.stdout)[-1600:])
             return p.stdout
         tf('init','-input=false','-lockfile=readonly','-backend-config=profile=mk-state','-no-color',
