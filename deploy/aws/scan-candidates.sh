@@ -75,7 +75,12 @@ for c in "${components[@]}"; do
       docker tag "mk-local/$c:patched" "$src"
       if [[ $c == gateway || $c == files ]]; then
         docker run --rm --network none --entrypoint nginx "$src" -t
-        if ! docker run --rm --network none --entrypoint sh "$src" -c 'v=$(apk info -v nginx | sed -n "s/^nginx-\\([0-9].*\\)$/\\1/p" | head -1); test -n "$v" && test "$(apk version -t "$v" 1.30.7-r0)" != "<"'; then
+        # APK's human-readable info output differs between releases. Check both
+        # the exact installed package record and the actual executable.
+        if ! docker run --rm --network none --entrypoint sh "$src" -ec '
+          grep -A1 "^P:nginx$" /lib/apk/db/installed | grep -Fx "V:1.30.9-r0"
+          nginx -v 2>&1 | grep -Fx "nginx version: nginx/1.30.9"
+        '; then
           echo "Blocked $c, required nginx package version unavailable"
           failed=1
         fi
@@ -87,6 +92,18 @@ for c in "${components[@]}"; do
   docker image inspect --format '{{json .Config.Entrypoint}} {{json .Config.Cmd}}' "$src" > "$evidence/$c-launch.txt"
   if [[ $c == migrate ]]; then
     docker run --rm --network none --entrypoint node "$src" --check scripts/migrate.mjs
+    # Exercise the real default command through module imports and the staging
+    # hostname guard. No reachable DB or credential is supplied.
+    code=0
+    docker run --rm --network none -e APP_ENV=staging -e AWS_DB_HOST=outside.invalid \
+      -e DATABASE_MIGRATION_URL=postgresql://mk_migrate@outside.invalid/matrixkeep \
+      "$src" > "$scratch/negative.log" 2>&1 || code=$?
+    if [[ $code != 1 ]] || ! grep -Fq 'Error: AWS database boundary mismatch' "$scratch/negative.log"; then
+      echo 'Migration command failed to enforce expected isolation'
+      failed=1
+    else
+      echo 'Migration default command passed isolated negative target test'
+    fi
   fi
   [[ $id =~ ^linux/amd64\ sha256:[0-9a-f]{64}$ ]]
 done
