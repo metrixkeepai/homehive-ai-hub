@@ -1,0 +1,115 @@
+name: AWS staging validation only — never publish
+on:
+  push:
+    branches: [feature/aws-staging-native]
+    paths:
+      - .github/workflows/aws-one-use-publisher.yml
+      - deploy/aws-components/release/validation-request.json
+permissions: {}
+jobs:
+  rehearsal:
+    if: github.repository_id == '1414320559' && github.actor_id == '340979120' && github.run_attempt == 1
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
+      attestations: write
+      id-token: write
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Synthetic channel tests and signature checks only
+        working-directory: deploy/aws-components/release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          python3 -B -m unittest test_transfer_check test_one_use
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/17074819595/zip" > proof.zip
+          python3 -B - <<'PY'
+          from transfer_check import *
+          provenance(Path('proof.zip'))
+          synthetic=Recipient(record(),os.environ['GITHUB_SHA'],os.environ['GITHUB_RUN_ID'])
+          Path('recipient.json').write_text(json.dumps(synthetic.challenge,sort_keys=True))
+          PY
+      - id: demo
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6
+        with:
+          subject-path: deploy/aws-components/release/recipient.json
+          push-to-registry: false
+          create-storage-record: false
+      - name: Confirm actual hosted subject and invocation contract
+        working-directory: deploy/aws-components/release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BUNDLE: ${{ steps.demo.outputs.bundle-path }}
+        run: |
+          set -euo pipefail
+          gh attestation verify recipient.json --repo "$GITHUB_REPOSITORY" --bundle "$BUNDLE" --source-ref "$GITHUB_REF" --source-digest "$GITHUB_SHA" --signer-digest "$GITHUB_SHA" --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/aws-one-use-publisher.yml" --deny-self-hosted-runners --predicate-type https://slsa.dev/provenance/v1 --format json > demo.json
+          jq -e --arg hash "$(sha256sum recipient.json | cut -d' ' -f1)" --arg invocation "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/attempts/1" 'length==1 and (.[0].verificationResult.statement | .subject==[{"name":"recipient.json","digest":{"sha256":$hash}}] and .predicate.runDetails.metadata.invocationId==$invocation)' demo.json
+  validate:
+    if: github.repository_id == '1414320559' && github.actor_id != '340979120' && github.run_attempt == 1 && github.ref == 'refs/heads/feature/aws-staging-native' && github.event.head_commit.message == 'Request 49964001365 validation only'
+    environment: matrixkeep-aws-staging
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    permissions:
+      contents: read
+      actions: read
+      attestations: write
+      id-token: write
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - name: Start single recipient and authenticate encrypted input
+        working-directory: deploy/aws-components/release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          MK_RELAY_IP: ${{ vars.MK_RELAY_IP }}
+          MK_RELAY_PORT: ${{ vars.MK_RELAY_PORT }}
+        run: |
+          set -euo pipefail
+          umask 077
+          ulimit -c 0
+          test -n "$MK_RELAY_IP" && test -n "$MK_RELAY_PORT"
+          test "$(git diff --name-status HEAD^ HEAD)" = $'A\tdeploy/aws-components/release/validation-request.json'
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/approvals" | jq -e 'length==1 and .[0].state=="approved" and .[0].user.id==340979120 and [.[0].environments[].id]==[30930926226]'
+          d="$RUNNER_TEMP/validation"
+          mkdir -m700 "$d"
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/17074819595/zip" > "$d/proof.zip"
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/17076065654/zip" > "$d/encrypted.zip"
+          nohup python3 -IB transfer_check.py "$d" </dev/null >/dev/null 2>&1 &
+          pid=$!
+          echo "$pid" > "$d/pid"
+          until test -s "$d/recipient.json"; do kill -0 "$pid"; sleep 2; done
+          cp "$d/recipient.json" ./recipient.json
+      - id: signed
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6
+        with:
+          subject-path: deploy/aws-components/release/recipient.json
+          push-to-registry: false
+          create-storage-record: false
+      - name: Require authenticated decryption and all ten verified identities
+        env:
+          BUNDLE: ${{ steps.signed.outputs.bundle-path }}
+        run: |
+          set -euo pipefail
+          d="$RUNNER_TEMP/validation"
+          cp "$BUNDLE" "$d/sig"
+          mv "$d/sig" "$d/proof.ready"
+          until test -s "$d/validated.json"; do kill -0 "$(cat "$d/pid")"; sleep 2; done
+          jq -e '.verifiedImages==10 and .approval==false and .published==false and .run=="49964001365"' "$d/validated.json"
+          cat "$d/validated.json"
+      - if: always()
+        name: Close recipient and remove scratch
+        run: |
+          set -eu
+          d="$RUNNER_TEMP/validation"
+          if test -s "$d/pid"; then
+            pid=$(cat "$d/pid")
+            if grep -aq transfer_check.py "/proc/$pid/cmdline" 2>/dev/null; then kill "$pid" || true; fi
+          fi
+          rm -rf -- "$d"

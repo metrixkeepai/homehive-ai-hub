@@ -102,7 +102,7 @@ def recipient_proof(data,sha,run,bundle,reviewer_id):
     path='actions/runs/'+run
     r=api(path)
     check(r['id']==int(run) and r['run_attempt']==1 and r['status']=='in_progress')
-    check(r['event']=='workflow_dispatch' and r['head_sha']==sha and r['path']==FLOW[len(repo)+1:])
+    check(r['event'] in ('workflow_dispatch','push') and r['head_sha']==sha and r['path']==FLOW[len(repo)+1:])
     check('refs/heads/'+r['head_branch']==REF and r['repository']['id']==1414320559)
     check(r['head_repository']['id']==1414320559 and r['actor']['id']!=reviewer_id
           and r['triggering_actor']['id']!=reviewer_id)
