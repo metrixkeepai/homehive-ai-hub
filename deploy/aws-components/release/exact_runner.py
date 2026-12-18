@@ -1,5 +1,5 @@
 """Hosted publication only. No persistent AWS configuration or registry login."""
-import base64, os, re, subprocess, sys, tempfile, time, urllib.request, urllib.parse
+import hashlib,zipfile,base64, os, re, subprocess, sys, tempfile, time, urllib.request, urllib.parse
 from datetime import datetime, timezone
 from pathlib import Path
 sys.path.insert(0,str(Path(__file__).resolve().parent))
@@ -96,21 +96,35 @@ def session(run,sha):
 def mark(folder,value):
     (folder/'status').write_text(value)
 
+def inputs(folder,sha,run):
+    # Verify the exact, previously signed clearance rather than searching by subject.
+    mark(folder,'clearance-archive')
+    archive=folder/'clearance.zip'
+    check(hashlib.sha256(archive.read_bytes()).hexdigest()=='2f7a6cf27c43322be964c5976ec2b875bf72f4214533417f124d86cba4fec475')
+    bundle=folder/'clearance.sigstore.json'
+    with zipfile.ZipFile(archive) as z:
+        check(z.read('candidate.json')==record())
+        check(hashlib.sha256(z.read('decision.json')).hexdigest()==EXPECTED)
+        bundle.write_bytes(z.read(bundle.name))
+    provenance(folder/'proof.zip',bundle,lambda stage:mark(folder,stage))
+    mark(folder,'sealed-archive')
+    m=parse(record())
+    sealed=folder/'matrixkeep.sealed'
+    extract(folder/'encrypted.zip',sealed,m)
+    mark(folder,'ephemeral-recipient')
+    recipient=Recipient(record(),sha,run,PUBLISH_FLOW)
+    return m,sealed,recipient,bundle
+
 def execute(folder):
     run,sha=os.environ['GITHUB_RUN_ID'],os.environ['GITHUB_SHA']
     check(os.environ['GITHUB_WORKFLOW_REF']==PUBLISH_FLOW+'@'+REF and
           os.environ['GITHUB_RUN_ATTEMPT']=='1' and os.environ['GITHUB_ACTOR_ID']==str(OP)
           and os.environ['RUNNER_ENVIRONMENT']=='github-hosted' and os.environ['GITHUB_REF']==REF
           and os.environ['GITHUB_REPOSITORY_ID']=='1414320559')
-    check(parse(Path(__file__).with_name('publication-request-50335977929.json').read_bytes())==PUBLICATION)
+    check(parse(Path(__file__).with_name('publication-request-50335977929-r2.json').read_bytes())==PUBLICATION)
     check(time.time()+1200<END)
     token=os.environ.pop('MK_READER')
-    m=parse(record())
-    mark(folder,'builder-proof')
-    provenance(folder/'proof.zip')
-    sealed=folder/'matrixkeep.sealed'
-    extract(folder/'encrypted.zip',sealed,m)
-    r=Recipient(record(),sha,run,PUBLISH_FLOW)
+    m,sealed,r,bundle=inputs(folder,sha,run)
     tmp=folder/'challenge.tmp'
     tmp.write_text(json.dumps(r.challenge,sort_keys=True))
     tmp.rename(folder/'recipient.json')
@@ -127,7 +141,7 @@ def execute(folder):
             validate(sealed,key,m,root)
         finally:
             del key
-        verify()
+        verify(bundle)
         check(time.time()+900<END)
         mark(folder,'oidc')
         env,who,deadline=session(run,sha)
@@ -138,7 +152,7 @@ def execute(folder):
             env.clear()
     report=dict(identity=who,region=REGION,revision=m['revision'],repositories=repos)
     check(check_scans(report)['digests']=={n:r['manifest'] for n,r in m['images'].items()})
-    verify()
+    verify(bundle)
     report.update(release=m['run'],record=RECORD,decision=EXPECTED,source=sha,publicationRun=run,
         validatedRun=PUBLICATION['validated'],platform='linux/amd64',published=True,deployAuthorized=False,
         restorationVerified=False,verifiedUTC=datetime.now(timezone.utc).isoformat())
@@ -151,6 +165,10 @@ if __name__=='__main__':
     folder=Path(sys.argv[1])
     try:
         execute(folder)
-    except Exception:
+    except Exception as error:
+        # Report only the controlled stage and exception class. Never expose CLI arguments.
+        status=folder/'status'
+        stage=status.read_text() if status.exists() else 'initial-identity'
+        mark(folder,stage+':'+type(error).__name__)
         (folder/'failed').touch()
         sys.exit(1)
