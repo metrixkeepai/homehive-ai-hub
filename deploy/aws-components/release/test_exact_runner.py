@@ -43,3 +43,11 @@ class TestExact(unittest.TestCase):
                 self.assertEqual(proc.call_count,3)
                 self.assertRaises(ValueError,getattr,e,'delete_repository')
             self.assertFalse(list(Path(t).iterdir()))
+
+    def test_bad_clearance_stops_before_recipient(self):
+        with tempfile.TemporaryDirectory() as tmp,patch.object(x,'Recipient') as recipient:
+            folder=Path(tmp)
+            (folder/'clearance.zip').write_bytes(b'invalid')
+            self.assertRaises(ValueError,x.inputs,folder,SHA,RUN)
+            self.assertEqual((folder/'status').read_text(),'clearance-archive')
+            recipient.assert_not_called()
