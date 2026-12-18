@@ -10,7 +10,7 @@ GUID='01234567-1234-4567-890a-0123456789ab'
 class Review(unittest.TestCase):
     def setUp(self):
         self.body=p.window(START,RUN)
-        self.stack=dict(StackName=p.STACK,StackId=p.PREFIX+'stack/'+p.STACK+'/'+GUID,
+        self.stack=dict(StackName=p.STACK,StackId=p.EXACT_STACK,
             StackStatus='UPDATE_COMPLETE',Parameters=[dict(ParameterKey=k,ParameterValue=v) for k,v in p.PARAMS.items()])
         name=p.name('open',START,RUN)
         self.change=p.PREFIX+'changeSet/'+name+'/'+GUID
@@ -56,11 +56,26 @@ class Review(unittest.TestCase):
         who=dict(Account=p.ACCOUNT,Arn='arn:aws:sts::'+p.ACCOUNT+':assumed-role/'+p.operator.split('/')[-1]+'/session')
         def reads(src,pending=False):
             return [who,dict(Stacks=[self.stack]),dict(TemplateBody=src),
-                    dict(Summaries=[dict(ChangeSetId=self.change,Status='CREATE_COMPLETE')] if pending else [])]
+                    dict(Summaries=[dict(ChangeSetId=self.change,Status='CREATE_COMPLETE',ExecutionStatus='AVAILABLE')] if pending else [])]
         with patch.object(p,'aws') as aws:
-            aws.side_effect=reads(p.original(),True)+[self.cs,dict(TemplateBody=self.body)]
+            items=reads(p.original(),True)
+            archived=[]
+            for arn in p.HISTORY:
+                label=arn.split('/')[1]
+                _,_,_,run,stamp=label.split('-')
+                start=p.datetime.strptime(stamp,'%Y%m%d%H%M%S').replace(tzinfo=p.timezone.utc)
+                items[-1]['Summaries'].append(dict(ChangeSetId=arn,Status='CREATE_COMPLETE',ExecutionStatus='AVAILABLE'))
+                archived.extend([dict(self.cs,ChangeSetId=arn,ChangeSetName=label),dict(TemplateBody=p.window(start,run))])
+            complete=items+archived+[items[-1],self.cs,dict(TemplateBody=self.body)]
+            for index,bad in [(4,dict(archived[0],ExecutionStatus='OBSOLETE')),(5,dict(TemplateBody=self.body)),(10,dict(Summaries=[]))]:
+                corrupt=complete.copy()
+                corrupt[index]=bad
+                aws.side_effect=corrupt
+                self.assertRaises(ValueError,p.inspect,START,RUN,'open',self.change,START)
+            aws.side_effect=complete
             receipt,_=p.inspect(START,RUN,'open',self.change,START)
             self.assertFalse(receipt['authorized'])
+            self.assertEqual(receipt['historicalPreviews'],p.HISTORY)
             aws.side_effect=reads(self.body)
             reverse,_=p.inspect(START,RUN,'restore',None,p.EXPIRY)
             self.assertEqual(reverse['targetSHA256'],receipt['sourceSHA256'])
