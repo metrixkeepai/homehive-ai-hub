@@ -2,6 +2,8 @@
 import json, os, subprocess, sys, re
 from pathlib import Path
 sys.path.insert(0,str(Path(__file__).resolve().parent))
+from aws_read import read as aws_read
+sys.path.insert(0,str(Path(__file__).resolve().parent))
 import publication_review as p
 
 def audit(read,expected):
@@ -31,20 +33,23 @@ def main():
     if mode=='restored':
         # Inspect the restored baseline even after the original authorisation expires.
         p.window(t,run)
-    status,opened=p.inspect(t,run,stage,None,now,restored=mode=='restored')
+    opened=p.window(t,run)
     original=p.original()
     target=opened if mode=='active' else original
     env={k:v for k,v in os.environ.items() if k in ('PATH','HOME','LANG','TMPDIR')}
     env.update(AWS_MAX_ATTEMPTS='1',AWS_IGNORE_CONFIGURED_ENDPOINT_URLS='true',AWS_EC2_METADATA_DISABLED='true')
     def api(*args):
-        return p.unpack(subprocess.check_output(['aws',*args,'--region',p.REGION,'--profile',profile,
-            '--no-cli-pager','--output','json'],stderr=subprocess.DEVNULL,env=env,timeout=40))
+        return p.unpack(aws_read(['aws',*args,'--region',p.REGION,'--profile',profile,
+            '--no-cli-pager','--output','json'],env=env,timeout=40))
     who=api('sts','get-caller-identity')
     p.require(who['Account']==p.ACCOUNT and who['Arn'].startswith('arn:aws:sts::'+p.ACCOUNT+
         ':assumed-role/AWSReservedSSO_'),'Staging SSO required')
     def read(action,*args):
         return api('iam',action,'--role-name',p.ROLE,*args)
     pin=audit(read,target['Resources']['PublishRole']['Properties'])
+    # Pending previews must never suppress role verification or permit a clean result.
+    print('Independent publisher IAM match',pin,file=sys.stderr)
+    status,_=p.inspect(t,run,stage,None,now,restored=mode=='restored')
     print(json.dumps(dict(run=run,phase=mode,policies=pin,stack=status['stack'],template=p.digest(target),
         observed=p.utc(p.datetime.now(p.timezone.utc)),account=p.ACCOUNT)))
 if __name__=='__main__':
