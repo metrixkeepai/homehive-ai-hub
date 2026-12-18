@@ -16,8 +16,10 @@ def record():
     check(hashlib.sha256(data).hexdigest()==RECORD)
     return data
 
-def provenance(proof):
-    verify()
+def provenance(proof,bundle=None,progress=lambda stage:None):
+    progress('clearance-signature')
+    verify(bundle)
+    progress('builder-archive')
     r=parse(record())
     check(hashlib.sha256(proof.read_bytes()).hexdigest()=='9d8700abb09f404f34616333f5b0c34df46561ff22c6e17e05a5898f1fc0615c')
     with tempfile.TemporaryDirectory() as t,zipfile.ZipFile(proof) as z:
@@ -25,7 +27,9 @@ def provenance(proof):
         sig=p.with_name('builder.sigstore.json')
         for path in [p,sig]:
             path.write_bytes(z.read(path.name))
+        progress("builder-signature")
         report=signed(p,WORKFLOW,BUILD,'https://slsa.dev/provenance/v1','--bundle',str(sig))
+        progress("builder-subjects")
         b=subjects(report,p.read_bytes(),BUILD,'50335977929','1',r['zip'],EVIDENCE)
         check(b=={k:v for k,v in r.items() if k not in ('zip','artifact')})
 
