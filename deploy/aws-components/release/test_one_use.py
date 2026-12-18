@@ -2,7 +2,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 from one_use import Recipient,wrap_after_authentication,label
-record=(Path(__file__).resolve().parent.parent/'security/retained-49964001365.json').read_bytes()
+record=(Path(__file__).resolve().parent.parent/'security/retained-50335977929.json').read_bytes()
 args=(record,'a'*40,'123456789')
 
 class TestHandoff(unittest.TestCase):
