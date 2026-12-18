@@ -5,11 +5,11 @@ from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import rsa, padding
 from seal import check, fingerprint, MAGIC, OAEP
 
-RECORD='7814772a24884fcfeff9bc696e15fbb4521354dead24f98f6e7eb6f67e9a2d92'
+RECORD='a601deb4f77c84bd7e88925f2504664d0f37b4685b05ff5f647b42d86a89c8ed'
 ENV=30930926226
 REF='refs/heads/feature/aws-staging-native'
 FLOW='metrixkeepai/homehive-ai-hub/.github/workflows/aws-one-use-publisher.yml'
-PUBLISH_FLOW='metrixkeepai/homehive-ai-hub/.github/workflows/aws-exact-publication.yml'
+PUBLISH_FLOW='metrixkeepai/homehive-ai-hub/.github/workflows/aws-exact-publication-50335977929.yml'
 # Deliberately empty until a reviewed publishing workflow and explicit approval.
 APPROVED_PUBLISHERS={}  # (workflow SHA, run) to independent reviewer ID
 
