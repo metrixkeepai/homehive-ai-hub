@@ -1,0 +1,66 @@
+name: MatrixKeep isolated staging rehearsal
+on:
+  push:
+    branches: [feature/aws-staging-preflight-50335977929]
+permissions:
+  contents: read
+jobs:
+  validate:
+    if: github.repository == 'metrixkeepai/homehive-ai-hub' && github.ref == 'refs/heads/feature/aws-staging-preflight-50335977929'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    env:
+      CHECKPOINT_DISABLE: "1"
+      AWS_EC2_METADATA_DISABLED: "true"
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+          ref: c1bfa3c02fa9fadd56813fc7536a6399605773de
+      - name: Verify Terraform without state or AWS credentials
+        working-directory: deploy/aws
+        run: |
+          set -euo pipefail
+          curl -fsSL https://releases.hashicorp.com/terraform/1.12.2/terraform_1.12.2_linux_amd64.zip -o "$RUNNER_TEMP/tf.zip"
+          echo "1eaed12ca41fcfe094da3d76a7e9aa0639ad3409c43be0103ee9f5a1ff4b7437  $RUNNER_TEMP/tf.zip" | sha256sum -c -
+          unzip -q "$RUNNER_TEMP/tf.zip" terraform -d "$RUNNER_TEMP"
+          "$RUNNER_TEMP/terraform" fmt -check
+          "$RUNNER_TEMP/terraform" init -input=false -backend=false -lockfile=readonly
+          "$RUNNER_TEMP/terraform" validate -no-color
+          "$RUNNER_TEMP/terraform" test -no-color
+          PATH="$RUNNER_TEMP:$PATH" python3 -B registry_cli_test.py
+          PATH="$RUNNER_TEMP:$PATH" python3 -B registry_backend_test.py
+      - name: Check source, credentials policy and isolated adapters
+        working-directory: deploy/aws
+        run: |
+          set -euo pipefail
+          (cd ../aws-components/planning && python3 -B -m unittest test_continuous_cost)
+          python3 -m unittest test_identity test_preview test_executor test_pilot test_diagnostics test_registry_gate test_registry_window test_publish test_worker_trace test_queue_dispatch
+          (cd ../aws-components/acceptance && python3 -B -m unittest test_collect)
+          (cd ../aws-components/release && python3 -B -m unittest test_release_manifest)
+          python3 acceptance.py > "$RUNNER_TEMP/live-register.csv"
+          python3 reconcile.py | cmp - evidence/ledger-review.csv
+          python3 parity.py | cmp - parity.csv
+          "$RUNNER_TOOL_CACHE"/node/24.*/x64/bin/node check.mjs
+      - name: Run embedded database checks with no application credentials
+        run: |
+          set -euo pipefail
+          node_bin=( "$RUNNER_TOOL_CACHE"/node/24.*/x64/bin )
+          export PATH="${node_bin[0]}:$PATH"
+          npm install --prefix "$RUNNER_TEMP/db" --no-audit --no-fund --ignore-scripts @electric-sql/pglite@0.5.9
+          ln -s "$RUNNER_TEMP/db/node_modules" node_modules
+          python3 deploy/aws/db-test.py
+          node --test server/email/email.test.mjs server/email/invitation-envelope.test.mjs
+  auth:
+    if: github.repository == 'metrixkeepai/homehive-ai-hub' && github.ref == 'refs/heads/feature/aws-staging-preflight-50335977929'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+          ref: c1bfa3c02fa9fadd56813fc7536a6399605773de
+      - name: Verify GoTrue and PostgREST on isolated PostgreSQL 17
+        working-directory: deploy/aws
+        run: bash auth-ci.sh
