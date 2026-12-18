@@ -3,8 +3,11 @@ on:
   push:
     branches: [feature/aws-staging-native]
     paths:
-      - deploy/aws-components/release/publication-request-50335977929-r2.json
+      - deploy/aws-components/release/publication-request-50335977929-r3.json
       - .github/workflows/aws-exact-publication-50335977929.yml
+      - deploy/aws-components/release/exact_runner.py
+      - deploy/aws-components/release/test_runner_integration.py
+      - deploy/aws-components/release/hosted_recipient_check.py
       - deploy/aws-components/release/publication_review.py
       - deploy/aws-components/release/recovery_executor.py
       - deploy/aws-components/release/publication_packet.py
@@ -30,6 +33,7 @@ jobs:
           set -euo pipefail
           aws --version | grep 'aws-cli/2'
           python3 -B -m unittest test_outbound test_one_use test_transfer_check test_publication_review test_ecr_exact test_exact_runner test_packet test_recovery_executor
+          python3 -B -m unittest -v test_runner_integration
           GH_TOKEN="${{ github.token }}" python3 -B check_decision_50335977929.py
           test "$(sha256sum ../security/retained-50335977929.json | cut -d' ' -f1)" = 'a601deb4f77c84bd7e88925f2504664d0f37b4685b05ff5f647b42d86a89c8ed'
           bash -n request-publication.sh
@@ -46,26 +50,10 @@ jobs:
           for pair in clearance:17261258636 proof:17243478995 encrypted:17244502451; do
             gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/${pair#*:}/zip" > "$d/${pair%:*}.zip"
           done
-          python3 -IB - "$d" <<'PY'
-          import os,sys
-          from pathlib import Path
-          sys.path.insert(0,str(Path.cwd()))
-          from exact_runner import inputs,verify
-          from one_use import valid,binding,label
-          from exact_runner import record,PUBLISH_FLOW
-          args=os.environ['GITHUB_SHA'],os.environ['GITHUB_RUN_ID']
-          d=Path(sys.argv[1])
-          try:
-              m,sealed,r,bundle=inputs(d,*args)
-              pub=valid(r.challenge,binding(record(),*args,PUBLISH_FLOW))
-              dummy=os.urandom(32)
-              if r.consume(pub.encrypt(dummy,label(r.challenge)))!=dummy:raise ValueError()
-              verify(bundle)
-              print('PASS: 10 retained image records, exact sealed archive, signatures and synthetic recipient round trip')
-          except Exception:
-              print((d/'status').read_text())
-              raise
-          PY
+          python3 -IB hosted_recipient_check.py "$d"
+          rm -rf -- "$d"
+          test ! -e "$d"
+          echo "PASS disposable recipient directory removed"
   publish:
     needs: checks
     if: github.repository_id == '1414320559' && github.actor_id == '96831922' && github.run_attempt == 1 && github.ref == 'refs/heads/feature/aws-staging-native' && github.event.head_commit.message == 'Request 50335977929 exact publication'
@@ -97,7 +85,7 @@ jobs:
           test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/feature/aws-staging-native" --jq .object.sha)" = "$GITHUB_SHA"
           test "$GITHUB_TRIGGERING_ACTOR" = "$GITHUB_ACTOR"
           test "$(gh api "repos/$GITHUB_REPOSITORY/collaborators/MUHAMMEDYOOSUF/permission" --jq .user.id)" = 96831922
-          test "$(git diff --name-status HEAD^ HEAD)" = $'A\tdeploy/aws-components/release/publication-request-50335977929-r2.json'
+          test "$(git diff --name-status HEAD^ HEAD)" = $'A\tdeploy/aws-components/release/publication-request-50335977929-r3.json'
           gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/approvals" | jq -e 'length==1 and .[0].state=="approved" and .[0].user.id==340979120 and [.[0].environments[].id]==[30930926226]'
           d="$RUNNER_TEMP/validation"
           mkdir -m700 "$d"

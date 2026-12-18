@@ -1,5 +1,5 @@
 """Hosted publication only. No persistent AWS configuration or registry login."""
-import hashlib,zipfile,base64, os, re, subprocess, sys, tempfile, time, urllib.request, urllib.parse
+import json,hashlib,zipfile,base64, os, re, subprocess, sys, tempfile, time, urllib.request, urllib.parse
 from datetime import datetime, timezone
 from pathlib import Path
 sys.path.insert(0,str(Path(__file__).resolve().parent))
@@ -121,7 +121,7 @@ def execute(folder):
           os.environ['GITHUB_RUN_ATTEMPT']=='1' and os.environ['GITHUB_ACTOR_ID']==str(OP)
           and os.environ['RUNNER_ENVIRONMENT']=='github-hosted' and os.environ['GITHUB_REF']==REF
           and os.environ['GITHUB_REPOSITORY_ID']=='1414320559')
-    check(parse(Path(__file__).with_name('publication-request-50335977929-r2.json').read_bytes())==PUBLICATION)
+    check(parse(Path(__file__).with_name('publication-request-50335977929-r3.json').read_bytes())==PUBLICATION)
     check(time.time()+1200<END)
     token=os.environ.pop('MK_READER')
     m,sealed,r,bundle=inputs(folder,sha,run)
@@ -160,15 +160,26 @@ def execute(folder):
     temp.write_bytes(raw(report))
     temp.rename(folder/'publication.json')
 
-if __name__=='__main__':
-    os.umask(0o077)
-    folder=Path(sys.argv[1])
+def main(folder):
     try:
         execute(folder)
     except Exception as error:
-        # Report only the controlled stage and exception class. Never expose CLI arguments.
         status=folder/'status'
         stage=status.read_text() if status.exists() else 'initial-identity'
-        mark(folder,stage+':'+type(error).__name__)
+        if not re.fullmatch('[a-z0-9-]{1,64}',stage):
+            stage='unknown'
+        # No exception text, source lines, arguments, paths or local variables.
+        tb=error.__traceback__
+        source='exact_runner.py:0'
+        while tb:
+            path=Path(tb.tb_frame.f_code.co_filename)
+            if path.parent in (Path(__file__).parent,Path(__file__).parents[2]/'aws') and re.fullmatch('[a-z0-9_]+[.]py',path.name):
+                source=path.name+':'+str(tb.tb_lineno)
+            tb=tb.tb_next
+        mark(folder,stage+':'+type(error).__name__+':'+source)
         (folder/'failed').touch()
         sys.exit(1)
+
+if __name__=='__main__':
+    os.umask(0o077)
+    main(Path(sys.argv[1]))

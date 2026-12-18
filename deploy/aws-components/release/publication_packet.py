@@ -6,7 +6,7 @@ import publication_review as p
 
 REPO='metrixkeepai/homehive-ai-hub'
 BRANCH='feature/aws-staging-native'
-PATH='deploy/aws-components/release/publication-request-50335977929-r2.json'
+PATH='deploy/aws-components/release/publication-request-50335977929-r3.json'
 FLOW='.github/workflows/aws-exact-publication-50335977929.yml'
 PIN='a601deb4f77c84bd7e88925f2504664d0f37b4685b05ff5f647b42d86a89c8ed'
 

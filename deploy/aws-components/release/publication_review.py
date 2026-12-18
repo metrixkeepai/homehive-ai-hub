@@ -114,7 +114,7 @@ def inspect(start,run,direction,change,now,restored=False,archive=None):
     opened=window(start,run)
     if restored: require(direction=='open' and not change,'Only baseline readback')
     if direction=='open' and not restored:
-        require(run not in ('50377514396','50315531876','50104977850','50197664169'),'Retired publication request')
+        require(run not in ('50389845395','50377514396','50315531876','50104977850','50197664169'),'Retired publication request')
         require(now<start+timedelta(minutes=30) and now<EXPIRY,'Expired window')
     source,target=(original(),opened) if direction=='open' else (opened,original())
     expected=name(direction,start,run)

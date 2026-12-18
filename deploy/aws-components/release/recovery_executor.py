@@ -14,7 +14,7 @@ def utc(time):
 
 def policy(phase,run,start,arn,fresh,expiry):
     if phase not in ('open','restore') or not re.fullmatch('[1-9][0-9]{10,14}',run) or run in {
-        RELEASE,'49964001365','50104977850','50197664169','50096010164','50315531876','50377514396'}:
+        RELEASE,'49964001365','50104977850','50197664169','50096010164','50315531876','50389845395','50377514396'}:
         raise ValueError('new publication request required')
     minute=timedelta(minutes=1)
     utc(start)
