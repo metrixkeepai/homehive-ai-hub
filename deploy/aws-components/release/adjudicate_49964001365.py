@@ -58,7 +58,7 @@ def inventory(report):
     check(packages,'empty inventory')
     return packages,issues
 
-FRESH='858c991e33a950943727dd832c81ee1b85e145fcc9232633cc6159da32bd9859'
+FRESH='f56a39f7dcfb9cca81aa27c2d38f2206dd4202f8e53b7c13737a45ccd9b7f479'
 def compare(name,original,current):
     old,known=inventory(original)
     new,hits=inventory(current)
