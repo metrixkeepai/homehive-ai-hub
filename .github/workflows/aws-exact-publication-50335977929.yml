@@ -5,6 +5,9 @@ on:
     paths:
       - deploy/aws-components/release/publication-request-50335977929.json
       - .github/workflows/aws-exact-publication-50335977929.yml
+      - deploy/aws-components/release/publication_review.py
+      - deploy/aws-components/release/recovery_executor.py
+      - deploy/aws-components/release/publication_packet.py
 permissions: {}
 concurrency:
   group: matrixkeep-exact-50335977929
@@ -27,6 +30,7 @@ jobs:
           aws --version | grep 'aws-cli/2'
           python3 -B -m unittest test_outbound test_one_use test_transfer_check test_publication_review test_ecr_exact test_exact_runner test_packet test_recovery_executor
           GH_TOKEN="${{ github.token }}" python3 -B check_decision_50335977929.py
+          test "$(sha256sum ../security/retained-50335977929.json | cut -d' ' -f1)" = 'a601deb4f77c84bd7e88925f2504664d0f37b4685b05ff5f647b42d86a89c8ed'
           bash -n request-publication.sh
           bash -n owner-channel.sh
   publish:
