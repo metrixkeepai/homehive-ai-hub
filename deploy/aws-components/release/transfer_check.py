@@ -1,12 +1,14 @@
-"""Release 49964001365. Validation only. No registry or AWS operations."""
+"""Release 50335977929. Validation only. No registry or AWS operations."""
 from pathlib import Path
 import sys, os, time, socket, ssl, hashlib, json, zipfile, tempfile, shutil, stat, ipaddress, re
 sys.path.insert(0,str(Path(__file__).resolve().parent))
 from one_use import Recipient, binding, valid, RECORD, ENV, FLOW, REF
 from seal import MAGIC, Cipher, algorithms, modes, transfer, check
 from owner_verify import receipt,stream_hash,parse,raw
-from check_decision_49964001365 import verify
-from adjudicate_49964001365 import RECORD as FILE, signed, subjects, BUILD, WORKFLOW, EVIDENCE
+from check_decision_50335977929 import verify, RECORD as FILE
+from adjudicate_49964001365 import signed, subjects, WORKFLOW
+BUILD='79e252c672ed34f357efaa8e60b52f681f31e25d'
+EVIDENCE='873fd9a6d022084e4caf0db06c4abae459456fafeef187b52a451a58647aabb8'
 from datetime import datetime,timezone
 
 def record():
@@ -17,14 +19,14 @@ def record():
 def provenance(proof):
     verify()
     r=parse(record())
-    check(hashlib.sha256(proof.read_bytes()).hexdigest()=='4497a137fe752f6d32562fde9315632665e6ad3e20ab5605c47a75e4d83c7af7')
+    check(hashlib.sha256(proof.read_bytes()).hexdigest()=='9d8700abb09f404f34616333f5b0c34df46561ff22c6e17e05a5898f1fc0615c')
     with tempfile.TemporaryDirectory() as t,zipfile.ZipFile(proof) as z:
         p=Path(t)/'build-record.json'
         sig=p.with_name('builder.sigstore.json')
         for path in [p,sig]:
             path.write_bytes(z.read(path.name))
         report=signed(p,WORKFLOW,BUILD,'https://slsa.dev/provenance/v1','--bundle',str(sig))
-        b=subjects(report,p.read_bytes(),BUILD,'49964001365','1',r['zip'],EVIDENCE)
+        b=subjects(report,p.read_bytes(),BUILD,'50335977929','1',r['zip'],EVIDENCE)
         check(b=={k:v for k,v in r.items() if k not in ('zip','artifact')})
 
 def extract(source,dest,m):
