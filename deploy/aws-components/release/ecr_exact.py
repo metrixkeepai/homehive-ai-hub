@@ -7,8 +7,8 @@ from oci_export import NAMES, OCI, hashbytes, parse, raw, require, verify
 
 ACCOUNT = '093466102726'
 REGION = 'eu-west-2'
-PIN = 'sha256:7814772a24884fcfeff9bc696e15fbb4521354dead24f98f6e7eb6f67e9a2d92'
-RECORD = Path(__file__).resolve().parents[1]/'security'/'retained-49964001365.json'
+PIN = 'sha256:a601deb4f77c84bd7e88925f2504664d0f37b4685b05ff5f647b42d86a89c8ed'
+RECORD = Path(__file__).resolve().parents[1]/'security'/'retained-50335977929.json'
 PREFIX = 'mk-aws-stg/'
 
 
