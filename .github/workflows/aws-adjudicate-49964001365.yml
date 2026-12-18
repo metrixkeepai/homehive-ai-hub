@@ -28,9 +28,9 @@ jobs:
           gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/17074819595/zip" > proof.zip
           echo '4497a137fe752f6d32562fde9315632665e6ad3e20ab5605c47a75e4d83c7af7  proof.zip' | sha256sum -c -
           unzip -q proof.zip build-record.json builder.sigstore.json
-          gh api "repos/$GITHUB_REPOSITORY/actions/runs/50197298229" | jq -e '.head_sha=="42106c027db13229ecae1decc5461352a3320a6f" and .run_attempt==1 and .conclusion=="success" and .path==".github/workflows/aws-inputs-49964001365.yml"'
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/50335167572" | jq -e '.head_sha=="51235059e5eb679cca8a6d94d0b2e487ecd25eef" and .run_attempt==1 and .conclusion=="success" and .path==".github/workflows/aws-inputs-49964001365.yml"'
           gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/17076010721/zip" > evidence.zip
-          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/17182142281/zip" > refresh.zip
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/17242893120/zip" > refresh.zip
           python3 -B -m unittest -v test_adjudication
           python3 -B adjudicate_49964001365.py
           sha256sum decision.json
