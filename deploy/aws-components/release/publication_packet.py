@@ -6,9 +6,9 @@ import publication_review as p
 
 REPO='metrixkeepai/homehive-ai-hub'
 BRANCH='feature/aws-staging-native'
-PATH='deploy/aws-components/release/publication-request.json'
-FLOW='.github/workflows/aws-exact-publication.yml'
-PIN='7814772a24884fcfeff9bc696e15fbb4521354dead24f98f6e7eb6f67e9a2d92'
+PATH='deploy/aws-components/release/publication-request-50335977929.json'
+FLOW='.github/workflows/aws-exact-publication-50335977929.yml'
+PIN='a601deb4f77c84bd7e88925f2504664d0f37b4685b05ff5f647b42d86a89c8ed'
 
 def gh(path):
     return p.unpack(subprocess.check_output(['gh','api','--hostname','github.com',path],
@@ -33,7 +33,7 @@ def verify_request(base,run):
     file=api('contents/'+PATH+'?ref='+sha)
     require(file['sha']==change['sha'] and file['type']=='file' and file['size']<512)
     require(p.unpack(base64.b64decode(file['content']))==dict(account=p.ACCOUNT,region=p.REGION,record=PIN,
-            purpose='publish-exact',release=p.RELEASE,validated='50096010164'))
+            purpose='publish-exact',release=p.RELEASE,validated='50375670975'))
     pending,=api('actions/runs/'+run+'/pending_deployments')
     require(pending['environment']['id']==30930926226 and pending['current_user_can_approve'] is True)
     env='environments/matrixkeep-aws-staging'
@@ -46,7 +46,7 @@ def verify_request(base,run):
     branch,=api(env+'/deployment-branch-policies')['branch_policies']
     require(branch['type']=='branch' and branch['name']==BRANCH)
     for kind in ['secrets','variables']:require(api(env+'/'+kind)['total_count']==0)
-    for artifact in ['17074819595','17076065654']:
+    for artifact in ['17243478995','17244502451']:
         a=api('actions/artifacts/'+artifact)
         require(a['expired'] is False and str(a['workflow_run']['id'])==p.RELEASE)
     return sha
