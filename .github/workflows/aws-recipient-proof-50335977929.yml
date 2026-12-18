@@ -1,0 +1,53 @@
+name: Verify retained publisher inputs without AWS or owner credentials
+on:
+  push:
+    branches: [feature/aws-staging-native]
+    paths: ['.github/workflows/aws-recipient-proof-50335977929.yml']
+permissions:
+  contents: read
+  actions: read
+  attestations: read
+jobs:
+  proof:
+    if: github.repository_id == '1414320559'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - name: Exercise the same proof and ciphertext path without opening a channel
+        working-directory: deploy/aws-components/release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          umask 077
+          ulimit -c 0
+          d="$RUNNER_TEMP/validation"
+          mkdir -m700 "$d"
+          trap 'rm -rf -- "$d"' EXIT
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/17243478995/zip" > "$d/proof.zip"
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/17244502451/zip" > "$d/encrypted.zip"
+          sha256sum "$d"/*.zip
+          cat > proof_check.py <<'PY'
+          import sys,os
+          from pathlib import Path
+          sys.path.insert(0,str(Path(__file__).resolve().parent))
+          from exact_runner import provenance,extract,record,parse,Recipient,PUBLISH_FLOW
+          from one_use import valid,binding
+          d=Path(os.environ['RUNNER_TEMP'])/'validation'
+          print('checking signed proof',flush=True)
+          provenance(d/'proof.zip')
+          print('checking encrypted input',flush=True)
+          extract(d/'encrypted.zip',d/'matrixkeep.sealed',parse(record()))
+          print('checking local recipient',flush=True)
+          args=record(),os.environ['GITHUB_SHA'],os.environ['GITHUB_RUN_ID'],PUBLISH_FLOW
+          valid(Recipient(*args).challenge,binding(*args))
+          print('PASS. No recipient exported, no key exchange or AWS token.')
+          PY
+          nohup python3 -IB proof_check.py </dev/null > "$d/check.log" 2>&1 &
+          pid=$!
+          wait "$pid" || { tail -30 "$d/check.log"; exit 1; }
+          cat "$d/check.log"
