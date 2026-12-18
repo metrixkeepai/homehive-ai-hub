@@ -73,7 +73,15 @@ class Review(unittest.TestCase):
                 aws.side_effect=corrupt
                 self.assertRaises(ValueError,p.inspect,START,RUN,'open',self.change,START)
             aws.side_effect=complete
-            receipt,_=p.inspect(START,RUN,'open',self.change,START)
+            archive={}
+            receipt,_=p.inspect(START,RUN,'open',self.change,START,archive=archive)
+            self.assertEqual({k:p.digest(v['template']) for k,v in archive.items()},p.HISTORY)
+            for status in ['DELETE_COMPLETE','EXECUTE_COMPLETE']:
+                prior=reads(self.body)
+                prior[-1]['Summaries']=[dict(ChangeSetId=next(iter(p.HISTORY)),Status='DELETE_COMPLETE',ExecutionStatus=status)]
+                aws.side_effect=prior
+                if status=='DELETE_COMPLETE': p.inspect(START,RUN,'restore',None,p.EXPIRY)
+                else: self.assertRaises(ValueError,p.inspect,START,RUN,'restore',None,p.EXPIRY)
             self.assertFalse(receipt['authorized'])
             self.assertEqual(receipt['historicalPreviews'],p.HISTORY)
             aws.side_effect=reads(self.body)
