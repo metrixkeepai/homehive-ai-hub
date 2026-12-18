@@ -1,4 +1,4 @@
-name: Collect immutable adjudication inputs for 49964001365
+name: Refresh 18 December immutable adjudication inputs for 49964001365
 on:
   push:
     branches: [feature/aws-staging-native]
@@ -77,6 +77,7 @@ jobs:
           scanner=aquasec/trivy@sha256:bcc376de8d77cfe086a917230e818dc9f8528e3c852f7b1aff648949b6258d1c
           docker run --rm -v "$PWD/cache:/cache" "$scanner" image --cache-dir /cache --download-db-only --no-progress
           cp cache/db/metadata.json raw/metadata.json
+          jq '{UpdatedAt,DownloadedAt,NextUpdate}' raw/metadata.json
           for n in auth connector files gateway mail migrate rest storage tick web; do
             docker run --rm --network none -v "$PWD/cache:/cache" -v "$PWD/sboms:/sboms:ro" "$scanner" sbom --cache-dir /cache --skip-db-update --offline-scan --format json --list-all-pkgs /sboms/$n.json > "raw/$n.raw"
           done
