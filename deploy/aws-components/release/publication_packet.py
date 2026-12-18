@@ -6,7 +6,7 @@ import publication_review as p
 
 REPO='metrixkeepai/homehive-ai-hub'
 BRANCH='feature/aws-staging-native'
-PATH='deploy/aws-components/release/publication-request-50335977929.json'
+PATH='deploy/aws-components/release/publication-request-50335977929-r2.json'
 FLOW='.github/workflows/aws-exact-publication-50335977929.yml'
 PIN='a601deb4f77c84bd7e88925f2504664d0f37b4685b05ff5f647b42d86a89c8ed'
 
@@ -61,7 +61,7 @@ def main():
     start=(now+p.timedelta(minutes=30)).replace(second=0,microsecond=0)
     archive={}
     report,opened=p.inspect(start,run,'open',None,now,archive=archive)
-    require(set(archive)==set(p.HISTORY))
+    require(not archive and not report["historicalPreviews"])
     report['archiveSHA256']=p.digest(archive)
     folder=Path.home()/('mk-publication-'+run+'-'+start.strftime('%Y%m%d%H%M%S'))
     folder.mkdir(mode=0o700)
