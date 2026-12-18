@@ -84,8 +84,24 @@ for c in "${components[@]}"; do
           migrate|mail|tick|web|connector) echo 'RUN rm -rf /usr/local/lib/node_modules/npm /usr/local/bin/npm /usr/local/bin/npx /root/.npm' ;;
         esac
         echo "USER ${user:-0}"
-      } | docker build --network=default -t "mk-local/$c:patched" -f - "$scratch"
+      } | docker build --no-cache --network=default -t "mk-local/$c:patched" -f - "$scratch"
       docker tag "mk-local/$c:patched" "$src"
+      # All three APK splits must contain the BusyBox vendor fixes. Preserve the runtime user.
+      docker run --rm --network none --entrypoint /bin/sh "$src" -ec '
+        case "$(cat /etc/alpine-release)" in
+          3.24.*) floor=1.37.0-r35 ;;
+          3.25.*) floor=1.38.0-r13 ;;
+          *) echo "Unexpected Alpine branch" >&2; exit 1 ;;
+        esac
+        for pkg in busybox busybox-binsh ssl_client; do
+          ver=$(grep -A1 "^P:${pkg}$" /lib/apk/db/installed | sed -n "s/^V://p")
+          test -n "$ver"
+          case "$(apk version -t "$ver" "$floor")" in
+            "="|">") printf "%s %s minimum %s\\n" "$pkg" "$ver" "$floor" ;;
+            *) echo "Blocked $pkg $ver requires $floor" >&2; exit 1 ;;
+          esac
+        done
+      ' | tee "$evidence/$c-busybox.txt"
       if [[ $c == gateway || $c == files ]]; then
         docker run --rm --network none --entrypoint nginx "$src" -t
         # APK's human-readable info output differs between releases. Check both
