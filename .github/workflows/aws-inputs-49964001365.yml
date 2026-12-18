@@ -1,4 +1,4 @@
-name: Evening refresh 18 December immutable adjudication inputs for 49964001365
+name: 19:30 UTC recovery refresh 18 December immutable adjudication inputs for 49964001365
 on:
   push:
     branches: [feature/aws-staging-native]
