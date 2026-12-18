@@ -27,7 +27,9 @@ jobs:
           import zipfile,json,hashlib,pathlib
           z=zipfile.ZipFile('evidence.zip')
           def read(n): return z.read('_temp/mk-evidence/'+n)
-          m=json.load(open('deploy/aws-components/security/retained-50335977929.json'))
+          assert hashlib.sha256(read('build-record.json')).hexdigest()=='b546930a046b34016a27519761185b29d56c25cfd2c42581033f6f27141f99f9'
+          m=json.loads(read('build-record.json'))
+          assert m['run']=='50335977929' and m['revision']=='79e252c672ed34f357efaa8e60b52f681f31e25d' and m['attempt']=='1'
           assert json.loads(read('build-record.json'))['images']==m['images'] and len(m['images'])==10
           for name,row in m['images'].items():
               b=read(name+'.cdx.json')
