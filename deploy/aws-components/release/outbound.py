@@ -9,10 +9,10 @@ NAME='matrixkeep-aws-staging'
 ROOT='environments/'+NAME
 OP=96831922
 OWNER=340979120
-REQUEST={'release':'49964001365','purpose':'verify-only'}
-PUBLICATION={'release':'49964001365','purpose':'publish-exact','record':RECORD,
-             'account':'093466102726','region':'eu-west-2','validated':'50096010164'}
-PUB_PATH='deploy/aws-components/release/publication-request.json'
+REQUEST={'release':'50335977929','purpose':'verify-only'}
+PUBLICATION={'release':'50335977929','purpose':'publish-exact','record':RECORD,
+             'account':'093466102726','region':'eu-west-2','validated':'50375670975'}
+PUB_PATH='deploy/aws-components/release/publication-request-50335977929.json'
 def names(run):
     check(re.fullmatch('[1-9][0-9]{7,15}',run))
     return 'MK_READ_'+run,'MK_RESPONSE_'+run
@@ -165,16 +165,16 @@ def owner(base,run,mode="validate"):
         stage='signed evidence and sealed archive binding'
         tmp=Path(directory)
         proof=tmp/'proof.zip'
-        proof.write_bytes(api('actions/artifacts/17074819595/zip'))
+        proof.write_bytes(api('actions/artifacts/17243478995/zip'))
         provenance(proof)
         meta=parse(record())
         sealed=tmp/'matrixkeep.sealed'
-        extract(Path.home()/'Downloads'/('sealed-oci-'+meta['revision']+'-1.zip'),sealed,meta)
+        extract(Path.home()/'.mk-50335977929-recovery'/'patched-50335977929.zip',sealed,meta)
         print('Validated request from MUHAMMEDYOOSUF:',sha,flush=True)
         check(sys.stdin.isatty())
         if publishing:
             stage='owner publication confirmation'
-            phrase='PUBLISH 49964001365 '+run
+            phrase='PUBLISH 50335977929 '+run
             check(input('Only after reviewed IAM activation and explicit approval, type '+phrase+' > ')==phrase)
         warnings.simplefilter('error',getpass.GetPassWarning)
         stage='hidden token input'
