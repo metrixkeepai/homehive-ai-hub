@@ -87,6 +87,38 @@ def aws(service,action,*args):
     env.update(AWS_IGNORE_CONFIGURED_ENDPOINT_URLS='true',AWS_EC2_METADATA_DISABLED='true',AWS_MAX_ATTEMPTS='1')
     return unpack(aws_read(['aws',service,action,*args,'--profile','mk-preview',
         '--region',REGION,'--output','json','--no-cli-pager'],env=env,timeout=45))
+from recovery_executor import STACK as EXACT_STACK, policy as executor_policy
+HISTORY={
+    PREFIX+'changeSet/open-publish-49964001365-50104977850-20261218001500/a896ea52-b3ad-4bd9-b858-c65f5fc04e20':'17eb6e14418a7a98f8f9cc76f7617f061337ce6721fdbf8b08feb6e3fb2f4eb2',
+    PREFIX+'changeSet/open-publish-49964001365-50104977850-20261218030000/46b9fd42-7d56-4b03-bbce-f3427ff87770':'cc04678855dba543c030bba6e62419bd4d0dc20f3abf99de80900095ba6432bc',
+    PREFIX+'changeSet/open-publish-49964001365-50315531876-20261218154000/05fec3d8-f516-4092-9917-d57f8e5f7861':'7c2c972b4c43e95285f4e06048aa4341ce3620ea71d78f54ceada6117891426b'}
+def history(cf,template,stack,change,now,preflight):
+    def inventory():
+        listing=cf('list-change-sets')
+        require(not listing.get('NextToken'),'Incomplete list')
+        pending=set()
+        for s in listing['Summaries']:
+            arn=s['ChangeSetId']
+            if s['Status']=='DELETE_COMPLETE' or s.get('ExecutionStatus')=='EXECUTE_COMPLETE':
+                require(arn!=change and arn not in HISTORY,'Prior preview no longer intact')
+                continue
+            require(arn not in pending and s['Status']=='CREATE_COMPLETE' and s['ExecutionStatus']=='AVAILABLE','Invalid preview')
+            pending.add(arn)
+        return pending
+    expected=({change} if change else set()) | (set(HISTORY) if preflight else set())
+    require(inventory()==expected,'Pending inventory changed')
+    if preflight:
+        for arn,pin in HISTORY.items():
+            label=arn.split('/')[1]
+            _,_,_,run,stamp=label.split('-')
+            start=datetime.strptime(stamp,'%Y%m%d%H%M%S').replace(tzinfo=timezone.utc)
+            body=window(start,run)
+            require(now>=start+timedelta(minutes=30) and digest(body)==pin,'Historical scope')
+            args=['--change-set-name',arn]
+            validate(cf('describe-change-set',*args),template(*args),stack,arn,label,body)
+        require(inventory()==expected,'Preview changed during review')
+    return dict(HISTORY) if preflight else {}
+
 def inspect(start,run,direction,change,now,restored=False):
     require(role(aws('sts','get-caller-identity'))==operator,'Unexpected operator')
     opened=window(start,run)
@@ -100,21 +132,19 @@ def inspect(start,run,direction,change,now,restored=False):
     stack_id=STACK
     stack,=cf('describe-stacks')['Stacks']
     stack_id=stack['StackId']
-    require(re.fullmatch(PREFIX+'stack/'+STACK+'/'+UUID,stack_id) and stack['StackName']==STACK
+    require(stack_id==EXACT_STACK and stack['StackName']==STACK
         and stack['StackStatus']=='UPDATE_COMPLETE' and not stack.get('RoleARN'),'Unexpected stack')
     params(stack)
     def template(*args):
         body=cf('get-template','--template-stage','Original',*args)['TemplateBody']
         return unpack(body) if isinstance(body,str) else body
     require(template()==source,'Live template differs from reviewed source')
-    listing=cf('list-change-sets')
-    pending=[s['ChangeSetId'] for s in listing['Summaries'] if s['Status']!='DELETE_COMPLETE' and s.get('ExecutionStatus')!='EXECUTE_COMPLETE']
-    require(not listing.get('NextToken') and pending==([change] if change else []),'Outstanding or unexpected change set')
+    archived=history(cf,template,stack,change,now,direction=='open' and not restored)
     if change:
         require(re.fullmatch(PREFIX+'changeSet/'+expected+'/'+UUID,change),'Change ARN mismatch')
         cs=cf('describe-change-set','--change-set-name',change)
         validate(cs,template('--change-set-name',change),stack,change,expected,target)
-    return dict(stack=stack_id,expectedName=expected,change=change,sourceSHA256=digest(source),
+    return dict(historicalPreviews=archived,stack=stack_id,expectedName=expected,change=change,sourceSHA256=digest(source),
                 targetSHA256=digest(target),release=RELEASE,run=run,session='mk-publish-'+run,
                 start=utc(start),end=utc(start+timedelta(minutes=30)),authorized=False),opened
 
@@ -132,6 +162,11 @@ def main():
     start=datetime.strptime(a.start,'%Y-%m-%dT%H:%M:%SZ').replace(tzinfo=timezone.utc)
     require(utc(start)==a.start,'Exact UTC format')
     report,opened=inspect(start,a.run,a.direction,a.change,datetime.now(timezone.utc))
+    if a.mode=='review':
+        fresh=start-timedelta(minutes=5) if a.direction=='open' else datetime.now(timezone.utc).replace(microsecond=0)
+        require(fresh<start+timedelta(minutes=5 if a.direction=='open' else 60),'Expired executor')
+        policy=executor_policy(a.direction,a.run,start,a.change,fresh,EXPIRY)
+        report.update(executorPolicy=policy,executorSHA256=digest(policy),freshSessionUTC=utc(fresh))
     if a.mode=='prepare':
         os.umask(0o077)
         a.out.mkdir(mode=0o700)
