@@ -7,14 +7,14 @@ from one_use import PUBLISH_FLOW, REF, RECORD, Recipient
 from outbound import PUBLICATION, read_response, OP, NAME, REPO
 from transfer_check import record, extract, provenance, verify, validate, parse, raw, check
 from ecr_exact import ACCOUNT, REGION, publish
-from check_decision_49964001365 import EXPECTED
+from check_decision_50335977929 import EXPECTED
 sys.path.append(str(Path(__file__).resolve().parents[2]/'aws'))
 from publish_scans import check as check_scans
 
 ROLE='mk-aws-stg-publish'
 AUD='sts.amazonaws.com'
 SUB='repo:metrixkeepai@340979120/homehive-ai-hub@1414320559:environment:'+NAME
-END=datetime(2026,12,18,19,10,tzinfo=timezone.utc).timestamp()
+END=datetime(2026,12,19,13,11,tzinfo=timezone.utc).timestamp()
 
 def claims(c,run,sha):
     expected=dict(iss='https://token.actions.githubusercontent.com',sub=SUB,aud=AUD,
@@ -102,7 +102,7 @@ def execute(folder):
           os.environ['GITHUB_RUN_ATTEMPT']=='1' and os.environ['GITHUB_ACTOR_ID']==str(OP)
           and os.environ['RUNNER_ENVIRONMENT']=='github-hosted' and os.environ['GITHUB_REF']==REF
           and os.environ['GITHUB_REPOSITORY_ID']=='1414320559')
-    check(parse(Path(__file__).with_name('publication-request.json').read_bytes())==PUBLICATION)
+    check(parse(Path(__file__).with_name('publication-request-50335977929.json').read_bytes())==PUBLICATION)
     check(time.time()+1200<END)
     token=os.environ.pop('MK_READER')
     m=parse(record())
