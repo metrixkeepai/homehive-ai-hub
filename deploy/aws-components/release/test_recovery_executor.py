@@ -10,6 +10,9 @@ class Executor(unittest.TestCase):
         for phase in ('open','restore'):
             args=sample(phase)
             rows=policy(*args)['Statement']
+            by_id={r['Sid']:r for r in rows}
+            self.assertEqual(by_id['ExecutionStart']['Condition']['DateLessThanIfExists']['aws:CurrentTime'],utc(T))
+            self.assertEqual(by_id['FreshSession']['Condition']['DateLessThanIfExists']['aws:TokenIssueTime'],utc(args[4]))
             selected=[args[3].split('/')[1],args[3]]
             self.assertEqual(rows[-2]['Condition']['StringEquals'][KEY],selected)
             self.assertEqual(rows[-4]['Condition']['StringNotEqualsIfExists'][KEY],selected)
