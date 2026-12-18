@@ -92,7 +92,7 @@ HISTORY={
     PREFIX+'changeSet/open-publish-49964001365-50104977850-20261218001500/a896ea52-b3ad-4bd9-b858-c65f5fc04e20':'17eb6e14418a7a98f8f9cc76f7617f061337ce6721fdbf8b08feb6e3fb2f4eb2',
     PREFIX+'changeSet/open-publish-49964001365-50104977850-20261218030000/46b9fd42-7d56-4b03-bbce-f3427ff87770':'cc04678855dba543c030bba6e62419bd4d0dc20f3abf99de80900095ba6432bc',
     PREFIX+'changeSet/open-publish-49964001365-50315531876-20261218154000/05fec3d8-f516-4092-9917-d57f8e5f7861':'7c2c972b4c43e95285f4e06048aa4341ce3620ea71d78f54ceada6117891426b'}
-def history(cf,template,stack,change,now,preflight,archive):
+def history(cf,change):
     def inventory():
         listing=cf('list-change-sets')
         require(not listing.get('NextToken'),'Incomplete list')
@@ -100,34 +100,21 @@ def history(cf,template,stack,change,now,preflight,archive):
         for s in listing['Summaries']:
             arn=s['ChangeSetId']
             if s['Status']=='DELETE_COMPLETE' or s.get('ExecutionStatus')=='EXECUTE_COMPLETE':
-                require(arn!=change and (arn not in HISTORY or (not preflight and s['Status']=='DELETE_COMPLETE' and s.get('ExecutionStatus')!='EXECUTE_COMPLETE')),'Prior preview no longer intact')
+                require(arn!=change and (arn not in HISTORY or (s['Status']=='DELETE_COMPLETE' and s.get('ExecutionStatus')!='EXECUTE_COMPLETE')),'Prior preview no longer intact')
                 continue
             require(arn not in pending and s['Status']=='CREATE_COMPLETE' and s['ExecutionStatus']=='AVAILABLE','Invalid preview')
             pending.add(arn)
         return pending
-    expected=({change} if change else set()) | (set(HISTORY) if preflight else set())
-    require(inventory()==expected,'Pending inventory changed')
-    if preflight:
-        for arn,pin in HISTORY.items():
-            label=arn.split('/')[1]
-            _,_,_,run,stamp=label.split('-')
-            start=datetime.strptime(stamp,'%Y%m%d%H%M%S').replace(tzinfo=timezone.utc)
-            body=window(start,run)
-            require(now>=start+timedelta(minutes=30) and digest(body)==pin,'Historical scope')
-            args=['--change-set-name',arn]
-            detail=cf('describe-change-set',*args)
-            live=template(*args)
-            validate(detail,live,stack,arn,label,body)
-            if archive is not None:
-                archive[arn]=dict(description=detail,template=live)
-        require(inventory()==expected,'Preview changed during review')
-    return dict(HISTORY) if preflight else {}
+    # The first opening consumed the old previews. All evidence stays in its archived packet.
+    require(inventory()==({change} if change else set()),'Pending inventory changed')
+    return {}
 
 def inspect(start,run,direction,change,now,restored=False,archive=None):
     require(role(aws('sts','get-caller-identity'))==operator,'Unexpected operator')
     opened=window(start,run)
     if restored: require(direction=='open' and not change,'Only baseline readback')
     if direction=='open' and not restored:
+        require(run not in ('50377514396','50315531876','50104977850','50197664169'),'Retired publication request')
         require(now<start+timedelta(minutes=30) and now<EXPIRY,'Expired window')
     source,target=(original(),opened) if direction=='open' else (opened,original())
     expected=name(direction,start,run)
@@ -143,7 +130,7 @@ def inspect(start,run,direction,change,now,restored=False,archive=None):
         body=cf('get-template','--template-stage','Original',*args)['TemplateBody']
         return unpack(body) if isinstance(body,str) else body
     require(template()==source,'Live template differs from reviewed source')
-    archived=history(cf,template,stack,change,now,direction=='open' and not restored,archive)
+    archived=history(cf,change)
     if change:
         require(re.fullmatch(PREFIX+'changeSet/'+expected+'/'+UUID,change),'Change ARN mismatch')
         cs=cf('describe-change-set','--change-set-name',change)
