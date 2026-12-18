@@ -1,4 +1,6 @@
 """Exercise the unmodified __main__ path. No AWS credentials, GitHub API or real keys."""
+from http.server import HTTPServer, BaseHTTPRequestHandler
+from threading import Thread
 import base64
 import hashlib
 import io
@@ -146,20 +148,61 @@ class RunnerIntegration(unittest.TestCase):
             calls = []
             cli_run=subprocess.run
             checked=set()
+            def wire(args, op, result, missing=False):
+                # Model both request serialization and response parsing. No credentials,
+                # signing, DNS calls to AWS, or reliance on generated output skeletons.
+                if fail or os.environ.get('CHECK_CLI_MODEL')!='1' or (op,missing) in checked:
+                    if missing:
+                        return subprocess.CompletedProcess([],1,b'',b'An error occurred (ImageNotFoundException) when calling the DescribeImages operation')
+                    return subprocess.CompletedProcess([],0,oci.raw(result),b'')
+                checked.add((op,missing))
+                action=''.join(part.title() for part in op.split('-'))
+                if args[1]=='sts':
+                    def xml(row):
+                        return ''.join(f'<{k}>'+(xml(v) if isinstance(v,dict) else v)+f'</{k}>' for k,v in row.items())
+                    payload=(f'<{action}Response xmlns="https://sts.amazonaws.com/doc/2011-06-15/"><{action}Result>'
+                        +xml(result)+f'</{action}Result></{action}Response>').encode()
+                else:
+                    payload=oci.raw(result)
+                received=[]
+                class Service(BaseHTTPRequestHandler):
+                    def log_message(self,*args): pass
+                    def do_POST(self):
+                        blob=self.rfile.read(int(self.headers['Content-Length']))
+                        received.append((self.headers.get('X-Amz-Target',''),blob))
+                        self.send_response(400 if missing else 200)
+                        self.send_header('Content-Type','text/xml' if args[1]=='sts' else 'application/x-amz-json-1.1')
+                        if missing: self.send_header('x-amzn-errortype','ImageNotFoundException')
+                        self.send_header('Content-Length',str(len(payload)))
+                        self.end_headers()
+                        self.wfile.write(payload)
+                with HTTPServer(('127.0.0.1',0),Service) as server:
+                    endpoint='http://127.0.0.1:'+str(server.server_port)
+                    worker=Thread(target=server.serve_forever,args=(.03,),daemon=True)
+                    worker.start()
+                    try:
+                        proc=cli_run(args+['--endpoint-url',endpoint,'--no-sign-request'],
+                            env=dict(PATH=os.environ['PATH'],AWS_EC2_METADATA_DISABLED='true',AWS_MAX_ATTEMPTS='1',
+                                AWS_CONFIG_FILE='/dev/null',AWS_SHARED_CREDENTIALS_FILE='/dev/null'),
+                            capture_output=True,timeout=20)
+                    finally:
+                        server.shutdown()
+                        worker.join()
+                if not received or (proc.returncode and not missing):
+                    self.fail('Loopback CLI rejected '+op+' '+proc.stderr.decode()[:180])
+                (target,body),=received
+                if args[1]=='sts':
+                    self.assertIn(('Action='+action).encode(),body)
+                else:
+                    self.assertTrue(target.endswith('.'+action))
+                    if op=='upload-layer-part':
+                        self.assertEqual(base64.b64decode(json.loads(body)['layerPartBlob']),Path(args[-1][8:]).read_bytes())
+                return proc
             def aws(args, **kwargs):
                 self.assertEqual(args[0], 'aws')
                 service, op = args[1:3]
                 params = json.loads(Path(args[4][7:]).read_bytes())
                 calls.append(op)
-                # Validate command shape against the installed AWS CLI v2 offline.
-                if not fail and os.environ.get('CHECK_CLI_MODEL')=='1' and op not in checked:
-                    checked.add(op)
-                    proc=cli_run(args+['--generate-cli-skeleton','output','--no-sign-request'],
-                        env=dict(PATH=os.environ['PATH'],AWS_EC2_METADATA_DISABLED='true',
-                            AWS_CONFIG_FILE='/dev/null',AWS_SHARED_CREDENTIALS_FILE='/dev/null',
-                            AWS_ENDPOINT_URL='http://127.0.0.1:1'),capture_output=True,timeout=20)
-                    if proc.returncode:
-                        self.fail('Offline CLI model rejected '+op+' '+proc.stderr.decode()[:180])
                 if op=='assume-role-with-web-identity':
                     result = dict(SubjectFromWebIdentityToken=runner.SUB,Audience=runner.AUD,
                         Credentials=dict(AccessKeyId='fake',SecretAccessKey='never-print-me',SessionToken='stub',
@@ -174,8 +217,8 @@ class RunnerIntegration(unittest.TestCase):
                     try:
                         result=getattr(registry,op.replace('-','_'))(**params)
                     except test_ecr_exact.Missing:
-                        return subprocess.CompletedProcess([],1,b'',b'An error occurred (ImageNotFoundException) when calling the DescribeImages operation')
-                return subprocess.CompletedProcess([],0,oci.raw(result),b'')
+                        return wire(args,op,{'__type':'ImageNotFoundException','message':'fixture'},True)
+                return wire(args,op,result)
             replace(subprocess,'run',aws)
             claims = dict(iss='https://token.actions.githubusercontent.com',sub=runner.SUB,aud=runner.AUD,
                 repository=runner.REPO,repository_id='1414320559',repository_owner_id='340979120',
@@ -210,8 +253,8 @@ class RunnerIntegration(unittest.TestCase):
                 digest=runner.check_scans(report)['digests']
                 self.assertEqual(digest,{n:v['manifest'] for n,v in meta['images'].items()})
                 if os.environ.get('CHECK_CLI_MODEL')=='1':
-                    self.assertEqual(len(checked),10)
-                    print('PASS 10 offline STS and ECR CLI models')
+                    self.assertEqual(len(checked),11)
+                    print('PASS 10 loopback STS and ECR commands plus image-not-found handling')
                 self.assertEqual(len(registry.puts),10)
                 self.assertEqual(calls.count('describe-image-scan-findings'),20)
                 self.assertFalse(report['deployAuthorized'])
