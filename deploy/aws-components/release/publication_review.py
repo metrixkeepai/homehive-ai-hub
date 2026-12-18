@@ -2,6 +2,8 @@
 import argparse, hashlib, json, os, re, subprocess, sys
 from datetime import datetime, timezone, timedelta
 from pathlib import Path
+sys.path.insert(0,str(Path(__file__).resolve().parent))
+from aws_read import read as aws_read
 sys.path.insert(0,str(Path(__file__).resolve().parents[2]/'aws'))
 from publish_review import preview, original, require, REGION, ACCOUNT, ARNS, utc
 from preview import STACK, role
@@ -83,8 +85,8 @@ def aws(service,action,*args):
         ('describe-stacks','list-change-sets','get-template','describe-change-set')],'Read API only')
     env={k:v for k,v in os.environ.items() if k in ('PATH','HOME','LANG','TMPDIR')}
     env.update(AWS_IGNORE_CONFIGURED_ENDPOINT_URLS='true',AWS_EC2_METADATA_DISABLED='true',AWS_MAX_ATTEMPTS='1')
-    return unpack(subprocess.check_output(['aws',service,action,*args,'--profile','mk-preview',
-        '--region',REGION,'--output','json','--no-cli-pager'],env=env,stderr=subprocess.DEVNULL,timeout=45))
+    return unpack(aws_read(['aws',service,action,*args,'--profile','mk-preview',
+        '--region',REGION,'--output','json','--no-cli-pager'],env=env,timeout=45))
 def inspect(start,run,direction,change,now,restored=False):
     require(role(aws('sts','get-caller-identity'))==operator,'Unexpected operator')
     opened=window(start,run)
