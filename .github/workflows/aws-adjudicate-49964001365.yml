@@ -28,11 +28,13 @@ jobs:
           gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/17074819595/zip" > proof.zip
           echo '4497a137fe752f6d32562fde9315632665e6ad3e20ab5605c47a75e4d83c7af7  proof.zip' | sha256sum -c -
           unzip -q proof.zip build-record.json builder.sigstore.json
-          gh api "repos/$GITHUB_REPOSITORY/actions/runs/50061932187" | jq -e '.head_sha=="507bba987d985d8fda0e2d58efe114dc44d4f2d8" and .run_attempt==1 and .conclusion=="success" and .path==".github/workflows/aws-inputs-49964001365.yml"'
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/50197298229" | jq -e '.head_sha=="42106c027db13229ecae1decc5461352a3320a6f" and .run_attempt==1 and .conclusion=="success" and .path==".github/workflows/aws-inputs-49964001365.yml"'
           gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/17076010721/zip" > evidence.zip
-          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/17121365451/zip" > refresh.zip
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/17182142281/zip" > refresh.zip
           python3 -B -m unittest -v test_adjudication
           python3 -B adjudicate_49964001365.py
+          sha256sum decision.json
+          jq '{validBeforeUTC,release,publishAuthorized,deployAuthorized}' decision.json
       - uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6
         id: review
         with:
