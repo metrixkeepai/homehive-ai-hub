@@ -31,9 +31,14 @@ jobs:
         working-directory: deploy/aws-components/release
         run: |
           set -euo pipefail
+          lint_dir="$(mktemp -d)"
+          trap 'rm -rf -- "$lint_dir"' EXIT
+          echo 'ruff==0.17.8 --hash=sha256:c7bd5ecaa7d7546b337e0219be60a935b1bb9ef390fa337c7879b691bc022824' > "$lint_dir/ruff.txt"
+          python3 -m pip --isolated install --quiet --only-binary=:all: --no-deps --require-hashes --target "$lint_dir" -r "$lint_dir/ruff.txt"
+          "$lint_dir/bin/ruff" check --isolated --no-cache --select F821,F822,F823 . ../../aws
           aws --version | grep 'aws-cli/2'
           python3 -B -m unittest test_outbound test_one_use test_transfer_check test_publication_review test_ecr_exact test_exact_runner test_packet test_recovery_executor
-          python3 -B -m unittest -v test_runner_integration
+          CHECK_CLI_MODEL=1 python3 -B -m unittest -v test_runner_integration
           GH_TOKEN="${{ github.token }}" python3 -B check_decision_50335977929.py
           test "$(sha256sum ../security/retained-50335977929.json | cut -d' ' -f1)" = 'a601deb4f77c84bd7e88925f2504664d0f37b4685b05ff5f647b42d86a89c8ed'
           bash -n request-publication.sh

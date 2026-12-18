@@ -73,10 +73,10 @@ class RunnerIntegration(unittest.TestCase):
             registry.high = fail == 'scan'
             arn = f'arn:aws:sts::{ecr.ACCOUNT}:assumed-role/{runner.ROLE}/mk-publish-{RUN}'
             identity = dict(Account=ecr.ACCOUNT, Arn=arn)
-            env = dict(PATH=os.environ['PATH'], RUNNER_TEMP=str(root), GITHUB_RUN_ID=RUN,
+            env = dict(CHECK_CLI_MODEL=os.getenv('CHECK_CLI_MODEL','0'),PATH=os.environ['PATH'], RUNNER_TEMP=str(root), GITHUB_RUN_ID=RUN,
                        GITHUB_SHA=SHA, GITHUB_WORKFLOW_REF=FLOW+'@'+REF, GITHUB_RUN_ATTEMPT='1',
                        GITHUB_ACTOR_ID=str(outbound.OP), RUNNER_ENVIRONMENT='github-hosted',
-                       GITHUB_REF=REF, GITHUB_REPOSITORY_ID='1414320559', MK_READER='fixture-only',
+                       GITHUB_REF=REF, GITHUB_REPOSITORY_ID='1414320559', MK_READER='github_pat_fixture_only',
                        ACTIONS_ID_TOKEN_REQUEST_URL='https://test.actions.githubusercontent.com/token',
                        ACTIONS_ID_TOKEN_REQUEST_TOKEN='synthetic')
             stack.enter_context(patch.dict(os.environ, env, clear=True))
@@ -85,7 +85,33 @@ class RunnerIntegration(unittest.TestCase):
             def replace(obj, key, value):
                 stack.enter_context(patch.object(obj, key, value))
             replace(one_use, 'RECORD', pin)
-            replace(one_use, 'recipient_proof', lambda *args: True)
+            def github(args, **kwargs):
+                self.assertEqual(args[0],'gh')
+                if args[1]=='attestation':
+                    digest=hashlib.sha256(Path(args[3]).read_bytes()).hexdigest()
+                    inv='https://github.com/'+runner.REPO+'/actions/runs/'+RUN+'/attempts/1'
+                    statement=dict(subject=[dict(name='recipient.json',digest=dict(sha256=digest))],
+                        predicate=dict(runDetails=dict(metadata=dict(invocationId=inv))))
+                    return oci.raw([dict(verificationResult=dict(statement=statement))])
+                repo=dict(id=1414320559)
+                actor=dict(id=outbound.OP)
+                review=dict(id=outbound.OWNER)
+                env_id=one_use.ENV
+                base='repos/'+runner.REPO+'/'
+                endpoint=base+'actions/runs/'+RUN
+                target=base+outbound.ROOT
+                return oci.raw({
+                    endpoint: dict(id=int(RUN),run_attempt=1,status='in_progress',event='push',
+                        head_sha=SHA,path=FLOW[len(runner.REPO)+1:],head_branch=REF[11:],
+                        repository=repo,head_repository=repo,actor=actor,triggering_actor=actor),
+                    target: dict(id=env_id,deployment_branch_policy=dict(protected_branches=False,
+                        custom_branch_policies=True),protection_rules=[dict(type='required_reviewers',
+                        prevent_self_review=True,reviewers=[dict(type='User',reviewer=review)])]),
+                    target+'/deployment-branch-policies':dict(total_count=1,
+                        branch_policies=[dict(type='branch',name=REF[11:])]),
+                    endpoint+'/approvals':[dict(state='approved',user=actor if fail=='review' else review,
+                        environments=[dict(id=env_id)])]}[args[-1]])
+            replace(subprocess,'check_output',github)
             replace(ecr, 'RECORD', path)
             replace(ecr, 'PIN', 'sha256:'+pin)
             replace(transfer, 'verify', lambda bundle: None)
@@ -99,23 +125,41 @@ class RunnerIntegration(unittest.TestCase):
             # the challenge, writes it, consumes the key, decrypts, extracts and publishes.
             def inputs(folder, sha, run):
                 return meta, sealed, one_use.Recipient(data,sha,run,FLOW), root/'stub'
-            def reply(run, challenge, token):
-                self.assertEqual(token, 'fixture-only')
+            def reply(req, timeout):
+                if req.full_url.startswith('https://test.actions.githubusercontent.com/'):
+                    return io.BytesIO(oci.raw(dict(value=jwt)))
+                run=RUN
+                name=outbound.names(run)[1]
+                self.assertTrue(req.full_url.endswith('/variables/'+name))
+                self.assertEqual(req.get_header('Authorization'),'Bearer github_pat_fixture_only')
+                challenge=json.loads((root/'recipient.json').read_bytes())
                 self.assertNotIn('MK_READER',os.environ)
                 saved = (root/'recipient.json').read_bytes()
                 self.assertEqual(saved, json.dumps(challenge,sort_keys=True).encode())
                 packet = one_use.wrap_after_authentication(data,SHA,run,json.loads(saved),None,
                     lambda: private.private_bytes(ser.Encoding.PEM,ser.PrivateFormat.PKCS8,ser.NoEncryption()),
                     sealed,FLOW)
-                return bytes(384) if fail == 'key' else packet
-            replace(outbound, 'read_response', reply)
+                if fail=='key':
+                    packet=bytes(384)
+                return io.BytesIO(oci.raw(dict(name=name,value=base64.b64encode(packet).decode())))
             (root/'proof.ready').touch()
             calls = []
+            cli_run=subprocess.run
+            checked=set()
             def aws(args, **kwargs):
                 self.assertEqual(args[0], 'aws')
                 service, op = args[1:3]
                 params = json.loads(Path(args[4][7:]).read_bytes())
                 calls.append(op)
+                # Validate command shape against the installed AWS CLI v2 offline.
+                if not fail and os.environ.get('CHECK_CLI_MODEL')=='1' and op not in checked:
+                    checked.add(op)
+                    proc=cli_run(args+['--generate-cli-skeleton','output','--no-sign-request'],
+                        env=dict(PATH=os.environ['PATH'],AWS_EC2_METADATA_DISABLED='true',
+                            AWS_CONFIG_FILE='/dev/null',AWS_SHARED_CREDENTIALS_FILE='/dev/null',
+                            AWS_ENDPOINT_URL='http://127.0.0.1:1'),capture_output=True,timeout=20)
+                    if proc.returncode:
+                        self.fail('Offline CLI model rejected '+op+' '+proc.stderr.decode()[:180])
                 if op=='assume-role-with-web-identity':
                     result = dict(SubjectFromWebIdentityToken=runner.SUB,Audience=runner.AUD,
                         Credentials=dict(AccessKeyId='fake',SecretAccessKey='never-print-me',SessionToken='stub',
@@ -141,7 +185,7 @@ class RunnerIntegration(unittest.TestCase):
                 nbf=time.time()-30,exp=time.time()+60)
             jwt='stub.'+base64.urlsafe_b64encode(oci.raw(claims)).decode()+'.stub'
             opener=stack.enter_context(patch('urllib.request.build_opener'))
-            opener.return_value.open.return_value=io.BytesIO(oci.raw(dict(value=jwt)))
+            opener.return_value.open.side_effect=reply
             # Run the production entry function with test doubles installed only here.
             module=original(str(script))
             globals_=module['execute'].__globals__
@@ -154,13 +198,20 @@ class RunnerIntegration(unittest.TestCase):
                 status=(root/'status').read_text()
                 self.assertRegex(status,r'^[a-z-]+:[A-Za-z]+:[a-z_0-9]+\.py:[0-9]+$')
                 self.assertNotIn('never-print-me',status)
-                if fail=='key':
+                if fail=='scan':
+                    self.assertEqual(len(registry.puts),10)
+                    self.assertIn('describe-image-scan-findings',calls)
+                if fail in ('key','review'): self.assertIn('recipient:ValueError:exact_runner.py:',status)
+                if fail in ('key','review'):
                     self.assertEqual(calls,[])
             else:
                 module['main'](root)
                 report=json.loads((root/'publication.json').read_bytes())
                 digest=runner.check_scans(report)['digests']
                 self.assertEqual(digest,{n:v['manifest'] for n,v in meta['images'].items()})
+                if os.environ.get('CHECK_CLI_MODEL')=='1':
+                    self.assertEqual(len(checked),10)
+                    print('PASS 10 offline STS and ECR CLI models')
                 self.assertEqual(len(registry.puts),10)
                 self.assertEqual(calls.count('describe-image-scan-findings'),20)
                 self.assertFalse(report['deployAuthorized'])
@@ -169,6 +220,7 @@ class RunnerIntegration(unittest.TestCase):
             self.assertFalse(any(p.is_dir() or p.suffix=='.tmp' for p in root.iterdir()))
         self.assertFalse(root.exists())
 
+    def test_self_review_denied(self): self.exercise('review')
     def test_receipt(self): self.exercise()
     def test_bad_response(self): self.exercise('key')
     def test_late_high(self): self.exercise('scan')
