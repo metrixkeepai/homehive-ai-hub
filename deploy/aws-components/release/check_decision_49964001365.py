@@ -3,10 +3,10 @@ from adjudicate_49964001365 import (signed, REPO, RECORD, PIN, digest, raw, chec
                                      datetime, timezone)
 
 WORKFLOW=REPO+'/.github/workflows/aws-adjudicate-49964001365.yml'
-SOURCE='e96a8308715ea1363ace109176ac58556394add7'
+SOURCE='c83972b80c70f8b5c5dc9c45d0cf49c0ea499d09'
 TYPE='https://github.com/'+REPO+'/attestations/scoped-adjudication/v1'
 # Recomputed from pinned raw inputs independently of the signing job.
-EXPECTED='0b1d3f34d5ba88e94f4ae1a107401ddd3f9b321a80bc995e32c8550ee4b5abcc'
+EXPECTED='835b641ee5db043ebcdb10c6c2c35b39500da959791ab1349747798002aadc7d'
 
 def verify():
     check(digest(RECORD.read_bytes())==PIN,'release changed')

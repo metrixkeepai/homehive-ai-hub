@@ -14,7 +14,7 @@ from publish_scans import check as check_scans
 ROLE='mk-aws-stg-publish'
 AUD='sts.amazonaws.com'
 SUB='repo:metrixkeepai@340979120/homehive-ai-hub@1414320559:environment:'+NAME
-END=datetime(2026,12,18,7,10,tzinfo=timezone.utc).timestamp()
+END=datetime(2026,12,18,19,10,tzinfo=timezone.utc).timestamp()
 
 def claims(c,run,sha):
     expected=dict(iss='https://token.actions.githubusercontent.com',sub=SUB,aud=AUD,
