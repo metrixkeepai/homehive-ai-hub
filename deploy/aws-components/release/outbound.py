@@ -12,7 +12,7 @@ OWNER=340979120
 REQUEST={'release':'50335977929','purpose':'verify-only'}
 PUBLICATION={'release':'50335977929','purpose':'publish-exact','record':RECORD,
              'account':'093466102726','region':'eu-west-2','validated':'50375670975'}
-PUB_PATH='deploy/aws-components/release/publication-request-50335977929.json'
+PUB_PATH='deploy/aws-components/release/publication-request-50335977929-r2.json'
 def names(run):
     check(re.fullmatch('[1-9][0-9]{7,15}',run))
     return 'MK_READ_'+run,'MK_RESPONSE_'+run
