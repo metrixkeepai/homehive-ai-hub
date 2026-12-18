@@ -59,11 +59,14 @@ def main():
     sha=verify_request(base,run)
     now=p.datetime.now(p.timezone.utc)
     start=(now+p.timedelta(minutes=30)).replace(second=0,microsecond=0)
-    report,opened=p.inspect(start,run,'open',None,now)
+    archive={}
+    report,opened=p.inspect(start,run,'open',None,now,archive=archive)
+    require(set(archive)==set(p.HISTORY))
+    report['archiveSHA256']=p.digest(archive)
     folder=Path.home()/('mk-publication-'+run+'-'+start.strftime('%Y%m%d%H%M%S'))
     folder.mkdir(mode=0o700)
     report.update(request=sha,client=base,restoreName=p.name('restore',start,run),path=folder.name)
-    for name,value in [('open',opened),('restore',p.original()),('review',report)]:
+    for name,value in [('preview-history',archive),('open',opened),('restore',p.original()),('review',report)]:
         with (folder/(name+'.json')).open('xb') as out:out.write(p.raw(value))
     print(json.dumps(report,indent=2))
 if __name__=='__main__':
