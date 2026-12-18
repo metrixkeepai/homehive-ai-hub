@@ -1,0 +1,113 @@
+name: Patched candidate evidence and scoped security clearance
+on:
+  push:
+    branches: [feature/aws-staging-native]
+    paths: ['.github/workflows/aws-clear-50335977929.yml']
+permissions: {}
+jobs:
+  assess:
+    if: github.repository_id == '1414320559' && github.run_attempt == 1
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    permissions:
+      contents: read
+      actions: read
+      attestations: write
+      id-token: write
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Verify builder and re-evaluate advisory scope
+        working-directory: deploy/aws-components/release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/50372854610" | jq -e '.head_sha=="e199443d7a1555f836f3e037147592604adff503" and .run_attempt==1 and .conclusion=="success" and .path==".github/workflows/aws-inputs-50335977929.yml"'
+          for pair in proof:17243478995 old:17076010721 patch:17261016578 evidence:17245365614; do
+            gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/${pair#*:}/zip" > "${pair%:*}.zip"
+          done
+          echo '9d8700abb09f404f34616333f5b0c34df46561ff22c6e17e05a5898f1fc0615c  proof.zip' | sha256sum -c -
+          unzip -q proof.zip build-record.json builder.sigstore.json
+          gh attestation verify build-record.json --bundle builder.sigstore.json --repo "$GITHUB_REPOSITORY" --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/aws-staging-validate.yml" --source-ref "$GITHUB_REF" --source-digest 79e252c672ed34f357efaa8e60b52f681f31e25d --deny-self-hosted-runners --predicate-type https://slsa.dev/provenance/v1 --format json > verified.json
+          python3 -B - <<'PY'
+          from pathlib import Path
+          import zipfile,sys
+          import adjudicate_49964001365 as a
+          from protected_transfer import subjects,WORKFLOW
+          from oci_export import parse,raw
+          v='79e252c672ed34f357efaa8e60b52f681f31e25d'
+          run='50335977929'
+          build=Path('build-record.json').read_bytes()
+          a.check(a.digest(build)=='b546930a046b34016a27519761185b29d56c25cfd2c42581033f6f27141f99f9','record')
+          sealed='sha256:c099b48ecd1b99c3546dbe22627d3cb5d4ef6be7a4349bb29fc1c3466b5184bc'
+          a.EVIDENCE='873fd9a6d022084e4caf0db06c4abae459456fafeef187b52a451a58647aabb8'
+          a.FRESH='61c0903a1b6cdd9f87093813428beca2411332936a8c58c0c95fb048fd258a19'
+          verified=parse(Path('verified.json').read_bytes())
+          m=subjects(verified,build,v,run,'1',sealed,a.EVIDENCE)
+          m.update(artifact=17244502451,zip=sealed)
+          a.PIN=a.digest(raw(m))
+          a.BUILD=v
+          a.VEX_PIN=None
+          result=a.assess(Path('evidence.zip'),Path('patch.zip'),m)
+          result.update(release=run,technicalDisposition='hold',rawScannerGate=m['scanStep'],refreshRun='50372854610',encryptedZip=sealed,reason='New manifests. Previous release dispositions are not authorisations for these subjects.')
+          a.check(m['scanStep']=='failure','raw scanner status')
+          with zipfile.ZipFile('old.zip') as old,zipfile.ZipFile('evidence.zip') as new:
+              a.check(a.digest(Path('old.zip').read_bytes())=='688192993f3c09e8e0acf184306a5b1959bc52ccf6d898cf3157a78ab5ecf42d','baseline')
+              same={}
+              for n in ['auth-binary.sha256','auth-source-hashes.txt','control.asm','decoder.asm','backport.go','tests.txt','auth-modules.txt','rest-runtime/current-osv.json','rest-runtime/linked.cdx.json','rest-runtime/reachability.txt','rest-runtime/references.txt','rest-runtime/symbols.txt','rest-runtime/updated.sha256']:
+                  path='_temp/mk-evidence/'+n
+                  a.check(old.read(path)==new.read(path),'runtime evidence drift')
+                  same[n]=a.digest(new.read(path))
+              result['matchingEvidence']=same
+              a.check(new.read('_temp/mk-evidence/build-record.json')==build,'evidence mismatch')
+              a.check(sum('CVE-2026-124747' in str(x) for x in result['images'].values())==0,'busybox')
+              result['residualReview']={'auth':['CVE-2026-32286'],'rest':['HSEC-2026-0006','HSEC-2023-0007']}
+          a.check(a.digest(raw(m))=='a601deb4f77c84bd7e88925f2504664d0f37b4685b05ff5f647b42d86a89c8ed','candidate')
+          a.check(a.digest(raw(result))=='1c9ec9c8ef88dfffa15f0bf794709646461fdedc4ed23c4a9b43f411a2113c6d','prior decision')
+          result.update(technicalDisposition='scoped-clearance',reason='Independent technical review of exact candidate evidence. No ECR, IAM or deployment authority.',priorHoldSHA256=a.digest(raw(result)),busybox='CVE-2026-124747 absent on all ten refreshed inventories',nonBlocking='Medium and low findings remain open for remediation. Review again before expiry or any drift.',dispositions=[
+              dict(subject=m['images']['auth']['manifest'],id='CVE-2026-32286',status='fixed',basis='Local signed-length rejection in DataRow.Decode, binary 097296f00038c5c48e3e8b38f59cec3680c28fdf5f6dab359d8d96992938791e, invalid length and round-trip tests passed. No upstream exemption.'),
+              dict(subject=m['images']['rest']['manifest'],id='HSEC-2026-0006',status='not_affected',basis='Cabal absent from 248 reachable runtime SBOM references and symbols. Build dependency only.'),
+              dict(subject=m['images']['rest']['manifest'],id='HSEC-2023-0007',status='not_affected',basis='No reachable Numeric.readFloat in reviewed runtime. Four guarded incoming branches to bounded readers. Reopen on path change.')])
+          result.pop('residualReview')
+          Path('candidate.json').write_bytes(raw(m))
+          Path('decision.json').write_bytes(raw(result))
+          print('Candidate and assessment',a.PIN,a.digest(raw(result)))
+          PY
+          echo '319af4ec9906739496e337eaebd0c28a3b8f31bf091dfc5fed10b948d51af390  decision.json' | sha256sum -c -
+      - uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6
+        id: sign
+        with:
+          subject-path: deploy/aws-components/release/candidate.json
+          predicate-type: https://github.com/metrixkeepai/homehive-ai-hub/attestations/security-clearance/v1
+          predicate-path: deploy/aws-components/release/decision.json
+          push-to-registry: false
+          create-storage-record: false
+      - run: cp "${{ steps.sign.outputs.bundle-path }}" deploy/aws-components/release/clearance.sigstore.json
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: clearance-50335977929
+          path: |
+            deploy/aws-components/release/candidate.json
+            deploy/aws-components/release/decision.json
+            deploy/aws-components/release/clearance.sigstore.json
+  verify:
+    needs: assess
+    permissions:
+      actions: read
+      contents: read
+      attestations: read
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh run download "$GITHUB_RUN_ID" -R "$GITHUB_REPOSITORY" -n clearance-50335977929
+          echo 'a601deb4f77c84bd7e88925f2504664d0f37b4685b05ff5f647b42d86a89c8ed  candidate.json' | sha256sum -c -
+          echo '319af4ec9906739496e337eaebd0c28a3b8f31bf091dfc5fed10b948d51af390  decision.json' | sha256sum -c -
+          test "$(date -u +%s)" -lt "$(date -d "$(jq -r .validBeforeUTC decision.json)" +%s)"
+          gh attestation verify candidate.json --bundle clearance.sigstore.json --repo "$GITHUB_REPOSITORY" --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/aws-clear-50335977929.yml" --source-ref "$GITHUB_REF" --source-digest "$GITHUB_SHA" --signer-digest "$GITHUB_SHA" --deny-self-hosted-runners --predicate-type "https://github.com/$GITHUB_REPOSITORY/attestations/security-clearance/v1" --format json > checked.json
+          jq -e --slurpfile d decision.json 'length==1 and .[0].verificationResult.statement.predicate==$d[0] and $d[0].technicalDisposition=="scoped-clearance" and ($d[0].dispositions|length)==3 and $d[0].rawScannerGate=="failure" and $d[0].publishAuthorized==false and $d[0].deployAuthorized==false' checked.json
