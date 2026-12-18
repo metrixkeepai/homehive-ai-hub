@@ -10,8 +10,8 @@ from preview import STACK, role
 from executor_policy import operator
 from pilot_checks import unique
 
-EXPIRY=datetime(2026,12,18,19,10,tzinfo=timezone.utc)
-RELEASE='49964001365'
+EXPIRY=datetime(2026,12,19,13,11,tzinfo=timezone.utc)
+RELEASE='50335977929'
 ROLE='mk-aws-stg-publish'
 PREFIX=f'arn:aws:cloudformation:{REGION}:{ACCOUNT}:'
 UUID=r'[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}'
