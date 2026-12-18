@@ -10,9 +10,10 @@ TYPE='https://github.com/'+REPO+'/attestations/security-clearance/v1'
 # Recomputed from pinned raw inputs independently of the signing job.
 EXPECTED='319af4ec9906739496e337eaebd0c28a3b8f31bf091dfc5fed10b948d51af390'
 
-def verify():
+def verify(bundle=None):
     check(digest(RECORD.read_bytes())==PIN,'release changed')
-    result,=signed(RECORD,WORKFLOW,SOURCE,TYPE,'--signer-digest',SOURCE)
+    extras=[] if bundle is None else ['--bundle',str(bundle)]
+    result,=signed(RECORD,WORKFLOW,SOURCE,TYPE,'--signer-digest',SOURCE,*extras)
     statement=result['verificationResult']['statement']
     subject,=statement['subject']
     check(subject['digest']=={'sha256':PIN} and statement['predicateType']==TYPE,'wrong subject or type')
