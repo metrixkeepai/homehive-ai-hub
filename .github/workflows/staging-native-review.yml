@@ -4,16 +4,26 @@ on:
     branches: [review/staging-native-delivery-50335977929]
 permissions:
   contents: read
+  actions: read
 jobs:
   review:
     runs-on: ubuntu-24.04
-    timeout-minutes: 8
+    timeout-minutes: 12
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           persist-credentials: false
-      - name: Identify build and verification entry points
+      - name: Resolve signed Ubuntu security updates and reviewed hashes
         run: |
-          git ls-files deploy/aws deploy/aws-components .github/workflows | grep -Ei '(dockerfile|build|rest/|release/|migration|[.]yml$|[.]tf$|[.]sh$|acceptance/)' | head -350
-          git grep -l -i 'postgrest' -- deploy | head -70
-          apt-cache policy libssl3t64 libsasl2-2
+          set -eu
+          opts=(-o Dir::Etc::sourcelist=/etc/apt/sources.list.d/ubuntu.sources -o Dir::Etc::sourceparts=- -o Acquire::Retries=2)
+          sudo apt-get "${opts[@]}" update -qq
+          apt-cache "${opts[@]}" policy libssl3t64 libsasl2-2 libc6
+          for pkg in libssl3t64 libsasl2-2 libc6; do
+            apt-get "${opts[@]}" download "$pkg"
+          done
+          sha256sum *.deb
+          sha256sum -c deploy/aws-components/rest/49949976353.sha256 || true
+          git grep -n 'GITHUB_REF' -- deploy/aws/auth-ci.sh deploy/aws-components/contract/
+          git ls-files deploy/aws-components | grep -E 'gateway|migrat|worker|files/|storage|web/|task' | head -65
+          git ls-files deploy/aws | grep -E 'docker|Docker|test|migrat|role|deploy|plan' | head -95
