@@ -1,0 +1,38 @@
+name: MatrixKeep staging plan review (offline)
+on:
+  push:
+    branches: [review/aws-staging-50335977929-plan]
+    paths: ['deploy/aws/**', '.github/workflows/aws-staging-plan-review.yml']
+permissions:
+  contents: read
+jobs:
+  validate:
+    if: github.repository == 'metrixkeepai/homehive-ai-hub' && github.ref == 'refs/heads/review/aws-staging-50335977929-plan'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    env:
+      CHECKPOINT_DISABLE: "1"
+      AWS_EC2_METADATA_DISABLED: "true"
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: List plan inputs and staging routes for review
+        run: |
+          git ls-files 'deploy/aws/*.tf' 'deploy/aws/*.tftest.hcl' 'deploy/aws-components/*cost*' 'deploy/aws-components/*plan*' 'src/routes/*stripe*'
+          git grep -l -E '50375670975|17261258636|319af4ec99|2026,12,19,13,11' -- deploy/aws-components deploy/aws || true
+          git grep -l 'stripe/webhook' -- src server deploy/aws-components || true
+      - name: Verify Terraform without state or AWS credentials
+        working-directory: deploy/aws
+        run: |
+          set -euo pipefail
+          curl -fsSL https://releases.hashicorp.com/terraform/1.12.2/terraform_1.12.2_linux_amd64.zip -o "$RUNNER_TEMP/tf.zip"
+          echo "1eaed12ca41fcfe094da3d76a7e9aa0639ad3409c43be0103ee9f5a1ff4b7437  $RUNNER_TEMP/tf.zip" | sha256sum -c -
+          unzip -q "$RUNNER_TEMP/tf.zip" terraform -d "$RUNNER_TEMP"
+          "$RUNNER_TEMP/terraform" fmt -check
+          "$RUNNER_TEMP/terraform" init -input=false -backend=false -lockfile=readonly
+          "$RUNNER_TEMP/terraform" validate -no-color
+          "$RUNNER_TEMP/terraform" test -no-color
+          PATH="$RUNNER_TEMP:$PATH" python3 -B registry_cli_test.py
+          PATH="$RUNNER_TEMP:$PATH" python3 -B registry_backend_test.py
