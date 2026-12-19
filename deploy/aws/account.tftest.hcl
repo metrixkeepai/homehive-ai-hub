@@ -116,7 +116,7 @@ run "continuous_ready_for_migration" {
   variables {
     continuous_stage     = "prepare"
     reviewed_monthly_usd = 136
-    worker_seconds       = 85
+    worker_seconds       = 90
     tester_ipv4          = "192.0.2.2/32"
   }
   assert {
@@ -129,7 +129,7 @@ run "continuous_sandbox" {
   variables {
     continuous_stage     = "accept"
     reviewed_monthly_usd = 136
-    worker_seconds       = 85
+    worker_seconds       = 90
     tester_ipv4          = "192.0.2.2/32"
     accepted_jobs        = ["mail", "tick", "connector", "review", "retention"]
   }
@@ -146,4 +146,26 @@ run "continuous_excess_cost" {
     tester_ipv4          = "192.0.2.2/32"
   }
   expect_failures = [aws_scheduler_schedule_group.stg]
+}
+run "continuous_cannot_stop_overnight" {
+  command = plan
+  variables {
+    continuous_stage     = "serve"
+    reviewed_monthly_usd = 136
+    tester_ipv4          = "192.0.2.2/32"
+    pilot_clock          = true
+  }
+  expect_failures = [aws_scheduler_schedule_group.stg]
+}
+run "continuous_serve_before_billing" {
+  command = plan
+  variables {
+    continuous_stage     = "serve"
+    reviewed_monthly_usd = 136
+    tester_ipv4          = "192.0.2.2/32"
+  }
+  assert {
+    condition     = alltrue([for s in aws_ecs_service.app : s.desired_count == 1]) && local.config.web.PAYMENTS_ENABLED == "false" && alltrue([for j in aws_scheduler_schedule.job : j.state == "DISABLED"]) && length(aws_lb_listener_rule.callback) == 0
+    error_message = "Verify services before activating workers or billing."
+  }
 }

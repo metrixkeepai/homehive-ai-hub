@@ -25,7 +25,8 @@ locals {
   accepting  = var.continuous_stage == "accept"
   # Pilot 31-day model, replacing event-driven launches with five scheduled jobs.
   # Add private ALB, private DNS, incremental API reads and half-vCPU web trial.
-  forecast = 123.88 + (20865 * var.worker_seconds - 5241 * 90) * local.worker_hour / 3600 + 744 * (0.02646 + 0.0084 * 0.10 - 0.04656 / 2) + 0.50 + 0.60
+  # No FIFO polling in scheduled mode. Retain scheduler allowance and charge queues if activated.
+  forecast = 123.88 - 0.66 + (20865 * var.worker_seconds - 5241 * 90) * local.worker_hour / 3600 + 744 * (0.02646 + 0.0084 * 0.10 - 0.04656 / 2) + 0.50 + 0.60
   reserved = max(local.forecast, var.reviewed_monthly_usd) * 1.10
   inside   = local.continuous ? toset(["web", "storage"]) : toset([])
 }

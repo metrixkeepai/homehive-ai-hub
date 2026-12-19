@@ -32,11 +32,11 @@ def fixture_root(base,tmp):
     # copy a provider cache, state file or any untracked test secret.
     root=Path(tmp)/'aws'
     root.mkdir()
-    module=Path('aws-components/dispatch')
-    target=root.parent/module
-    target.mkdir(parents=True)
-    for f in (base.parent/module).glob('*.tf'):
-        (target/f.name).write_bytes(f.read_bytes())
+    for module in (Path('aws-components/dispatch'), Path('aws-components/readiness/edge')):
+        target=root.parent/module
+        target.mkdir(parents=True)
+        for f in (base.parent/module).glob('*.tf'):
+            (target/f.name).write_bytes(f.read_bytes())
     return root
 
 def main(legacy=False,direct=False):
