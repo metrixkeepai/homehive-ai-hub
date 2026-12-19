@@ -21,4 +21,4 @@ jobs:
           set -eu
           echo 'a601deb4f77c84bd7e88925f2504664d0f37b4685b05ff5f647b42d86a89c8ed  ../security/retained-50335977929.json' | sha256sum -c -
           aws --version | grep 'aws-cli/2'
-          python3 -B -m unittest -v test_recovery test_oci_export test_ecr_exact test_exact_runner test_runner_integration test_outbound test_one_use test_transfer_check test_publication_review test_packet test_recovery_executor
+          python3 -B -m unittest -v test_staging_readback test_recovery test_oci_export test_ecr_exact test_exact_runner test_runner_integration test_outbound test_one_use test_transfer_check test_publication_review test_packet test_recovery_executor
