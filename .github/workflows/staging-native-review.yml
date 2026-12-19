@@ -1,0 +1,19 @@
+name: Staging native delivery review
+on:
+  push:
+    branches: [review/staging-native-delivery-50335977929]
+permissions:
+  contents: read
+jobs:
+  review:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Identify build and verification entry points
+        run: |
+          git ls-files deploy/aws deploy/aws-components .github/workflows | grep -Ei '(dockerfile|build|rest/|release/|migration|[.]yml$|[.]tf$|[.]sh$|acceptance/)' | head -350
+          git grep -l -i 'postgrest' -- deploy | head -70
+          apt-cache policy libssl3t64 libsasl2-2
