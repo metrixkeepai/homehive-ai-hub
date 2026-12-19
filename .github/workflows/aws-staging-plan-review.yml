@@ -36,3 +36,6 @@ jobs:
           "$RUNNER_TEMP/terraform" test -no-color
           PATH="$RUNNER_TEMP:$PATH" python3 -B registry_cli_test.py
           PATH="$RUNNER_TEMP:$PATH" python3 -B registry_backend_test.py
+      - name: Review initial plan guardrails with synthetic fixtures
+        working-directory: deploy/aws-components/planning
+        run: python3 -B -m unittest -v test_review_plan

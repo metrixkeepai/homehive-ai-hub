@@ -134,7 +134,7 @@ run "continuous_sandbox" {
     accepted_jobs        = ["mail", "tick", "connector", "review", "retention"]
   }
   assert {
-    condition     = alltrue([for s in aws_ecs_service.app : s.desired_count == 1]) && alltrue([for j in aws_scheduler_schedule.job : j.state == "ENABLED"]) && alltrue([for j in aws_scheduler_schedule.clock : j.state == "DISABLED"]) && local.config.web.PAYMENTS_ENABLED == "true" && local.config.web.STRIPE_ENVIRONMENT == "sandbox" && length(aws_lb_listener_rule.callback) == 1 && length(aws_lb_listener_rule.inside) == 2 && local.reserved <= 150
+    condition     = alltrue([for s in aws_ecs_service.app : s.desired_count == 1]) && alltrue([for j in aws_scheduler_schedule.job : j.state == "ENABLED"]) && alltrue([for j in aws_scheduler_schedule.clock : j.state == "DISABLED"]) && local.config.web.PAYMENTS_ENABLED == "true" && local.config.web.STRIPE_ENVIRONMENT == "sandbox" && length(aws_lb_listener_rule.callback) == 2 && length(aws_lb_listener_rule.inside) == 2 && local.reserved <= 150
     error_message = "Require both services, all five jobs, private routes and only sandbox billing."
   }
 }

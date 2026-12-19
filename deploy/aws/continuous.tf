@@ -134,7 +134,7 @@ module "edge" {
   web_names    = concat(keys(local.config.web), local.settings.web)
 }
 resource "aws_lb_listener_rule" "callback" {
-  for_each     = local.accepting ? { stripe = { path = "/api/public/payments/webhook", header = "Stripe-Signature", priority = 4 } } : {}
+  for_each     = local.accepting ? { stripe = { path = "/api/public/payments/webhook", header = "Stripe-Signature", priority = 4 }, nango = { path = "/api/internal/spend-events", header = "X-Nango-Hmac-Sha256", priority = 5 } } : {}
   depends_on   = [module.edge]
   listener_arn = aws_lb_listener.https.arn
   priority     = each.value.priority

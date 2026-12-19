@@ -46,3 +46,22 @@ class Scope(unittest.TestCase):
         self.p['resource_changes'][0]['change']['actions']=['delete','create']
         with self.assertRaises(ValueError):
             m.assess(self.p,self.receipt,self.h)
+    def test_continuous_preparation(self):
+        v=self.p['variables']
+        for k,val in dict(continuous_stage='prepare',worker_seconds=90,reviewed_monthly_usd=136).items():
+            v[k]={'value':val}
+        for key,count in m.PRIVATE.items():
+            for i in range(count):
+                data=dict(internal=True,enable_deletion_protection=True,name='aws-staging.matrixkeep.com',
+                    type='A',vpc=[{}],priority=1,protocol='HTTPS',certificate_arn=v['certificate']['value'],
+                    action=[dict(type='fixed-response',fixed_response=[dict(status_code='404')])],
+                    condition=[dict(http_header=[dict(http_header_name='X-Finops-Tick',values=['*'])])])
+                self.p['resource_changes'].append(dict(address=key if key.startswith('module.') else f'{key}[{i}]',
+                    mode='managed',change=dict(actions=['create'],after=data)))
+        self.assertEqual(m.assess(self.p,self.receipt,self.h)['actions']['create'],129)
+        for k,val in [('continuous_stage','serve'),('worker_seconds',120),('reviewed_monthly_usd',137)]:
+            old=v[k]['value']
+            v[k]['value']=val
+            with self.assertRaises(ValueError):
+                m.assess(self.p,self.receipt,self.h)
+            v[k]['value']=old
