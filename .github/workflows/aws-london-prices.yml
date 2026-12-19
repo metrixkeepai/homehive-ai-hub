@@ -1,0 +1,45 @@
+name: Read public London list prices for staging
+on:
+  push:
+    branches: [review/aws-london-pricing-50489148315]
+    paths: ['.github/workflows/aws-london-prices.yml']
+permissions: {}
+jobs:
+  quote:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 7
+    steps:
+      - name: Read public price files without AWS access
+        run: |
+          python3 - <<'PY'
+          import json,hashlib,urllib.request,concurrent.futures,re
+          patterns={
+           'AmazonECS':'Fargate-(vCPU|GB)',
+           'AmazonRDS':'InstanceUsage:db.t4g.micro|GP3-Storage|ChargedBackupUsage',
+           'AWSELB':'LoadBalancerUsage|LCUUsage',
+           'AmazonVPC':'PublicIPv4:InUseAddress',
+           'AmazonS3':'TimedStorage-ByteHrs$|Requests-Tier[12]$',
+           'AmazonECR':'TimedStorage|Storage-Byte',
+           'AWSSecretsManager':'Secret|APIRequest',
+           'AmazonCloudWatch':'DataProcessing-Bytes$|TimedStorage-ByteHrs$|AlarmMonitorUsage$',
+          }
+          def prices(code):
+              url='https://pricing.us-east-1.amazonaws.com/offers/v1.0/aws/'+code+'/current/eu-west-2/index.json'
+              try:
+                  b=urllib.request.urlopen(url,timeout=70).read()
+                  d=json.loads(b)
+                  rows=[]
+                  for sku,product in d['products'].items():
+                      a=product['attributes']
+                      u=a.get('usagetype','')
+                      if not re.search(patterns[code],u,re.I):continue
+                      if code=='AmazonRDS' and (a.get('databaseEngine','PostgreSQL') not in ('PostgreSQL','Any') or a.get('deploymentOption','Single-AZ')!='Single-AZ'):continue
+                      for t in d['terms']['OnDemand'].get(sku,{}).values():
+                          for k in t['priceDimensions'].values():
+                              if k['beginRange']!='0':continue
+                              rows.append([u,a.get('operation'),sku,k['unit'],k['pricePerUnit']['USD'],k['description'][:125]])
+                  return [code,d['publicationDate'],hashlib.sha256(b).hexdigest(),len(rows),sorted(rows)[:35]]
+              except Exception as e:return [code,str(e)]
+          with concurrent.futures.ThreadPoolExecutor(max_workers=3) as pool:
+              for result in pool.map(prices,patterns):print('QUOTE',json.dumps(result))
+          PY
