@@ -39,13 +39,24 @@ runs:
         test -s /etc/apt/sources.list.d/ubuntu.sources
         opts=(-o Dir::Etc::sourcelist=/etc/apt/sources.list.d/ubuntu.sources -o Dir::Etc::sourceparts=- -o Acquire::Retries=2)
         sudo apt-get "${opts[@]}" update -qq
-        sudo env DEBIAN_FRONTEND=noninteractive NEEDRESTART_MODE=l apt-get "${opts[@]}" install --only-upgrade --no-install-recommends -y libc6=2.39-0ubuntu8.13
+        # Signed Noble indexes plus independently recorded .deb digests. Do not use floating apt upgrades.
+        packages=(libc6=2.39-0ubuntu8.13 libssl3t64=3.0.13-0ubuntu3.18 libsasl2-2=2.1.28+dfsg1-5ubuntu3.2)
+        mkdir verified-debs
+        (
+          cd verified-debs
+          apt-get "${opts[@]}" download "${packages[@]}"
+          sha256sum -c ../deploy/aws-components/rest/noble.sha256
+          sudo env DEBIAN_FRONTEND=noninteractive NEEDRESTART_MODE=l apt-get "${opts[@]}" install --only-upgrade --no-install-recommends -y "${packages[@]}"
+        )
+        for pair in "${packages[@]}"; do
+          test "$(dpkg-query -W -f='${Version}' "${pair%%=*}")" = "${pair#*=}"
+        done
         test "$(dpkg-query -W -f='${Version}' libc6)" = 2.39-0ubuntu8.13
         chmod 755 runtime/bin/postgrest
         while read -r hash path; do
           [[ "$path" =~ ^/lib(64)?/[a-zA-Z0-9./_+-]+$ && "$path" != *..* ]]
           case "$(realpath "$path")" in
-            */ld-linux-x86-64.so.2|*/libc.so.6|*/libm.so.6|*/libresolv.so.2) ;;
+            */ld-linux-x86-64.so.2|*/libc.so.6|*/libm.so.6|*/libresolv.so.2|*/libcrypto.so.3|*/libssl.so.3|*/libsasl2.so.2.*) ;;
             *) echo "$hash  $path" | sha256sum -c - ;;
           esac
           sha256sum "$path" >> proof/updated.sha256

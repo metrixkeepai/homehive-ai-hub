@@ -2,6 +2,7 @@ name: Staging native delivery review
 on:
   push:
     branches: [review/staging-native-delivery-50335977929]
+    paths: ['deploy/aws-components/rest/**','deploy/aws-components/contract/**','deploy/aws/auth-ci.sh','.github/workflows/staging-native-review.yml']
 permissions:
   contents: read
   actions: read
@@ -13,17 +14,11 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           persist-credentials: false
-      - name: Resolve signed Ubuntu security updates and reviewed hashes
+      - uses: ./deploy/aws-components/rest
+      - name: Record fixed runtime and verify packaged bytes
         run: |
           set -eu
-          opts=(-o Dir::Etc::sourcelist=/etc/apt/sources.list.d/ubuntu.sources -o Dir::Etc::sourceparts=- -o Acquire::Retries=2)
-          sudo apt-get "${opts[@]}" update -qq
-          apt-cache "${opts[@]}" policy libssl3t64 libsasl2-2 libc6
-          for pkg in libssl3t64 libsasl2-2 libc6; do
-            apt-get "${opts[@]}" download "$pkg"
-          done
-          sha256sum *.deb
-          sha256sum -c deploy/aws-components/rest/49949976353.sha256 || true
-          git grep -n 'GITHUB_REF' -- deploy/aws/auth-ci.sh deploy/aws-components/contract/
-          git ls-files deploy/aws-components | grep -E 'gateway|migrat|worker|files/|storage|web/|task' | head -65
-          git ls-files deploy/aws | grep -E 'docker|Docker|test|migrat|role|deploy|plan' | head -95
+          docker run --rm --network none mk-local/rest:review --version | grep '14.18'
+          jq -r '.components[] | [.name,.version] | @tsv' proof/linked.cdx.json
+          sha256sum proof/linked.cdx.json proof/linked.json
+          docker image inspect --format '{{.Id}}' mk-local/rest:review

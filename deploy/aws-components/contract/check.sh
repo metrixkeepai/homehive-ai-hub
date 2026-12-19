@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Disposable CI fixture only. The default image is the compatibility baseline.
 set -euo pipefail
-[[ "$RUNNER_ENVIRONMENT" == github-hosted && "$GITHUB_REPOSITORY" == metrixkeepai/homehive-ai-hub && "$GITHUB_REF" == refs/heads/feature/aws-staging-native ]]
+[[ "$RUNNER_ENVIRONMENT" == github-hosted && "$GITHUB_REPOSITORY" == metrixkeepai/homehive-ai-hub && ( "$GITHUB_REF" == refs/heads/feature/aws-staging-native || "$GITHUB_REF" == refs/heads/review/staging-native-delivery-50335977929 ) ]]
 python3 - <<'PY'
 from pathlib import Path
 import os

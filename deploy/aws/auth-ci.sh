@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Ephemeral GitHub runner only. No cloud sessions or production secrets.
 set -euo pipefail
-[[ "${GITHUB_REPOSITORY:-}" == metrixkeepai/homehive-ai-hub && "${GITHUB_REF:-}" == refs/heads/feature/aws-staging-native && "${RUNNER_ENVIRONMENT:-}" == github-hosted ]]
+[[ "${GITHUB_REPOSITORY:-}" == metrixkeepai/homehive-ai-hub && ( "${GITHUB_REF:-}" == refs/heads/feature/aws-staging-native || "${GITHUB_REF:-}" == refs/heads/review/staging-native-delivery-50335977929 ) && "${RUNNER_ENVIRONMENT:-}" == github-hosted ]]
 auth_image=supabase/gotrue@sha256:85c8323c05854ba911a8b2968c513e7e1b4cf7ebf75a30124ae923e7127cf01f
 if [[ ${MK_AUTH_CANDIDATE:-0} == 1 ]]; then auth_image=mk-local/auth:check; fi
 dbpass=$(openssl rand -hex 26)
