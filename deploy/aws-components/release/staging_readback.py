@@ -24,7 +24,7 @@ def error(raw):
         if label in s:
             if 'explicit deny' in s:return 'explicit-deny/'+label
             if 'because no ' in s:return 'missing-allow/'+label
-    if 'expired' in s or 'sso session' in s:return 'session-unavailable'
+    if 'expired' in s or 'sso session' in s or 'error loading sso token' in s or 'sso token has' in s:return 'session-unavailable'
     code=re.search(rb'\(([a-zA-Z]+(?:Exception|Denied|Error))\)',raw)
     return code[1].decode() if code else 'CLI-error'
 def aws(profile,service,action,*args,config=None):
@@ -78,7 +78,8 @@ def scan(call,args,digest):
         f=page.get('imageScanFindings',{})
         result.append(dict(status=page['imageScanStatus']['status'],counts=f.get('findingSeverityCounts'),completed=f.get('imageScanCompletedAt'),
             updated=f.get('vulnerabilitySourceUpdatedAt'),enhanced=bool(f.get('enhancedFindings')),
-            blockers=[(x.get('severity'),x.get('name')) for x in f.get('findings',[]) if x.get('severity') not in ('INFORMATIONAL','LOW','MEDIUM')]))
+            blockers=[(x.get('severity'),x.get('name')) for x in f.get('findings',[]) if x.get('severity') not in ('INFORMATIONAL','LOW','MEDIUM')],
+            packages=[dict(id=x.get('name'),severity=x.get('severity'),attributes={a['key']:a.get('value') for a in x.get('attributes',[]) if a.get('key') in ('package_name','package_version','fixed_in_version')}) for x in f.get('findings',[]) if x.get('severity') not in ('INFORMATIONAL','LOW','MEDIUM')]))
         t=page.get('nextToken')
         if not t:return result
         require(t not in seen and len(seen)<100,'scan-pagination')
