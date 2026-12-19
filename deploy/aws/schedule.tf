@@ -5,11 +5,11 @@ resource "aws_scheduler_schedule_group" "stg" {
   name = local.name
   lifecycle {
     precondition {
-      condition     = local.pilot_usd <= 69.35
+      condition     = local.continuous ? (var.reviewed_monthly_usd >= local.forecast && local.reserved <= 150 && !var.pilot_clock && var.tester_ipv4 != "192.0.2.1/32") : local.pilot_usd <= 69.35
       error_message = "31-day estimate exceeds the approved AWS pilot. Keep producers disabled pending revised pricing or separate approval."
     }
     precondition {
-      condition     = length(setintersection(var.accepted_jobs, toset(["tick", "connector", "review"]))) == 0
+      condition     = local.continuous ? (local.accepting ? length(var.accepted_jobs) == 5 : length(var.accepted_jobs) == 0) : length(setintersection(var.accepted_jobs, toset(["tick", "connector", "review"]))) == 0
       error_message = "Current ingress and pilot hours cannot support unattended API-dependent jobs. Verify internal routing and overnight coverage first."
     }
   }

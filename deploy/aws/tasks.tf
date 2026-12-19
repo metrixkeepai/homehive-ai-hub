@@ -24,7 +24,7 @@ locals {
   }
   common = { APP_ENV = "staging", APP_ORIGIN = local.origin, VITE_APP_ORIGIN = local.origin, SUPABASE_URL = local.origin, VITE_SUPABASE_URL = local.origin, NANGO_ENVIRONMENT = "dev" }
   config = {
-    web       = merge(local.common, { STRIPE_ENVIRONMENT = "sandbox", PAYMENTS_ENABLED = "false", AWS_QUEUE_MODE = "scheduled", HTTPS_VERIFIED = "true", PORT = "8080" })
+    web       = merge(local.common, { STRIPE_ENVIRONMENT = "sandbox", PAYMENTS_ENABLED = tostring(local.accepting), AWS_QUEUE_MODE = "scheduled", HTTPS_VERIFIED = "true", PORT = "8080" })
     gateway   = {}
     files     = {}
     auth      = { GOTRUE_API_HOST = "127.0.0.1", GOTRUE_API_PORT = "9999", API_EXTERNAL_URL = local.origin, GOTRUE_SITE_URL = local.origin, GOTRUE_DB_DRIVER = "postgres", GOTRUE_MAILER_AUTOCONFIRM = "false", GOTRUE_EXTERNAL_EMAIL_ENABLED = "true", GOTRUE_MAILER_URLPATHS_INVITE = "/auth/v1/verify", GOTRUE_MAILER_URLPATHS_CONFIRMATION = "/auth/v1/verify", GOTRUE_MAILER_URLPATHS_RECOVERY = "/auth/v1/verify", GOTRUE_MAILER_URLPATHS_EMAIL_CHANGE = "/auth/v1/verify", GOTRUE_JWT_ISSUER = local.origin, GOTRUE_DB_MAX_POOL_SIZE = "6", GOTRUE_DB_MAX_IDLE_POOL_SIZE = "2", GOTRUE_SMTP_PORT = "587", GOTRUE_JWT_AUD = "authenticated", GOTRUE_JWT_DEFAULT_GROUP_NAME = "authenticated", GOTRUE_JWT_ADMIN_ROLES = "service_role" }
@@ -100,14 +100,14 @@ resource "aws_ecs_task_definition" "task" {
   family                   = "${local.name}-${each.key}"
   requires_compatibilities = ["FARGATE"]
   network_mode             = "awsvpc"
-  cpu                      = each.key == "web" ? "1024" : "256"
+  cpu                      = each.key == "web" ? (local.continuous ? "512" : "1024") : "256"
   memory                   = each.key == "web" ? "2048" : "1024"
   execution_role_arn       = aws_iam_role.execution[each.key].arn
   task_role_arn            = aws_iam_role.task[each.key].arn
   container_definitions = jsonencode([for c in each.value : {
     name             = c, essential = true, image = "${aws_ecr_repository.component[c].repository_url}@${var.digests[c]}",
     portMappings     = contains(["gateway", "files"], c) ? [{ containerPort = 8081, protocol = "tcp" }] : [],
-    environment      = [for k, v in local.config[c] : { name = k, value = tostring(v) }],
+    environment      = [for k, v in merge(local.config[c], c == "web" && local.continuous ? module.edge[0].web_guard : {}) : { name = k, value = tostring(v) }],
     secrets          = [for s in local.settings[c] : { name = s, valueFrom = "${aws_secretsmanager_secret.config[c].arn}:${s}::" }],
     logConfiguration = { logDriver = "awslogs", options = { "awslogs-group" = aws_cloudwatch_log_group.task[each.key].name, "awslogs-region" = "eu-west-2", "awslogs-stream-prefix" = c } }
   }])
@@ -175,7 +175,7 @@ resource "aws_ecs_service" "app" {
   name            = "${local.name}-${each.key}"
   cluster         = aws_ecs_cluster.app.id
   task_definition = aws_ecs_task_definition.task[each.key].arn
-  desired_count   = 0
+  desired_count   = local.serving ? 1 : 0
   launch_type     = "FARGATE"
   deployment_circuit_breaker {
     enable   = true
@@ -191,7 +191,15 @@ resource "aws_ecs_service" "app" {
     container_name   = each.key == "web" ? "gateway" : "files"
     container_port   = 8081
   }
-  depends_on = [aws_lb_listener_rule.route, aws_iam_role_policy.execution]
+  dynamic "load_balancer" {
+    for_each = local.continuous ? [1] : []
+    content {
+      target_group_arn = aws_lb_target_group.inside[each.key].arn
+      container_name   = each.key == "web" ? "gateway" : "files"
+      container_port   = 8081
+    }
+  }
+  depends_on = [aws_lb_listener_rule.route, aws_iam_role_policy.execution, aws_lb_listener_rule.inside, aws_route53_record.inside, module.edge]
 }
 
 variable "tester_ipv4" {

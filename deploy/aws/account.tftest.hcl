@@ -111,3 +111,39 @@ run "check_dormant_cost" {
     error_message = "Dormant services still incur standing costs."
   }
 }
+run "continuous_ready_for_migration" {
+  command = plan
+  variables {
+    continuous_stage     = "prepare"
+    reviewed_monthly_usd = 136
+    worker_seconds       = 85
+    tester_ipv4          = "192.0.2.2/32"
+  }
+  assert {
+    condition     = alltrue([for s in aws_ecs_service.app : s.desired_count == 0]) && aws_lb.inside[0].internal && length(aws_lb_listener_rule.callback) == 0 && local.config.web.PAYMENTS_ENABLED == "false"
+    error_message = "Prepare must stay dormant."
+  }
+}
+run "continuous_sandbox" {
+  command = plan
+  variables {
+    continuous_stage     = "accept"
+    reviewed_monthly_usd = 136
+    worker_seconds       = 85
+    tester_ipv4          = "192.0.2.2/32"
+    accepted_jobs        = ["mail", "tick", "connector", "review", "retention"]
+  }
+  assert {
+    condition     = alltrue([for s in aws_ecs_service.app : s.desired_count == 1]) && alltrue([for j in aws_scheduler_schedule.job : j.state == "ENABLED"]) && alltrue([for j in aws_scheduler_schedule.clock : j.state == "DISABLED"]) && local.config.web.PAYMENTS_ENABLED == "true" && local.config.web.STRIPE_ENVIRONMENT == "sandbox" && length(aws_lb_listener_rule.callback) == 1 && length(aws_lb_listener_rule.inside) == 2 && local.reserved <= 150
+    error_message = "Require both services, all five jobs, private routes and only sandbox billing."
+  }
+}
+run "continuous_excess_cost" {
+  command = plan
+  variables {
+    continuous_stage     = "serve"
+    reviewed_monthly_usd = 140
+    tester_ipv4          = "192.0.2.2/32"
+  }
+  expect_failures = [aws_scheduler_schedule_group.stg]
+}
