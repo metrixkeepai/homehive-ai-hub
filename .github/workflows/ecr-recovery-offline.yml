@@ -1,0 +1,24 @@
+name: ECR recovery offline verification 50489148315
+on:
+  push:
+    branches: [review/ecr-recovery-50489148315]
+permissions:
+  contents: read
+jobs:
+  regression:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Verify release pin and exercise AWS CLI against loopback fixtures only
+        working-directory: deploy/aws-components/release
+        env:
+          AWS_EC2_METADATA_DISABLED: "true"
+          CHECK_CLI_MODEL: "1"
+        run: |
+          set -eu
+          echo 'a601deb4f77c84bd7e88925f2504664d0f37b4685b05ff5f647b42d86a89c8ed  ../security/retained-50335977929.json' | sha256sum -c -
+          aws --version | grep 'aws-cli/2'
+          python3 -B -m unittest -v test_recovery test_oci_export test_ecr_exact test_exact_runner test_runner_integration test_outbound test_one_use test_transfer_check test_publication_review test_packet test_recovery_executor

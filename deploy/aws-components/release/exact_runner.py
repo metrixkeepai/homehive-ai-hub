@@ -6,6 +6,7 @@ sys.path.insert(0,str(Path(__file__).resolve().parent))
 from one_use import PUBLISH_FLOW, REF, RECORD, Recipient
 from outbound import PUBLICATION, read_response, OP, NAME, REPO
 from transfer_check import record, extract, provenance, verify, validate, parse, raw, check
+from oci_export import EvidenceError, NAMES
 from ecr_exact import ACCOUNT, REGION, publish
 from check_decision_50335977929 import EXPECTED
 sys.path.append(str(Path(__file__).resolve().parents[2]/'aws'))
@@ -50,7 +51,14 @@ def call(env,service,op,params,blob=None):
                                ('describe-image-scan-findings',Errors.ScanNotFoundException)]:
                 if op==action and ('An error occurred ('+exc.__name__+') when calling the ').encode() in p.stderr:
                     raise exc()
-            raise ValueError('AWS operation failed '+op)
+            code='API_ERROR'
+            for known in ('AccessDeniedException','AccessDenied','ThrottlingException','InvalidParameterException',
+                          'RepositoryNotFoundException','ImageTagAlreadyExistsException','LayerAlreadyExistsException',
+                          'LayersNotFoundException','ImageDigestDoesNotMatchException','ExpiredToken','ExpiredTokenException'):
+                if ('An error occurred ('+known+')').encode() in p.stderr:
+                    code=known
+                    break
+            raise EvidenceError('AWS_'+op.replace('-','_').upper()+'_'+code.upper())
         return parse(p.stdout)
 
 class ECR:
@@ -176,6 +184,19 @@ def main(folder):
             if path.parent in (Path(__file__).parent,Path(__file__).parents[2]/'aws') and re.fullmatch('[a-z0-9_]+[.]py',path.name):
                 source=path.name+':'+str(tb.tb_lineno)
             tb=tb.tb_next
+        if isinstance(error,EvidenceError) and re.fullmatch('[A-Z0-9_]{2,96}',error.code):
+            component='registry'
+            tb=error.__traceback__
+            while tb:
+                frame=tb.tb_frame
+                if Path(frame.f_code.co_filename).name=='ecr_exact.py':
+                    target=frame.f_locals.get('target')
+                    if isinstance(target,dict):
+                        for n in NAMES:
+                            if target.get('repositoryName')=='mk-aws-stg/'+n:
+                                component=n
+                tb=tb.tb_next
+            stage=stage+'-'+component+'-'+error.code.lower().replace('_','-')
         mark(folder,stage+':'+type(error).__name__+':'+source)
         (folder/'failed').touch()
         sys.exit(1)

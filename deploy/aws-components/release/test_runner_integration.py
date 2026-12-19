@@ -242,6 +242,7 @@ class RunnerIntegration(unittest.TestCase):
                 self.assertRegex(status,r'^[a-z-]+:[A-Za-z]+:[a-z_0-9]+\.py:[0-9]+$')
                 self.assertNotIn('never-print-me',status)
                 if fail=='scan':
+                    self.assertIn('auth-scan-blocking-detail:EvidenceError:',status)
                     self.assertEqual(len(registry.puts),10)
                     self.assertIn('describe-image-scan-findings',calls)
                 if fail in ('key','review'): self.assertIn('recipient:ValueError:exact_runner.py:',status)
