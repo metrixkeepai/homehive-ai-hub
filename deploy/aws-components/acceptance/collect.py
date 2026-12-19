@@ -20,7 +20,7 @@ FIELDS = ['ID','Source','Promotion','GCP evidence','AWS reference','Case','Statu
           'Live evidence','Blocker','Defect','Remediation','Retest']
 CAPTURE = 'MK-2cf2756a7a80'
 SERA = 'MK-e713afe7da5f'
-LANGUAGES = {'en','ml','hi','ta'}
+LANGUAGES = {'en','ml','hi','ta','ar','fr','de','es'}
 AUDIO = {CAPTURE: LANGUAGES | {'mixed','quota','silence'},
          SERA: {'realtime-'+lang for lang in LANGUAGES} | {'interrupt'}}
 EDITIONS = {'individual','business','enterprise'}

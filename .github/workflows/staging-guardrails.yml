@@ -1,0 +1,23 @@
+name: Staging guardrails without AWS credentials
+on:
+  push:
+    branches: [review/staging-native-delivery-50335977929]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  review:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+        with:
+          persist-credentials: false
+      - run: bash deploy/staging/tf-install.sh
+      - run: bash deploy/staging/validate.sh
+      - name: Validate the IAM template and workflow
+        run: |
+          python3 -B deploy/staging/roles.py > "$RUNNER_TEMP/native.json"
+          python3 -m pip install --quiet --disable-pip-version-check --user 'cfn-lint==1.42.1'
+          ~/.local/bin/cfn-lint -r eu-west-2 -t "$RUNNER_TEMP/native.json"
+          go run github.com/rhysd/actionlint/cmd/actionlint@v1.7.9 .github/workflows/staging-native.yml .github/workflows/staging-guardrails.yml

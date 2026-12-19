@@ -47,7 +47,7 @@ resource "aws_ecr_repository" "component" {
   lifecycle {
     prevent_destroy = true
     precondition {
-      condition     = data.aws_caller_identity.current.account_id == "093466102726" && startswith(data.aws_caller_identity.current.arn, "arn:aws:sts::093466102726:assumed-role/mk-aws-stg-deploy/")
+      condition     = data.aws_caller_identity.current.account_id == "093466102726" && (startswith(data.aws_caller_identity.current.arn, "arn:aws:sts::093466102726:assumed-role/mk-aws-stg-deploy/") || can(regex("^arn:aws:sts::093466102726:assumed-role/mk-aws-stg-ci-plan/mk-[0-9]+$", data.aws_caller_identity.current.arn)))
       error_message = "ECR requires the member deploy session."
     }
   }
@@ -96,6 +96,8 @@ resource "aws_iam_role_policy" "objects" {
   ] })
 }
 resource "aws_ecs_task_definition" "task" {
+  lifecycle { create_before_destroy = true }
+  skip_destroy             = true
   for_each                 = local.groups
   family                   = "${local.name}-${each.key}"
   requires_compatibilities = ["FARGATE"]

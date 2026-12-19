@@ -1,0 +1,235 @@
+name: MatrixKeep native London staging
+on:
+  push:
+    branches: [feature/aws-staging-native]
+    paths: [deploy/staging/request.json]
+concurrency:
+  group: matrixkeep-london-staging
+  cancel-in-progress: false
+permissions: {}
+env:
+  AWS_EC2_METADATA_DISABLED: "true"
+  TF_IN_AUTOMATION: "true"
+  CHECKPOINT_DISABLE: "1"
+jobs:
+  check:
+    if: github.repository_id == '1414320559' && github.actor_id == '96831922' && github.run_attempt == 1 && vars.MK_NATIVE_STAGING == 'enabled'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    permissions:
+      contents: read
+      actions: read
+      attestations: read
+    outputs:
+      phase: ${{ steps.request.outputs.phase }}
+      repair: ${{ steps.request.outputs.repair }}
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - id: request
+        run: python3 -B deploy/staging/request.py
+      - run: bash deploy/staging/tf-install.sh
+      - run: bash deploy/staging/validate.sh
+      - name: Check signed clearance for retained inputs
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 -B deploy/aws-components/release/check_decision_50335977929.py
+  registry:
+    needs: check
+    environment: ${{ needs.check.outputs.repair == 'true' && 'matrixkeep-aws-staging-publish' || 'matrixkeep-aws-staging-plan' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    permissions:
+      contents: read
+      actions: read
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+        with:
+          persist-credentials: false
+      - name: Recover the nine unchanged images by digest and build REST only
+        if: needs.check.outputs.repair == 'true'
+        uses: ./deploy/aws-components/rest
+      - if: needs.check.outputs.repair == 'true'
+        run: bash deploy/staging/scan-rest.sh
+      - if: needs.check.outputs.repair == 'false'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash deploy/staging/reuse.sh
+      - name: Check approval and freshness immediately before OIDC
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          test "$(gh api repos/$GITHUB_REPOSITORY/git/ref/heads/feature/aws-staging-native --jq .object.sha)" = "$GITHUB_SHA"
+          python3 -B deploy/aws-components/release/check_decision_50335977929.py
+      - uses: aws-actions/configure-aws-credentials@61815dcd50bd041e203e49132bacad1fd04d2708
+        with:
+          role-to-assume: arn:aws:iam::093466102726:role/mk-aws-stg-ci-${{ needs.check.outputs.repair == 'true' && 'publish' || 'plan' }}
+          role-session-name: mk-${{ github.run_id }}
+          aws-region: eu-west-2
+          allowed-account-ids: "093466102726"
+          role-duration-seconds: 1800
+          unset-current-credentials: true
+      - run: python3 -B deploy/staging/publish.py
+      - uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6
+        with:
+          subject-path: publication.json
+          push-to-registry: false
+          create-storage-record: false
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: publication
+          path: publication.json
+          if-no-files-found: error
+          retention-days: 30
+  plan:
+    needs: [check, registry]
+    if: contains(fromJSON('["prepare","serve","accept"]'), needs.check.outputs.phase)
+    runs-on: ubuntu-24.04
+    environment: matrixkeep-aws-staging-plan
+    timeout-minutes: 29
+    permissions:
+      contents: read
+      actions: read
+      attestations: read
+      id-token: write
+    outputs:
+      version: ${{ steps.run.outputs.version }}
+      digest: ${{ steps.run.outputs.digest }}
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+        with:
+          persist-credentials: false
+      - name: Verify the registry receipt from this exact hosted job
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash deploy/staging/signed.sh publication publication.json "$GITHUB_RUN_ID" "$GITHUB_SHA"
+      - run: bash deploy/staging/tf-install.sh
+      - name: Refuse superseded requests and expired evidence
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          test "$(gh api repos/$GITHUB_REPOSITORY/git/ref/heads/feature/aws-staging-native --jq .object.sha)" = "$GITHUB_SHA"
+          python3 -B deploy/aws-components/release/check_decision_50335977929.py
+      - uses: aws-actions/configure-aws-credentials@61815dcd50bd041e203e49132bacad1fd04d2708
+        with:
+          role-to-assume: arn:aws:iam::093466102726:role/mk-aws-stg-ci-plan
+          role-session-name: mk-${{ github.run_id }}
+          aws-region: eu-west-2
+          allowed-account-ids: "093466102726"
+          role-duration-seconds: 1800
+          unset-current-credentials: true
+      - id: run
+        run: python3 -B deploy/staging/infra.py plan
+  apply:
+    needs: [check, plan]
+    if: needs.plan.result == 'success'
+    runs-on: ubuntu-24.04
+    environment: matrixkeep-aws-staging-apply
+    timeout-minutes: 29
+    permissions:
+      contents: read
+      actions: read
+      attestations: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+        with:
+          persist-credentials: false
+      - name: Verify the registry receipt from this exact hosted job
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash deploy/staging/signed.sh publication publication.json "$GITHUB_RUN_ID" "$GITHUB_SHA"
+      - run: bash deploy/staging/tf-install.sh
+      - name: Refuse superseded requests and expired evidence
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          test "$(gh api repos/$GITHUB_REPOSITORY/git/ref/heads/feature/aws-staging-native --jq .object.sha)" = "$GITHUB_SHA"
+          python3 -B deploy/aws-components/release/check_decision_50335977929.py
+      - uses: aws-actions/configure-aws-credentials@61815dcd50bd041e203e49132bacad1fd04d2708
+        with:
+          role-to-assume: arn:aws:iam::093466102726:role/mk-aws-stg-ci-apply
+          role-session-name: mk-${{ github.run_id }}
+          aws-region: eu-west-2
+          allowed-account-ids: "093466102726"
+          role-duration-seconds: 1800
+          unset-current-credentials: true
+      - id: run
+        env:
+          PLAN_VERSION: ${{ needs.plan.outputs.version }}
+          PLAN_SHA: ${{ needs.plan.outputs.digest }}
+        run: python3 -B deploy/staging/infra.py apply
+  migrate:
+    needs: [check, registry]
+    if: needs.check.outputs.phase == 'migrate'
+    runs-on: ubuntu-24.04
+    environment: matrixkeep-aws-staging-migrate
+    timeout-minutes: 29
+    permissions:
+      contents: read
+      actions: read
+      attestations: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+        with:
+          persist-credentials: false
+      - name: Verify the registry receipt from this exact hosted job
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash deploy/staging/signed.sh publication publication.json "$GITHUB_RUN_ID" "$GITHUB_SHA"
+      - name: Refuse superseded requests and expired evidence
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          test "$(gh api repos/$GITHUB_REPOSITORY/git/ref/heads/feature/aws-staging-native --jq .object.sha)" = "$GITHUB_SHA"
+          python3 -B deploy/aws-components/release/check_decision_50335977929.py
+      - uses: aws-actions/configure-aws-credentials@61815dcd50bd041e203e49132bacad1fd04d2708
+        with:
+          role-to-assume: arn:aws:iam::093466102726:role/mk-aws-stg-ci-migrate
+          role-session-name: mk-${{ github.run_id }}
+          aws-region: eu-west-2
+          allowed-account-ids: "093466102726"
+          role-duration-seconds: 1800
+          unset-current-credentials: true
+      - id: run
+        run: python3 -B deploy/staging/runtime.py
+  verify:
+    needs: [check, registry, apply]
+    if: !cancelled() && needs.registry.result == 'success' && (needs.check.outputs.phase == 'verify' || (needs.apply.result == 'success' && needs.check.outputs.phase != 'prepare'))
+    runs-on: ubuntu-24.04
+    environment: matrixkeep-aws-staging-verify
+    timeout-minutes: 29
+    permissions:
+      contents: read
+      actions: read
+      attestations: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+        with:
+          persist-credentials: false
+      - name: Verify the registry receipt from this exact hosted job
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash deploy/staging/signed.sh publication publication.json "$GITHUB_RUN_ID" "$GITHUB_SHA"
+      - name: Refuse superseded requests and expired evidence
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          test "$(gh api repos/$GITHUB_REPOSITORY/git/ref/heads/feature/aws-staging-native --jq .object.sha)" = "$GITHUB_SHA"
+          python3 -B deploy/aws-components/release/check_decision_50335977929.py
+      - uses: aws-actions/configure-aws-credentials@61815dcd50bd041e203e49132bacad1fd04d2708
+        with:
+          role-to-assume: arn:aws:iam::093466102726:role/mk-aws-stg-ci-verify
+          role-session-name: mk-${{ github.run_id }}
+          aws-region: eu-west-2
+          allowed-account-ids: "093466102726"
+          role-duration-seconds: 1800
+          unset-current-credentials: true
+      - id: run
+        run: python3 -B deploy/staging/runtime.py

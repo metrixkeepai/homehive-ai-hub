@@ -1,0 +1,272 @@
+{
+  "run": 50494914548,
+  "region": "eu-west-2",
+  "source": "https://pricing.us-east-1.amazonaws.com/offers/v1.0/aws/{service}/current/eu-west-2/index.json",
+  "rates": [
+    {
+      "service": "AmazonECS",
+      "publicationDate": "2026-12-10T17:55:00Z",
+      "sha256": "4f7595a143623fed13ea70c9608e823a5945125db4fbf5321be32fdca85e6da8",
+      "products": [
+        {
+          "usage": "EUW2-Fargate-GB-Hours",
+          "operation": "",
+          "sku": "JPX9CCYJS97M953T",
+          "unit": "hours",
+          "usd": "0.0051100000",
+          "description": "AWS Fargate - Memory  - EU (London)"
+        },
+        {
+          "usage": "EUW2-Fargate-vCPU-Hours:perCPU",
+          "operation": "",
+          "sku": "G265XVYY5YDS48U6",
+          "unit": "hours",
+          "usd": "0.0465600000",
+          "description": "AWS Fargate - vCPU  - EU (London)"
+        }
+      ]
+    },
+    {
+      "service": "AmazonRDS",
+      "publicationDate": "2026-12-18T17:57:24Z",
+      "sha256": "4370bbc81cbe7cc6ab99ab6f4ad693567cbe96fc4fc6eade83d45259660f7803",
+      "products": [
+        {
+          "usage": "EUW2-InstanceUsage:db.t4g.micro",
+          "operation": "CreateDBInstance:0014",
+          "sku": "ATYF9R3XTURNBSMZ",
+          "unit": "Hrs",
+          "usd": "0.0180000000",
+          "description": "$ 0.018 per RDS db.t4g.micro Single-AZ instance hour (or partial hour) running PostgreSQL"
+        },
+        {
+          "usage": "EUW2-RDS:ChargedBackupUsage",
+          "operation": "CreateDBInstance:0014",
+          "sku": "86WGCR64MN2MPQCT",
+          "unit": "GB-Mo",
+          "usd": "0.1000000000",
+          "description": "$0.1 per additional GB-month of backup storage exceeding free allocation running PostgreSQL"
+        },
+        {
+          "usage": "EUW2-RDS:GP3-Storage",
+          "operation": "CreateDBInstance:0014",
+          "sku": "GSPER49HB8KZCR7E",
+          "unit": "GB-Mo",
+          "usd": "0.1330000000",
+          "description": "$0.133 per GB-month of provisioned GP3 storage running PostgreSQL"
+        }
+      ]
+    },
+    {
+      "service": "AWSELB",
+      "publicationDate": "2026-12-10T17:54:11Z",
+      "sha256": "d037540bf496d6b7ddfb3752c24d6c42e5f62bcacbd929aac022260bb0a24fb3",
+      "products": [
+        {
+          "usage": "EUW2-LCUUsage",
+          "operation": "LoadBalancing:Application",
+          "sku": "D4JRRS3AFPHRV7RF",
+          "unit": "LCU-Hrs",
+          "usd": "0.0084000000",
+          "description": "$0.0084 per used Application load balancer capacity unit-hour (or partial hour)"
+        },
+        {
+          "usage": "EUW2-LoadBalancerUsage",
+          "operation": "LoadBalancing:Application",
+          "sku": "6AP766DZF74JPTE2",
+          "unit": "Hrs",
+          "usd": "0.0264600000",
+          "description": "$0.02646 per Application LoadBalancer-hour (or partial hour)"
+        }
+      ]
+    },
+    {
+      "service": "AmazonVPC",
+      "publicationDate": "2026-12-14T17:14:13Z",
+      "sha256": "7a67a3a0339456f1d3afe2c697c44885f1e0b973c83fec1b56e764547f61d883",
+      "products": [
+        {
+          "usage": "EUW2-PublicIPv4:InUseAddress",
+          "operation": "",
+          "sku": "CB3E2ZKHCN8Y7SYP",
+          "unit": "Hrs",
+          "usd": "0.0050000000",
+          "description": "$0.005 per In-use public IPv4 address per hour"
+        }
+      ]
+    },
+    {
+      "service": "AmazonS3",
+      "publicationDate": "2026-12-14T23:07:27Z",
+      "sha256": "9bb6ff523d0fcadb1406e2b77bdce1c940b4257106feeee59d4a7b8951e51c14",
+      "products": [
+        {
+          "usage": "EUW2-Requests-Tier1",
+          "operation": "",
+          "sku": "CXT6934AJ2W6U8P9",
+          "unit": "Requests",
+          "usd": "0.0000053000",
+          "description": "$0.0053 per 1,000 PUT, COPY, POST, or LIST requests"
+        },
+        {
+          "usage": "EUW2-Requests-Tier2",
+          "operation": "",
+          "sku": "3D99223WSVTX96UP",
+          "unit": "Requests",
+          "usd": "0.0000004200",
+          "description": "$0.0042 per 10,000 GET and all other requests"
+        },
+        {
+          "usage": "EUW2-TimedStorage-ByteHrs",
+          "operation": "",
+          "sku": "DV3FSFEQ3QM4J6VP",
+          "unit": "GB-Mo",
+          "usd": "0.0240000000",
+          "description": "$0.024 per GB - first 50 TB / month of storage used"
+        }
+      ]
+    },
+    {
+      "service": "AmazonECR",
+      "publicationDate": "2026-12-10T17:54:57Z",
+      "sha256": "07f20fdcd4a3d5b115a9245a64650d283d920e0433c9c13d531668dd223975b0",
+      "products": [
+        {
+          "usage": "EUW2-TimedStorage-ByteHrs",
+          "operation": "",
+          "sku": "UKHV3Q6MJGAMQ6WM",
+          "unit": "GB-Mo",
+          "usd": "0.1000000000",
+          "description": "$0.10 per GB-month of data storage"
+        }
+      ]
+    },
+    {
+      "service": "AWSSecretsManager",
+      "publicationDate": "2026-12-10T17:54:28Z",
+      "sha256": "cb2894f3f992699a2b78be967a17ff98734e5c4ce418b2ac0b458c29abef2d00",
+      "products": [
+        {
+          "usage": "EUW2-AWSSecretsManager-Secrets",
+          "operation": "",
+          "sku": "PJHVPQZRWG9TYHS5",
+          "unit": "Secrets",
+          "usd": "0.4000000000",
+          "description": "$0.40 per Secret"
+        },
+        {
+          "usage": "EUW2-AWSSecretsManagerAPIRequest",
+          "operation": "",
+          "sku": "YUHRT3TNBAHA3BHA",
+          "unit": "API Requests",
+          "usd": "0.0000050000",
+          "description": "$0.05 per 10000 API Requests"
+        }
+      ]
+    },
+    {
+      "service": "AmazonCloudWatch",
+      "publicationDate": "2026-12-17T17:17:58Z",
+      "sha256": "805401232200decb7a8cdb5f4010a170b5119c350b1b9089326c28d37737f195",
+      "products": [
+        {
+          "usage": "EUW2-CW:AlarmMonitorUsage",
+          "operation": "",
+          "sku": "VU6CBY3UVQ6KVEAN",
+          "unit": "Alarms",
+          "usd": "0.1000000000",
+          "description": "$0.10 per alarm metric month (standard resolution) - EU (London)"
+        },
+        {
+          "usage": "EUW2-DataProcessing-Bytes",
+          "operation": "PutLogEvents",
+          "sku": "S9T455EP2J2BR9R9",
+          "unit": "GB",
+          "usd": "0.5985000000",
+          "description": "$0.5985 per GB custom log data ingested in Standard log class - EU (London)"
+        },
+        {
+          "usage": "EUW2-TimedStorage-ByteHrs",
+          "operation": "",
+          "sku": "7YQ22RBNQBPK86VK",
+          "unit": "GB-Mo",
+          "usd": "0.0315000000",
+          "description": "$0.0315 per GB-mo of log storage -  EU (London)"
+        }
+      ]
+    }
+  ],
+  "status": "Forecast only. No application usage, actual bills or approval inferred.",
+  "assumptions": {
+    "days": 31,
+    "tasks": {
+      "web": [
+        0.5,
+        2
+      ],
+      "storage": [
+        0.25,
+        1
+      ]
+    },
+    "launches": 20865,
+    "worker": [
+      0.25,
+      1
+    ],
+    "lcuPerBalancer": 0.1,
+    "publicAddresses": 4,
+    "rdsGp3GB": 20,
+    "extraBackupGB": 5,
+    "secrets": 9,
+    "s3GB": 20,
+    "ecrGB": 10,
+    "logIngestionGB": 4,
+    "logRetentionDays": 14,
+    "contingency": 0.1,
+    "ceiling": 150,
+    "unpriced": "Tax, incremental integrations, cutover overlap, additional AI and backup or restore activity. Verify before Approval B."
+  },
+  "forecast90Seconds": {
+    "costs": {
+      "services": 44.826,
+      "workers": 11.345343750000001,
+      "alb": 48.062400000000004,
+      "database": 16.552,
+      "secrets": 4.2403450000000005,
+      "s3": 0.6799999999999999,
+      "ecr": 1,
+      "logs": 2.4509032258064516,
+      "alarms": 1,
+      "dns": 1,
+      "scheduler": 0.2,
+      "transfer": 1.1,
+      "mail": 0.1,
+      "ai": 3.22
+    },
+    "total": 135.77699197580642,
+    "withReserve": 149.35469117338707
+  },
+  "sensitivity": [
+    {
+      "seconds": 60,
+      "usdWithReserve": 145.19473179838712
+    },
+    {
+      "seconds": 90,
+      "usdWithReserve": 149.35469117338707
+    },
+    {
+      "seconds": 95,
+      "usdWithReserve": 150.04801773588707
+    },
+    {
+      "seconds": 120,
+      "usdWithReserve": 153.51465054838707
+    },
+    {
+      "seconds": 180,
+      "usdWithReserve": 161.8345692983871
+    }
+  ]
+}

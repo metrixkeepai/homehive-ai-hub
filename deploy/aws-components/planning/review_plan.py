@@ -84,8 +84,9 @@ def assess(plan, receipt, approved):
             all(re.fullmatch('sha256:[0-9a-f]{64}',d) for d in v['digests'].values()),'Release mismatch')
     identity,=[x['values'] for x in plan['planned_values']['root_module']['resources']
                if x['address']=='data.aws_caller_identity.current']
-    require(identity['account_id']==ACCOUNT and identity['arn'].startswith(
-        f'arn:aws:sts::{ACCOUNT}:assumed-role/mk-aws-stg-deploy/'),'Identity')
+    require(identity['account_id']==ACCOUNT and (identity['arn'].startswith(
+        f'arn:aws:sts::{ACCOUNT}:assumed-role/mk-aws-stg-deploy/') or re.fullmatch(
+        f'arn:aws:sts::{ACCOUNT}:assumed-role/mk-aws-stg-ci-plan/mk-[0-9]+',identity['arn'])),'Identity')
     stage=v.get('continuous_stage','off')
     require(stage in ('off','prepare'),'Initial plan cannot activate services')
     scope=dict(SCOPE)
