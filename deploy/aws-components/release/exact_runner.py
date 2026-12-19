@@ -14,7 +14,7 @@ from publish_scans import check as check_scans
 ROLE='mk-aws-stg-publish'
 AUD='sts.amazonaws.com'
 SUB='repo:metrixkeepai@340979120/homehive-ai-hub@1414320559:environment:'+NAME
-END=datetime(2026,12,19,13,11,tzinfo=timezone.utc).timestamp()
+END=datetime(2026,12,20,7,5,tzinfo=timezone.utc).timestamp()
 
 def claims(c,run,sha):
     expected=dict(iss='https://token.actions.githubusercontent.com',sub=SUB,aud=AUD,
@@ -100,7 +100,7 @@ def inputs(folder,sha,run):
     # Verify the exact, previously signed clearance rather than searching by subject.
     mark(folder,'clearance-archive')
     archive=folder/'clearance.zip'
-    check(hashlib.sha256(archive.read_bytes()).hexdigest()=='2f7a6cf27c43322be964c5976ec2b875bf72f4214533417f124d86cba4fec475')
+    check(hashlib.sha256(archive.read_bytes()).hexdigest()=='bbfe2cd549f33c21021167ca9bc57a1770e5fd9062690d62c05c9d7cc9bebd23')
     bundle=folder/'clearance.sigstore.json'
     with zipfile.ZipFile(archive) as z:
         check(z.read('candidate.json')==record())

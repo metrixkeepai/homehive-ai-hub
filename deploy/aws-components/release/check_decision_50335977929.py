@@ -5,10 +5,10 @@ from adjudicate_49964001365 import (signed, REPO, ROOT, digest, raw, check,
 RECORD=ROOT/'retained-50335977929.json'
 PIN='a601deb4f77c84bd7e88925f2504664d0f37b4685b05ff5f647b42d86a89c8ed'
 WORKFLOW=REPO+'/.github/workflows/aws-clear-50335977929.yml'
-SOURCE='ae81812a70c5fad4fd0072e35ca48d71e7f6cc6e'
+SOURCE='9c408740fe769417f5cca49fc4fc89848f20fd8f'
 TYPE='https://github.com/'+REPO+'/attestations/security-clearance/v1'
 # Recomputed from pinned raw inputs independently of the signing job.
-EXPECTED='319af4ec9906739496e337eaebd0c28a3b8f31bf091dfc5fed10b948d51af390'
+EXPECTED='65cc35011c84e0b0536fdd86b0015e9953291933468893cd17f5360c63c7a504'
 
 def verify(bundle=None):
     check(digest(RECORD.read_bytes())==PIN,'release changed')

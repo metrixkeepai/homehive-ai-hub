@@ -52,7 +52,7 @@ jobs:
           umask 077
           d="$(mktemp -d)"
           trap 'rm -rf -- "$d"' EXIT
-          for pair in clearance:17261258636 proof:17243478995 encrypted:17244502451; do
+          for pair in clearance:17309658048 proof:17243478995 encrypted:17244502451; do
             gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/${pair#*:}/zip" > "$d/${pair%:*}.zip"
           done
           python3 -IB hosted_recipient_check.py "$d"
@@ -85,7 +85,7 @@ jobs:
           umask 077
           ulimit -c 0
           test -n "$MK_READER"
-          test "$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/50375670975" --jq '[.head_sha,.conclusion,.run_attempt]|join(" ")')" = 'ae81812a70c5fad4fd0072e35ca48d71e7f6cc6e success 1'
+          test "$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/50488293371" --jq '[.head_sha,.conclusion,.run_attempt]|join(" ")')" = '9c408740fe769417f5cca49fc4fc89848f20fd8f success 1'
           test "$(git rev-list --parents -1 HEAD | wc -w)" = 2
           test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/feature/aws-staging-native" --jq .object.sha)" = "$GITHUB_SHA"
           test "$GITHUB_TRIGGERING_ACTOR" = "$GITHUB_ACTOR"
@@ -94,7 +94,7 @@ jobs:
           gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/approvals" | jq -e 'length==1 and .[0].state=="approved" and .[0].user.id==340979120 and [.[0].environments[].id]==[30930926226]'
           d="$RUNNER_TEMP/validation"
           mkdir -m700 "$d"
-          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/17261258636/zip" > "$d/clearance.zip"
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/17309658048/zip" > "$d/clearance.zip"
           gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/17243478995/zip" > "$d/proof.zip"
           gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/17244502451/zip" > "$d/encrypted.zip"
           nohup python3 -IB exact_runner.py "$d" </dev/null >/dev/null 2>&1 &

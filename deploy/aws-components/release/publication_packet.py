@@ -33,7 +33,7 @@ def verify_request(base,run):
     file=api('contents/'+PATH+'?ref='+sha)
     require(file['sha']==change['sha'] and file['type']=='file' and file['size']<512)
     require(p.unpack(base64.b64decode(file['content']))==dict(account=p.ACCOUNT,region=p.REGION,record=PIN,
-            purpose='publish-exact',release=p.RELEASE,validated='50375670975'))
+            purpose='publish-exact',release=p.RELEASE,validated='50488293371'))
     pending,=api('actions/runs/'+run+'/pending_deployments')
     require(pending['environment']['id']==30930926226 and pending['current_user_can_approve'] is True)
     env='environments/matrixkeep-aws-staging'
