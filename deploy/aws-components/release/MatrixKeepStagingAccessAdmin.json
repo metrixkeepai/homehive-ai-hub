@@ -1,0 +1,100 @@
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Sid": "CheckAssignments",
+      "Effect": "Allow",
+      "Action": [
+        "sso:ListAccountAssignments"
+      ],
+      "Resource": [
+        "arn:aws:sso:::instance/ssoins-75355be13f9ec578",
+        "arn:aws:sso:::account/093466102726",
+        "arn:aws:sso:::permissionSet/ssoins-75355be13f9ec578/ps-7535d0ee98553ddf",
+        "arn:aws:sso:::permissionSet/ssoins-75355be13f9ec578/ps-7535e0d2c6efb18e"
+      ],
+      "Condition": {
+        "StringEquals": {
+          "aws:RequestedRegion": "eu-west-2",
+          "aws:PrincipalAccount": "070786844541"
+        }
+      }
+    },
+    {
+      "Sid": "InspectExecutor",
+      "Effect": "Allow",
+      "Action": [
+        "sso:DescribePermissionSet",
+        "sso:GetInlinePolicyForPermissionSet",
+        "sso:ListManagedPoliciesInPermissionSet",
+        "sso:ListCustomerManagedPolicyReferencesInPermissionSet",
+        "sso:ListAccountsForProvisionedPermissionSet"
+      ],
+      "Resource": [
+        "arn:aws:sso:::instance/ssoins-75355be13f9ec578",
+        "arn:aws:sso:::permissionSet/ssoins-75355be13f9ec578/ps-7535e0d2c6efb18e"
+      ],
+      "Condition": {
+        "StringEquals": {
+          "aws:RequestedRegion": "eu-west-2",
+          "aws:PrincipalAccount": "070786844541"
+        }
+      }
+    },
+    {
+      "Sid": "CheckProgress",
+      "Effect": "Allow",
+      "Action": [
+        "sso:DescribeAccountAssignmentCreationStatus",
+        "sso:DescribeAccountAssignmentDeletionStatus",
+        "sso:DescribePermissionSetProvisioningStatus"
+      ],
+      "Resource": [
+        "arn:aws:sso:::instance/ssoins-75355be13f9ec578"
+      ],
+      "Condition": {
+        "StringEquals": {
+          "aws:RequestedRegion": "eu-west-2",
+          "aws:PrincipalAccount": "070786844541"
+        }
+      }
+    },
+    {
+      "Sid": "UpdateExecutorPolicy",
+      "Effect": "Allow",
+      "Action": [
+        "sso:PutInlinePolicyToPermissionSet"
+      ],
+      "Resource": [
+        "arn:aws:sso:::instance/ssoins-75355be13f9ec578",
+        "arn:aws:sso:::permissionSet/ssoins-75355be13f9ec578/ps-7535e0d2c6efb18e"
+      ],
+      "Condition": {
+        "StringEquals": {
+          "aws:RequestedRegion": "eu-west-2",
+          "aws:PrincipalAccount": "070786844541"
+        }
+      }
+    },
+    {
+      "Sid": "ProvisionStagingOnly",
+      "Effect": "Allow",
+      "Action": [
+        "sso:CreateAccountAssignment",
+        "sso:DeleteAccountAssignment",
+        "sso:ProvisionPermissionSet"
+      ],
+      "Resource": [
+        "arn:aws:sso:::instance/ssoins-75355be13f9ec578",
+        "arn:aws:sso:::account/093466102726",
+        "arn:aws:sso:::permissionSet/ssoins-75355be13f9ec578/ps-7535e0d2c6efb18e"
+      ],
+      "Condition": {
+        "StringEquals": {
+          "aws:RequestedRegion": "eu-west-2",
+          "aws:PrincipalAccount": "070786844541"
+        }
+      }
+    }
+  ]
+}

@@ -37,10 +37,9 @@ def main(mode):
     who=api('sts','get-caller-identity')
     require(who['Account']=='070786844541' and re.fullmatch('arn:aws:sts::070786844541:assumed-role/AWSReservedSSO_[A-Za-z0-9_+=,.@-]+_[a-f0-9]{16}/[^/]+',who['Arn']),'Federated management SSO administrator required. No root, IAM users or staging profiles.')
     print('Federated management SSO confirmed')
-    instance,=[x for x in api('sso-admin','list-instances')['Instances'] if x['InstanceArn']==INST]
     operator,=assigned(OP)
     uid=operator['PrincipalId']
-    require(operator['PrincipalType']=='USER' and api('identitystore','describe-user','--identity-store-id',instance['IdentityStoreId'],'--user-id',uid)['UserName']=='matrixkeep-operator','Wrong principal')
+    require(operator['PrincipalType']=='USER' and hashlib.sha256(uid.encode()).hexdigest()=='300877ed860d6519d5e0ba0f0cf40aecbf8c7b050e777e21945c88d61a6f461b','Wrong principal')
     require(ps('describe-permission-set')['PermissionSet']['Name']=='MatrixKeepBootstrapExecutor','Wrong role')
     require(not ps('list-managed-policies-in-permission-set')['AttachedManagedPolicies'] and not ps('list-customer-managed-policy-references-in-permission-set')['CustomerManagedPolicyReferences'],'Additional policies')
     accounts=ps('list-accounts-for-provisioned-permission-set')['AccountIds']
@@ -52,7 +51,7 @@ def main(mode):
         require(not accounts and not active and before==CLOSED,'Expected unassigned deny-all baseline')
         expected=OPEN
         policy=json.loads((D/'opening-executor.json').read_bytes())
-        require(-3600<(now()-start).total_seconds()<0,'Outside opening preparation')
+        require(mode=='check' or -3600<(now()-start).total_seconds()<0,'Outside opening preparation')
     else:
         require(accounts==[ACCOUNT] and active==[dict(operator,PermissionSetArn=PS)],'Unexpected account or assignment')
         if mode=='restore':
