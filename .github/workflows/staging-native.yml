@@ -63,7 +63,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          test "$(gh api repos/$GITHUB_REPOSITORY/git/ref/heads/feature/aws-staging-native --jq .object.sha)" = "$GITHUB_SHA"
+          test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/feature/aws-staging-native" --jq .object.sha)" = "$GITHUB_SHA"
           python3 -B deploy/aws-components/release/check_decision_50335977929.py
       - uses: aws-actions/configure-aws-credentials@61815dcd50bd041e203e49132bacad1fd04d2708
         with:
@@ -112,7 +112,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          test "$(gh api repos/$GITHUB_REPOSITORY/git/ref/heads/feature/aws-staging-native --jq .object.sha)" = "$GITHUB_SHA"
+          test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/feature/aws-staging-native" --jq .object.sha)" = "$GITHUB_SHA"
           python3 -B deploy/aws-components/release/check_decision_50335977929.py
       - uses: aws-actions/configure-aws-credentials@61815dcd50bd041e203e49132bacad1fd04d2708
         with:
@@ -148,7 +148,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          test "$(gh api repos/$GITHUB_REPOSITORY/git/ref/heads/feature/aws-staging-native --jq .object.sha)" = "$GITHUB_SHA"
+          test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/feature/aws-staging-native" --jq .object.sha)" = "$GITHUB_SHA"
           python3 -B deploy/aws-components/release/check_decision_50335977929.py
       - uses: aws-actions/configure-aws-credentials@61815dcd50bd041e203e49132bacad1fd04d2708
         with:
@@ -186,7 +186,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          test "$(gh api repos/$GITHUB_REPOSITORY/git/ref/heads/feature/aws-staging-native --jq .object.sha)" = "$GITHUB_SHA"
+          test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/feature/aws-staging-native" --jq .object.sha)" = "$GITHUB_SHA"
           python3 -B deploy/aws-components/release/check_decision_50335977929.py
       - uses: aws-actions/configure-aws-credentials@61815dcd50bd041e203e49132bacad1fd04d2708
         with:
@@ -200,7 +200,7 @@ jobs:
         run: python3 -B deploy/staging/runtime.py
   verify:
     needs: [check, registry, apply]
-    if: !cancelled() && needs.registry.result == 'success' && (needs.check.outputs.phase == 'verify' || (needs.apply.result == 'success' && needs.check.outputs.phase != 'prepare'))
+    if: (cancelled() == false) && needs.registry.result == 'success' && (needs.check.outputs.phase == 'verify' || (needs.apply.result == 'success' && needs.check.outputs.phase != 'prepare'))
     runs-on: ubuntu-24.04
     environment: matrixkeep-aws-staging-verify
     timeout-minutes: 29
@@ -221,7 +221,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          test "$(gh api repos/$GITHUB_REPOSITORY/git/ref/heads/feature/aws-staging-native --jq .object.sha)" = "$GITHUB_SHA"
+          test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/feature/aws-staging-native" --jq .object.sha)" = "$GITHUB_SHA"
           python3 -B deploy/aws-components/release/check_decision_50335977929.py
       - uses: aws-actions/configure-aws-credentials@61815dcd50bd041e203e49132bacad1fd04d2708
         with:

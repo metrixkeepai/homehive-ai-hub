@@ -5,6 +5,7 @@ on:
 permissions:
   contents: read
   actions: read
+  attestations: read
 jobs:
   review:
     runs-on: ubuntu-24.04
@@ -21,3 +22,7 @@ jobs:
           python3 -m pip install --quiet --disable-pip-version-check --user 'cfn-lint==1.42.1'
           ~/.local/bin/cfn-lint -r eu-west-2 -t "$RUNNER_TEMP/native.json"
           go run github.com/rhysd/actionlint/cmd/actionlint@v1.7.9 .github/workflows/staging-native.yml .github/workflows/staging-guardrails.yml
+      - name: Verify prior scoped assessment on the retained record
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 -B deploy/aws-components/release/check_decision_50335977929.py
